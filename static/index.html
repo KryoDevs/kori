@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="kori-token" content="__KORI_TOKEN__">
+<title>Kori</title>
+<link rel="icon" href="img/kori-cabeza.webp">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+
+  <aside class="lado" id="lado" aria-label="Panel de Kori">
+    <header class="marca">
+      <img src="img/kori-cabeza.webp" alt="" width="52" height="52">
+      <div>
+        <h1>Kori</h1>
+        <p class="estado" id="estado"><span class="punto"></span><span id="estadoTexto">Revisando…</span></p>
+      </div>
+    </header>
+
+    <div class="pestanas" role="tablist">
+      <button role="tab" id="tabTareas" aria-selected="true" aria-controls="panelTareas">Tareas <span class="cuenta" id="cuentaTareas"></span></button>
+      <button role="tab" id="tabProyectos" aria-selected="false" aria-controls="panelProyectos">Proyectos</button>
+    </div>
+
+    <section class="panel" id="panelTareas" role="tabpanel" aria-labelledby="tabTareas">
+      <form class="nueva-tarea" id="formTarea">
+        <div class="fila">
+          <label class="oculto" for="tareaTitulo">Nueva tarea</label>
+          <input id="tareaTitulo" type="text" placeholder="Agregar un pendiente…" maxlength="300" autocomplete="off">
+          <button class="btn chico" type="submit">Agregar</button>
+        </div>
+        <div class="fila dos">
+          <label class="oculto" for="tareaProyecto">Proyecto</label>
+          <select id="tareaProyecto"></select>
+          <label class="oculto" for="tareaVence">Fecha límite</label>
+          <input id="tareaVence" type="date" title="Fecha límite (opcional)">
+        </div>
+      </form>
+      <ul class="tareas" id="listaTareas"></ul>
+      <details class="hechas" id="hechas" hidden>
+        <summary>Hechas <span id="cuentaHechas"></span></summary>
+        <ul class="tareas" id="listaHechas"></ul>
+      </details>
+    </section>
+
+    <section class="panel" id="panelProyectos" role="tabpanel" aria-labelledby="tabProyectos" hidden>
+      <ul class="proyectos" id="listaProyectos"></ul>
+      <button class="btn linea ancho" id="btnProyecto" type="button">Agregar proyecto</button>
+    </section>
+
+    <footer class="pie">
+      <button class="btn fantasma" id="btnAjustes" type="button">Ajustes</button>
+      <button class="btn fantasma" id="btnTema" type="button">Tema oscuro</button>
+      <button class="btn fantasma" id="btnApagar" type="button" title="Apaga Kori y libera la memoria del modelo">Apagar</button>
+    </footer>
+  </aside>
+
+  <main class="chat">
+    <header class="barra">
+      <button class="btn fantasma solo-movil" id="btnPanel" type="button" aria-controls="lado" aria-expanded="false">Panel</button>
+      <div class="cerebro" role="group" aria-label="Cerebro que responde">
+        <button type="button" id="cerLocal" aria-pressed="true" title="Modelo en tu PC con Ollama: gratis y privado">Local</button>
+        <button type="button" id="cerNube" aria-pressed="false" title="Modelo en la nube: más capaz, usa tu API key">Nube</button>
+      </div>
+      <label class="oculto" for="selModelo">IA que responde</label>
+      <select class="sel-modelo" id="selModelo" title="Cambiar la IA que responde"></select>
+      <span class="espacio"></span>
+      <button class="btn fantasma" id="btnVoz" type="button" aria-pressed="false" title="Kori lee sus respuestas en voz alta">Voz: no</button>
+      <button class="btn linea" id="btnNueva" type="button">Nueva conversación</button>
+    </header>
+
+    <div class="mensajes" id="mensajes" aria-live="polite">
+      <section class="bienvenida" id="bienvenida">
+        <img id="koriGrande" src="img/kori.webp" alt="Kori, un mapache con polerón negro y un cable de red en las manos" width="230" height="299">
+        <div>
+          <h2 id="saludo">Hola, Kryo.</h2>
+          <p id="resumenDia"></p>
+          <div class="sugerencias" id="sugerencias"></div>
+        </div>
+      </section>
+    </div>
+
+    <form class="redactar" id="formChat">
+      <div class="caja">
+        <label class="oculto" for="entrada">Mensaje para Kori</label>
+        <textarea id="entrada" rows="1" placeholder="Escríbele a Kori…"></textarea>
+        <button class="icono" id="btnMic" type="button" aria-pressed="false" aria-label="Hablarle a Kori" title="Hablarle a Kori">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm7 9a7 7 0 0 1-14 0m7 7v3"/></svg>
+        </button>
+        <button class="btn primario" id="btnEnviar" type="submit">Enviar</button>
+      </div>
+      <p class="nota" id="notaPie"></p>
+    </form>
+  </main>
+</div>
+
+<dialog id="dlgAjustes" class="ajustes" aria-labelledby="tituloAjustes">
+  <div class="aj-cabeza">
+    <h2 id="tituloAjustes">Ajustes</h2>
+    <button class="btn linea" type="button" id="btnCerrarAjustes">Cerrar</button>
+  </div>
+  <div class="aj-cuerpo">
+    <section aria-labelledby="ajT1">
+      <h3 id="ajT1">Potencia del modo local</h3>
+      <p class="ayuda">Darle más RAM a Kori lo vuelve más capaz de dos formas: un <strong>modelo más grande</strong> razona mejor, y una <strong>memoria de trabajo más amplia</strong> le deja leer archivos más largos y recordar más de la conversación. A cambio, responde más lento.</p>
+      <div class="perfiles" id="ajPerfiles" role="radiogroup" aria-label="Perfil de potencia"></div>
+      <div class="aj-grid">
+        <div>
+          <label for="ajModelo">Modelo local</label>
+          <select id="ajModelo"></select>
+          <p class="ayuda" id="ajModeloAyuda"></p>
+        </div>
+        <div>
+          <label for="ajContexto">Memoria de trabajo: <strong id="ajContextoTxt"></strong></label>
+          <input id="ajContexto" type="range" min="0" max="1" step="1" value="0">
+          <p class="ayuda" id="ajContextoAyuda"></p>
+        </div>
+      </div>
+      <details class="aj-avanzado">
+        <summary>Avanzado</summary>
+        <div class="aj-grid">
+          <div>
+            <label for="ajHilos">Hilos del procesador</label>
+            <select id="ajHilos"></select>
+            <p class="ayuda">Aceleran la parte del modelo que no cabe en la tarjeta gráfica. Automático suele ser lo mejor.</p>
+          </div>
+          <div>
+            <label for="ajMantener">Mantener el modelo cargado</label>
+            <select id="ajMantener"></select>
+            <p class="ayuda">Tiempo sin usar a Kori antes de liberar esa RAM.</p>
+          </div>
+        </div>
+      </details>
+      <div class="medidor" id="ajMedidor"></div>
+      <label class="check"><input type="checkbox" id="ajPreguntar"> Preguntarme qué modelo usar cada vez que abro Kori</label>
+      <div class="acciones">
+        <p class="aj-carga" id="ajCarga" role="status"></p>
+        <span class="espacio"></span>
+        <button class="btn primario" type="button" id="btnAplicar">Aplicar</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="ajT2">
+      <h3 id="ajT2">Modelos</h3>
+      <ul class="modelos" id="ajModelos"></ul>
+      <h4>Descargar otro</h4>
+      <ul class="modelos" id="ajCatalogo"></ul>
+      <form class="fila-descarga" id="formDescargar">
+        <label class="oculto" for="ajDescargarNombre">Nombre de otro modelo</label>
+        <input id="ajDescargarNombre" type="text" placeholder="Otro modelo de ollama.com, ej: mistral:7b" autocomplete="off" spellcheck="false">
+        <button class="btn linea" type="submit">Descargar</button>
+      </form>
+      <div class="descarga" id="ajDescarga" hidden>
+        <div class="descarga-txt"><span id="ajDescargaTxt"></span><button class="btn fantasma" type="button" id="btnCancelarDescarga">Cancelar</button></div>
+        <div class="progreso"><div id="ajDescargaBarra"></div></div>
+      </div>
+      <p class="ayuda" id="ajDisco"></p>
+    </section>
+
+    <section aria-labelledby="ajT3">
+      <h3 id="ajT3">Cerebro en la nube (opcional)</h3>
+      <div class="aj-grid">
+        <div>
+          <label for="ajClave">API key de Anthropic</label>
+          <input id="ajClave" type="password" autocomplete="off" placeholder="sk-ant-…">
+          <p class="ayuda" id="ayudaClave"></p>
+        </div>
+        <div>
+          <label for="ajModeloNube">Modelo</label>
+          <select id="ajModeloNube"></select>
+          <p class="ayuda">Cada mensaje en modo Nube se cobra a tu cuenta de la API.</p>
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="ajBuscarWeb"> Permitir que Claude busque en internet (cada búsqueda se cobra aparte en tu cuenta de la API)</label>
+      <p class="ayuda">La clave se guarda solo en este PC, en <code>data/config.json</code>.</p>
+      <div class="acciones">
+        <button class="btn fantasma" type="button" id="btnQuitarClave">Quitar clave</button>
+        <span class="espacio"></span>
+        <button class="btn linea" type="button" id="btnGuardarNube">Guardar nube</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="ajT5">
+      <h3 id="ajT5">Lo que Kori sabe de ti</h3>
+      <p class="ayuda">Kori lee esto en cada conversación. Edítalo cuando cambie algo (semestre, proyectos, cómo te gusta que te responda).</p>
+      <label class="oculto" for="ajPerfil">Perfil</label>
+      <textarea id="ajPerfil" rows="10" spellcheck="false"></textarea>
+      <div class="acciones">
+        <p class="aj-carga" id="ajPerfilEstado" role="status"></p>
+        <span class="espacio"></span>
+        <button class="btn linea" type="button" id="btnGuardarPerfil">Guardar perfil</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="ajT6">
+      <h3 id="ajT6">Skills</h3>
+      <p class="ayuda">Las mismas guías de trabajo que usas en Claude. Kori adjunta sola la que calza con lo que le pides; aquí puedes apagar las que no quieras.</p>
+      <ul class="modelos" id="ajSkills"></ul>
+    </section>
+
+    <section aria-labelledby="ajT4">
+      <h3 id="ajT4">Datos</h3>
+      <p class="ayuda">Tareas, notas, memoria y respaldos viven en <code id="rutaDatos"></code></p>
+    </section>
+  </div>
+</dialog>
+
+<dialog id="dlgInicio" class="ajustes inicio" aria-labelledby="inicioTitulo">
+  <div class="aj-cabeza">
+    <div>
+      <h2 id="inicioTitulo">¿Con qué cerebro trabajamos hoy?</h2>
+      <p class="ayuda" id="inicioRam"></p>
+    </div>
+  </div>
+  <div class="aj-cuerpo">
+    <h3>En tu PC <span class="sub">gratis, privado y sin internet</span></h3>
+    <div class="perfiles" id="inicioPerfiles" role="radiogroup" aria-label="Perfil local"></div>
+    <label for="inicioOtro">O elige otro modelo instalado</label>
+    <select id="inicioOtro"></select>
+    <h3>En la nube <span class="sub">Claude: mucho más capaz, se paga por uso</span></h3>
+    <div class="perfiles" id="inicioNube" role="radiogroup" aria-label="Modelo en la nube"></div>
+    <div id="inicioClaveCaja" hidden>
+      <label for="inicioClave">API key de Anthropic</label>
+      <input id="inicioClave" type="password" autocomplete="off" placeholder="sk-ant-…">
+      <p class="ayuda">Se crea en console.anthropic.com. Es distinta de tu plan de Claude y se cobra aparte por uso.</p>
+    </div>
+    <label class="check"><input type="checkbox" id="inicioNoPreguntar"> No volver a preguntar al iniciar (se cambia en Ajustes)</label>
+    <div class="acciones">
+      <p class="aj-carga" id="inicioEstado" role="status"></p>
+      <span class="espacio"></span>
+      <button class="btn primario" type="button" id="btnEmpezar">Empezar</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dlgAviso" class="aviso" aria-labelledby="avisoTitulo">
+  <h2 id="avisoTitulo"></h2>
+  <p id="avisoTexto"></p>
+  <div class="acciones">
+    <span class="espacio"></span>
+    <button class="btn linea" type="button" id="avisoNo">Cancelar</button>
+    <button class="btn primario" type="button" id="avisoSi">Continuar</button>
+  </div>
+</dialog>
+
+<dialog id="dlgProyecto" aria-labelledby="tituloProyecto">
+  <form method="dialog" id="formProyecto">
+    <h2 id="tituloProyecto">Proyecto</h2>
+    <label for="prNombre">Nombre</label>
+    <input id="prNombre" type="text" maxlength="80" required>
+    <label for="prRuta">Carpeta en este PC</label>
+    <input id="prRuta" type="text" placeholder="C:\Users\tu-usuario\Documents\mi-proyecto" autocomplete="off">
+    <p class="ayuda">Opcional. Con carpeta, Kori puede leer y buscar en los archivos del proyecto. Copia la ruta desde la barra del Explorador de archivos.</p>
+    <label for="prDesc">Descripción corta</label>
+    <input id="prDesc" type="text" maxlength="300">
+    <p class="error" id="prError" role="alert"></p>
+    <div class="acciones">
+      <button class="btn fantasma peligro" type="button" id="btnBorrarProyecto">Quitar proyecto</button>
+      <span class="espacio"></span>
+      <button class="btn linea" type="button" id="btnCerrarProyecto">Cancelar</button>
+      <button class="btn primario" type="submit">Guardar proyecto</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

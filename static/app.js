@@ -1,0 +1,1223 @@
+/* Kori — interfaz local (sin dependencias). */
+(() => {
+'use strict';
+
+const TOKEN = document.querySelector('meta[name="kori-token"]').content;
+const $ = (id) => document.getElementById(id);
+const el = (tag, attrs = {}, ...hijos) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v;
+    else if (k === 'text') n.textContent = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const h of hijos) if (h != null) n.append(h);
+  return n;
+};
+
+const api = async (ruta, cuerpo) => {
+  const r = await fetch(ruta, {
+    method: cuerpo === undefined ? 'GET' : 'POST',
+    headers: { 'X-Kori-Token': TOKEN, 'Content-Type': 'application/json' },
+    body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 403) recargarUnaVez();
+  if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
+  return d;
+};
+
+// Si Kori se reinició, la pestaña vieja queda con una llave vencida: se recarga sola una vez.
+function recargarUnaVez() {
+  try {
+    if (sessionStorage.getItem('kori-recarga') === '1') return;
+    sessionStorage.setItem('kori-recarga', '1');
+  } catch { return; }
+  location.reload();
+}
+
+const guardado = {
+  leer(k, def) { try { return localStorage.getItem(k) ?? def; } catch { return def; } },
+  poner(k, v) { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } },
+};
+
+const estado = { info: null, proyectos: [], tareas: [], cerebro: 'local', ocupado: false, abortar: null, voz: false };
+
+/* ------------------------------------------------------------ Markdown */
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function enLinea(s) {
+  const codigos = [];
+  s = s.replace(/`([^`\n]+)`/g, (_, c) => { codigos.push(c); return `\u0000${codigos.length - 1}\u0000`; });
+  s = esc(s)
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;:!?]|$)/g, '$1<em>$2</em>')
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codigos[+i])}</code>`);
+}
+
+function markdown(texto) {
+  const partes = texto.split(/```/);
+  let html = '';
+  partes.forEach((parte, i) => {
+    if (i % 2 === 1) {
+      const salto = parte.indexOf('\n');
+      const primera = salto >= 0 ? parte.slice(0, salto).trim() : '';
+      const codigo = (salto >= 0 && /^[\w+#.-]{0,20}$/.test(primera)) ? parte.slice(salto + 1) : parte;
+      html += `<div class="bloque"><button class="copiar" type="button">Copiar</button><pre><code>${esc(codigo.replace(/\n$/, ''))}</code></pre></div>`;
+      return;
+    }
+    let lista = null;
+    let parrafo = [];
+    const cerrarParrafo = () => { if (parrafo.length) { html += `<p>${parrafo.join('<br>')}</p>`; parrafo = []; } };
+    const cerrarLista = () => { if (lista) { html += `</${lista}>`; lista = null; } };
+    const lineas = parte.split('\n');
+    const celdas = (f) => f.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+    for (let n = 0; n < lineas.length; n++) {
+      const t = lineas[n].trim();
+      let m;
+      if (!t) { cerrarParrafo(); cerrarLista(); continue; }
+      if (t.startsWith('|') && /^\|?[\s:|-]*-[\s:|-]*\|?$/.test((lineas[n + 1] || '').trim())) {
+        cerrarParrafo(); cerrarLista();
+        html += `<div class="tabla"><table><thead><tr>${celdas(t).map((c) => `<th>${enLinea(c)}</th>`).join('')}</tr></thead><tbody>`;
+        n += 2;
+        for (; n < lineas.length && lineas[n].trim().startsWith('|'); n++) {
+          html += `<tr>${celdas(lineas[n]).map((c) => `<td>${enLinea(c)}</td>`).join('')}</tr>`;
+        }
+        n -= 1;
+        html += '</tbody></table></div>';
+        continue;
+      }
+      if ((m = t.match(/^(#{1,4})\s+(.*)$/))) {
+        cerrarParrafo(); cerrarLista();
+        html += `<${m[1].length <= 2 ? 'h3' : 'h4'}>${enLinea(m[2])}</${m[1].length <= 2 ? 'h3' : 'h4'}>`;
+      } else if ((m = t.match(/^[-*•]\s+(.*)$/))) {
+        cerrarParrafo();
+        if (lista !== 'ul') { cerrarLista(); html += '<ul>'; lista = 'ul'; }
+        html += `<li>${enLinea(m[1])}</li>`;
+      } else if ((m = t.match(/^\d+[.)]\s+(.*)$/))) {
+        cerrarParrafo();
+        if (lista !== 'ol') { cerrarLista(); html += '<ol>'; lista = 'ol'; }
+        html += `<li>${enLinea(m[1])}</li>`;
+      } else {
+        cerrarLista();
+        parrafo.push(enLinea(t));
+      }
+    }
+    cerrarParrafo(); cerrarLista();
+  });
+  return html;
+}
+
+const textoPlano = (md) => md.replace(/```[\s\S]*?```/g, ' (código en pantalla) ')
+  .replace(/`([^`]+)`/g, '$1').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+  .replace(/[*_#>]/g, '').replace(/\s+/g, ' ').trim();
+
+/* ------------------------------------------------------------ Mensajes */
+const cajaMensajes = $('mensajes');
+let pegado = true;   // el chat sigue el final mientras Kryo no suba a leer
+const alFinal = () => { pegado = true; cajaMensajes.scrollTop = cajaMensajes.scrollHeight; };
+const seguirFinal = () => { if (pegado) cajaMensajes.scrollTop = cajaMensajes.scrollHeight; };
+cajaMensajes.addEventListener('scroll', () => {
+  pegado = cajaMensajes.scrollHeight - cajaMensajes.scrollTop - cajaMensajes.clientHeight < 60;
+});
+
+function ocultarBienvenida() { $('bienvenida').hidden = true; }
+
+function burbujaUsuario(texto) {
+  ocultarBienvenida();
+  cajaMensajes.append(el('div', { class: 'msj yo' }, el('div', { class: 'burbuja', text: texto })));
+}
+
+function turnoKori(cerebro, skill) {
+  ocultarBienvenida();
+  const cuerpo = el('div', { class: 'cuerpo' },
+    el('p', { class: 'quien' }, el('b', { text: 'Kori' }), cerebro ? ` · ${cerebro === 'nube' ? 'nube' : 'local'}` : '',
+      skill ? el('span', { class: 'skill-chip', title: 'Skill que Kori siguió en esta respuesta', text: skill }) : null));
+  cajaMensajes.append(el('div', { class: 'msj kori' },
+    el('img', { src: 'img/kori-cabeza.webp', alt: '', width: '34', height: '34' }), cuerpo));
+  return cuerpo;
+}
+
+const ETIQUETA = {
+  listar_proyectos: 'Revisar proyectos', listar_carpeta: 'Ver carpeta', leer_archivo: 'Leer archivo',
+  buscar_en_proyecto: 'Buscar en proyecto', listar_tareas: 'Revisar tareas', agregar_tarea: 'Crear tarea',
+  completar_tarea: 'Completar tarea', leer_notas: 'Leer notas', guardar_nota: 'Guardar nota',
+  recordar: 'Recordar', usar_skill: 'Usar skill', generar_router_on_a_stick: 'Router-on-a-stick', generar_acl: 'Generar ACL', buscar_web: 'Buscar en la web', estado_pc: 'Revisar el PC', calcular_subred: 'Calcular subred', calcular_vlsm: 'Calcular VLSM', probar_conexion: 'Probar conexión', ejecutar_comando: 'Ejecutar comando', escribir_archivo: 'Escribir archivo', abrir: 'Abrir',
+};
+
+function resumenArgs(nombre, a = {}) {
+  if (nombre === 'ejecutar_comando') return a.comando || '';
+  if (nombre === 'abrir') return a.objetivo || '';
+  if (nombre === 'agregar_tarea') return a.titulo || '';
+  if (nombre === 'completar_tarea') return `#${a.id ?? ''}`;
+  if (nombre === 'buscar_en_proyecto') return `"${a.texto || ''}" en ${a.proyecto || ''}`;
+  if (nombre === 'recordar' || nombre === 'guardar_nota') return a.texto || '';
+  if (nombre === 'estado_pc') return a.dato || 'todo';
+  if (nombre === 'usar_skill') return [a.nombre, a.archivo].filter(Boolean).join(' / ');
+  if (nombre === 'buscar_web') return a.consulta || '';
+  if (nombre === 'generar_router_on_a_stick') return `${a.red || ''} · ${a.vlans || ''}`;
+  if (nombre === 'generar_acl') return `${a.origen || ''} ✕ ${a.destino || ''}`;
+  if (nombre === 'calcular_subred') return a.red || '';
+  if (nombre === 'calcular_vlsm') return `${a.red || ''} → ${a.hosts || ''}`;
+  if (nombre === 'probar_conexion') return `${a.tipo || 'ping'} ${a.destino || ''}`;
+  return [a.proyecto, a.ruta].filter(Boolean).join(' / ');
+}
+
+function fichaHerramienta(nombre, args) {
+  const res = el('span', { class: 'res', text: 'trabajando…' });
+  const salida = el('pre', { text: '' });
+  const ficha = el('details', { class: 'herr corre' },
+    el('summary', {}, el('span', { class: 'nombre', text: ETIQUETA[nombre] || nombre }),
+      el('span', { class: 'arg', text: resumenArgs(nombre, args) }), res),
+    salida);
+  ficha.terminar = (ok, texto, rechazada) => {
+    ficha.className = `herr ${ok ? 'ok' : 'mal'}`;
+    res.textContent = rechazada ? 'no ejecutado' : ok ? 'listo' : 'falló';
+    salida.textContent = texto || '';
+  };
+  return ficha;
+}
+
+function tarjetaConfirmar(ev) {
+  const a = ev.args || {};
+  const d = ev.detalle || {};
+  const titulos = {
+    ejecutar_comando: 'Kori quiere ejecutar un comando',
+    escribir_archivo: d.sobrescribe ? 'Kori quiere reemplazar un archivo' : 'Kori quiere crear un archivo',
+    abrir: 'Kori quiere abrir algo en tu PC',
+    recordar: 'Kori quiere guardar esto en su memoria permanente',
+  };
+  const verbo = { ejecutar_comando: 'Ejecutar comando', escribir_archivo: d.sobrescribe ? 'Reemplazar archivo' : 'Crear archivo', abrir: 'Abrir', recordar: 'Guardar en memoria' }[ev.nombre];
+  let que = '';
+  let cuerpo = '';
+  if (ev.nombre === 'ejecutar_comando') { que = d.carpeta ? `En la carpeta ${d.carpeta}` : 'En tu carpeta de usuario'; cuerpo = a.comando || ''; }
+  else if (ev.nombre === 'escribir_archivo') {
+    que = (d.destino || a.ruta || '') + (d.sobrescribe ? ' — se guarda un respaldo del original' : '');
+    const lineas = String(a.contenido ?? '').split('\n');
+    cuerpo = lineas.slice(0, 60).join('\n') + (lineas.length > 60 ? `\n… (${lineas.length - 60} líneas más)` : '');
+  } else if (ev.nombre === 'recordar') { que = 'Kori lo tendrá presente en todas las conversaciones.'; cuerpo = a.texto || ''; }
+  else { cuerpo = a.objetivo || ''; }
+
+  const responder = async (aprobado) => {
+    tarjeta.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    try { await api('/api/confirmar', { id: ev.id, aprobado }); } catch { /* el flujo avisará */ }
+    tarjeta.remove();
+  };
+  const tarjeta = el('div', { class: 'confirma', role: 'group', 'aria-label': titulos[ev.nombre] },
+    el('h4', { text: titulos[ev.nombre] }),
+    que ? el('p', { class: 'que', text: que }) : null,
+    d.aviso ? el('p', { class: 'riesgo', text: d.aviso }) : null,
+    d.rotos?.length ? el('p', { class: 'riesgo', text: `Enlaza a archivos que no existen en el proyecto: ${d.rotos.join(', ')}. Probablemente Kori inventó esas rutas.` }) : null,
+    el('pre', { text: cuerpo }),
+    d.riesgoso ? el('p', { class: 'riesgo', text: `Ojo: este comando ${(d.riesgos?.length ? d.riesgos : ['puede hacer cambios importantes']).join(', ')}. Léelo completo antes de aprobar.` }) : null,
+    el('div', { class: 'botones' },
+      el('button', { class: 'btn primario', type: 'button', text: verbo, onclick: () => responder(true) }),
+      el('button', { class: 'btn linea', type: 'button', text: 'Rechazar', onclick: () => responder(false) })));
+  return tarjeta;
+}
+
+function resultadoVisible(md) {
+  const t = el('div', { class: 'texto resultado' });
+  t.innerHTML = markdown(md);
+  return t;
+}
+
+function alerta(cuerpo, texto, suave) {
+  cuerpo.append(el('div', { class: `alerta${suave ? ' suave' : ''}`, role: suave ? null : 'alert', text: texto }));
+}
+
+let skillDelTurno = null;
+function pintarHistorial(mensajes) {
+  let cuerpo = null;
+  const fichas = {};
+  for (const m of mensajes) {
+    if (m.role === 'user') { burbujaUsuario(m.content); cuerpo = null; skillDelTurno = m.skill || null; }
+    else if (m.role === 'assistant') {
+      if (!cuerpo) cuerpo = turnoKori(m.cerebro, skillDelTurno);
+      if ((m.content || '').trim()) {
+        const t = el('div', { class: 'texto' });
+        t.innerHTML = markdown(m.content);
+        cuerpo.append(t);
+      }
+      for (const c of m.tool_calls || []) {
+        fichas[c.id] = fichaHerramienta(c.name, c.args);
+        cuerpo.append(fichas[c.id]);
+      }
+    } else if (m.role === 'tool' && fichas[m.tool_call_id]) {
+      fichas[m.tool_call_id].terminar(m.ok !== false, m.content, false);
+      if (m.mostrar) cuerpo.append(resultadoVisible(m.content.split('\n(Este resultado ya aparece')[0]));
+    }
+  }
+  alFinal();
+}
+
+/* ------------------------------------------------------------ Enviar */
+const entrada = $('entrada');
+const btnEnviar = $('btnEnviar');
+
+function ajustarAlto() {
+  entrada.style.height = 'auto';
+  entrada.style.height = `${Math.min(entrada.scrollHeight, 180)}px`;
+}
+
+function ponerOcupado(si) {
+  estado.ocupado = si;
+  btnEnviar.textContent = si ? 'Detener' : 'Enviar';
+  btnEnviar.classList.toggle('primario', !si);
+  btnEnviar.classList.toggle('linea', si);
+}
+
+async function enviar(texto) {
+  texto = (texto ?? entrada.value).trim();
+  if (!texto || estado.ocupado) return;
+  if (estado.cerebro === 'nube' && !estado.info?.nube.configurada) { abrirAjustes(); return; }
+  hablar.callar();
+  entrada.value = '';
+  ajustarAlto();
+  burbujaUsuario(texto);
+  const cuerpo = turnoKori(estado.cerebro);
+  // Indicador de espera: aparece cada vez que el modelo está trabajando, con un contador.
+  let pensando = null;
+  let reloj = null;
+  const ocultarPensando = () => { clearInterval(reloj); reloj = null; pensando?.remove(); pensando = null; };
+  const mostrarPensando = () => {
+    if (pensando) return;
+    const t0 = Date.now();
+    pensando = el('p', { class: 'pensando', role: 'status', text: 'Pensando…' });
+    cuerpo.append(pensando);
+    reloj = setInterval(() => {
+      const s = Math.round((Date.now() - t0) / 1000);
+      if (!pensando) return;
+      pensando.textContent = s < 3 ? 'Pensando…'
+        : `Pensando… ${s} s` + (estado.cerebro === 'local' && s >= 8 ? ' · el modelo local está armando la respuesta' : '');
+    }, 1000);
+  };
+  mostrarPensando();
+  alFinal();
+  ponerOcupado(true);
+
+  let trozo = null;      // div.texto en curso
+  let crudo = '';        // markdown del trozo en curso
+  let dicho = '';        // todo el texto del turno (para la voz)
+  let pendiente = false;
+  const fichas = {};
+  const pintar = () => {
+    pendiente = false;
+    if (trozo) trozo.innerHTML = markdown(crudo);
+    seguirFinal();
+  };
+  const cerrarTrozo = () => { if (trozo) { pintar(); trozo.classList.remove('escribiendo'); trozo = null; crudo = ''; } };
+
+  const manejar = (ev) => {
+    if (ev.t === 'latido') return;
+    if (ev.t === 'pensando') { cerrarTrozo(); mostrarPensando(); seguirFinal(); return; }
+    if (ev.t !== 'ritmo' && ev.t !== 'skill') ocultarPensando();
+    if (ev.t === 'tok') {
+      if (!trozo) { trozo = el('div', { class: 'texto escribiendo' }); cuerpo.append(trozo); }
+      crudo += ev.v; dicho += ev.v;
+      if (!pendiente) { pendiente = true; requestAnimationFrame(pintar); }
+    } else if (ev.t === 'herr') {
+      cerrarTrozo();
+      fichas[ev.id] = fichaHerramienta(ev.nombre, ev.args);
+      cuerpo.append(fichas[ev.id]);
+      if (ev.confirmar) {
+        const tarjeta = tarjetaConfirmar(ev);
+        fichas[ev.id].tarjeta = tarjeta;
+        fichas[ev.id].querySelector('.res').textContent = 'espera tu aprobación';
+        cuerpo.append(tarjeta);
+        tarjeta.querySelector('button').focus({ preventScroll: true });
+        alFinal();
+      }
+    } else if (ev.t === 'herr_fin') {
+      const f = fichas[ev.id];
+      if (f) { f.tarjeta?.remove(); f.terminar(ev.ok, ev.salida, ev.rechazada); }
+      if (f && ev.mostrar) { cerrarTrozo(); cuerpo.append(resultadoVisible(ev.salida)); }
+    } else if (ev.t === 'retirar') {
+      dicho = dicho.slice(0, dicho.length - crudo.length) + (ev.v || '');
+      if (trozo) { if (ev.v) { crudo = ev.v; pintar(); } else { trozo.remove(); trozo = null; crudo = ''; } }
+    } else if (ev.t === 'ritmo') {
+      const q = cuerpo.querySelector('.quien');
+      let r = q.querySelector('.ritmo');
+      if (!r) { r = el('span', { class: 'ritmo' }); q.append(r); }
+      r.textContent = ` · ${ev.tps} tokens/s`;
+      r.title = `Entrada: ${ev.entrada} tokens en ${ev.seg_entrada} s. Salida: ${ev.salida} tokens.`;
+    } else if (ev.t === 'skill') {
+      cuerpo.querySelector('.quien').append(el('span', { class: 'skill-chip', title: 'Skill que Kori está siguiendo', text: ev.nombre }));
+    } else if (ev.t === 'tareas') { cargarTareas(); }
+    else if (ev.t === 'aviso') { cerrarTrozo(); alerta(cuerpo, ev.v, true); }
+    else if (ev.t === 'error') { cerrarTrozo(); alerta(cuerpo, ev.v); refrescarEstado(); }
+    seguirFinal();
+  };
+
+  const control = new AbortController();
+  estado.abortar = control;
+  try {
+    const r = await fetch('/api/chat', {
+      method: 'POST', signal: control.signal,
+      headers: { 'X-Kori-Token': TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ texto, cerebro: estado.cerebro }),
+    });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 403) recargarUnaVez();
+      const err = new Error(d.error || `Error ${r.status}`);
+      err.delServidor = true;
+      throw err;
+    }
+    const lector = r.body.getReader();
+    const deco = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { done, value } = await lector.read();
+      if (done) break;
+      buf += deco.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const linea = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (linea) { try { manejar(JSON.parse(linea)); } catch { /* línea incompleta */ } }
+      }
+    }
+  } catch (e) {
+    ocultarPensando();
+    if (e.name === 'AbortError') alerta(cuerpo, 'Detenido.', true);
+    else if (e.delServidor) alerta(cuerpo, e.message);
+    else alerta(cuerpo, `Se cortó la conexión con Kori. ¿Se apagó? Vuelve a abrirlo con Ctrl+Alt+K o el ícono del Escritorio.\n(${e.message})`);
+  } finally {
+    ocultarPensando();
+    cerrarTrozo();
+    Object.values(fichas).forEach((f) => { f.tarjeta?.remove(); if (f.classList.contains('corre')) f.terminar(false, 'Interrumpido.', true); });
+    estado.abortar = null;
+    ponerOcupado(false);
+    if (estado.voz && dicho.trim()) hablar.decir(dicho);
+    entrada.focus();
+  }
+}
+
+async function detener() {
+  try { await api('/api/detener', {}); } catch { /* nada */ }
+  estado.abortar?.abort();
+}
+
+$('formChat').addEventListener('submit', (e) => { e.preventDefault(); if (estado.ocupado) detener(); else enviar(); });
+entrada.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    if (!estado.ocupado) enviar();
+    else $('notaPie').textContent = document.querySelector('.confirma')
+      ? 'Kori está esperando tu respuesta en la tarjeta de arriba: aprueba o rechaza la acción.'
+      : 'Kori todavía está respondiendo. Espera o presiona Detener.';
+  }
+});
+entrada.addEventListener('input', ajustarAlto);
+cajaMensajes.addEventListener('click', (e) => {
+  const b = e.target.closest('.copiar');
+  if (!b) return;
+  navigator.clipboard?.writeText(b.nextElementSibling.textContent).then(() => {
+    b.textContent = 'Copiado'; setTimeout(() => { b.textContent = 'Copiar'; }, 1400);
+  });
+});
+
+$('btnNueva').addEventListener('click', async () => {
+  if (estado.ocupado) await detener();
+  await api('/api/nueva', {});
+  cajaMensajes.querySelectorAll('.msj').forEach((n) => n.remove());
+  $('bienvenida').hidden = false;
+  pintarBienvenida();
+  entrada.focus();
+});
+
+/* ------------------------------------------------------------ Voz */
+const hablar = {
+  voz: null,
+  elegir() {
+    const voces = window.speechSynthesis?.getVoices() || [];
+    const orden = ['es-CL', 'es-MX', 'es-US', 'es-419', 'es-AR', 'es-ES', 'es'];
+    for (const pref of orden) {
+      const v = voces.find((x) => x.lang.replace('_', '-').startsWith(pref));
+      if (v) { this.voz = v; return; }
+    }
+  },
+  decir(md) {
+    if (!window.speechSynthesis) return;
+    this.callar();
+    const texto = textoPlano(md).slice(0, 1800);
+    if (!texto) return;
+    const u = new SpeechSynthesisUtterance(texto);
+    if (!this.voz) this.elegir();
+    if (this.voz) u.voice = this.voz;
+    u.lang = this.voz?.lang || 'es-CL';
+    u.rate = 1.05;
+    window.speechSynthesis.speak(u);
+  },
+  callar() { window.speechSynthesis?.cancel(); },
+};
+if (window.speechSynthesis) { hablar.elegir(); window.speechSynthesis.onvoiceschanged = () => hablar.elegir(); }
+
+function ponerVoz(si) {
+  estado.voz = si;
+  $('btnVoz').setAttribute('aria-pressed', String(si));
+  $('btnVoz').textContent = si ? 'Voz: sí' : 'Voz: no';
+  guardado.poner('kori-voz', si ? '1' : '0');
+  if (!si) hablar.callar();
+}
+$('btnVoz').addEventListener('click', () => ponerVoz(!estado.voz));
+if (!window.speechSynthesis) $('btnVoz').hidden = true;
+
+const Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition;
+const btnMic = $('btnMic');
+if (!Reconocedor) {
+  btnMic.hidden = true;
+} else {
+  let rec = null;
+  let previo = '';
+  btnMic.addEventListener('click', () => {
+    if (rec) { rec.stop(); return; }
+    hablar.callar();
+    rec = new Reconocedor();
+    rec.lang = 'es-CL';
+    rec.interimResults = true;
+    rec.continuous = false;
+    previo = entrada.value ? `${entrada.value.trim()} ` : '';
+    let final = '';
+    rec.onresult = (e) => {
+      let parcial = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) final += e.results[i][0].transcript;
+        else parcial += e.results[i][0].transcript;
+      }
+      entrada.value = previo + final + parcial;
+      ajustarAlto();
+    };
+    rec.onerror = (e) => {
+      const motivos = { 'not-allowed': 'El navegador no tiene permiso para usar el micrófono.', 'no-speech': 'No escuché nada.', network: 'El dictado del navegador necesita internet.' };
+      $('notaPie').textContent = motivos[e.error] || 'No se pudo usar el micrófono.';
+    };
+    rec.onend = () => {
+      rec = null;
+      btnMic.setAttribute('aria-pressed', 'false');
+      if (final.trim() && !estado.ocupado) enviar();
+    };
+    btnMic.setAttribute('aria-pressed', 'true');
+    $('notaPie').textContent = 'Te escucho… habla y al terminar lo envío.';
+    try { rec.start(); } catch { rec = null; btnMic.setAttribute('aria-pressed', 'false'); }
+  });
+}
+
+/* ------------------------------------------------------------ Estado y cerebro */
+function ponerCerebro(c, guardar = true) {
+  estado.cerebro = c;
+  $('cerLocal').setAttribute('aria-pressed', String(c === 'local'));
+  $('cerNube').setAttribute('aria-pressed', String(c === 'nube'));
+  pintarEstado();
+  if (guardar) api('/api/config', { cerebro: c }).catch(() => {});
+}
+$('cerLocal').addEventListener('click', () => ponerCerebro('local'));
+$('cerNube').addEventListener('click', () => {
+  if (!estado.info?.nube.configurada) { abrirAjustes('ajClave'); return; }
+  ponerCerebro('nube');
+});
+
+function pintarEstado() {
+  const i = estado.info;
+  if (!i) return;
+  const cajaEstado = $('estado');
+  const nota = $('notaPie');
+  let texto;
+  let ok = true;
+  if (estado.cerebro === 'nube') {
+    texto = i.nube.configurada ? 'Despierto · cerebro en la nube' : 'Falta la API key';
+    ok = i.nube.configurada;
+    nota.textContent = 'Modo Nube: tus mensajes y los archivos que Kori lea se envían a la API de Anthropic.';
+  } else {
+    if (!i.local.ok) { texto = 'Dormido · Ollama no responde'; ok = false; nota.textContent = 'Abre Ollama (menú Inicio → Ollama) y Kori despierta solo.'; }
+    else if (!i.local.modelo_presente) {
+      texto = 'Falta descargar el modelo'; ok = false;
+      nota.textContent = `Falta ${i.local.modelo}. Bájalo con:  ollama pull ${i.local.modelo}` + (i.local.modelos.length ? `  — o elige uno ya instalado en Ajustes (${i.local.modelos.join(', ')}).` : '');
+    }
+    else { texto = 'Despierto · cerebro local'; nota.textContent = 'Modo Local: todo corre en tu PC, nada sale a internet.'; }
+  }
+  cajaEstado.className = `estado ${ok ? 'ok' : 'mal'}`;
+  pintarSelector();
+  $('estadoTexto').textContent = texto;
+  $('koriGrande').src = ok ? 'img/kori.webp' : 'img/kori-dormido.webp';
+}
+
+async function refrescarEstado() {
+  try {
+    estado.info = await api('/api/estado');
+    try { sessionStorage.removeItem('kori-recarga'); } catch { /* nada */ }
+    pintarEstado();
+  } catch {
+    $('estado').className = 'estado mal';
+    $('estadoTexto').textContent = 'Servidor apagado';
+  }
+}
+
+/* ------------------------------------------------------------ Tareas */
+const hoyISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const fechaCorta = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' });
+const PESO = { alta: 0, media: 1, baja: 2 };
+
+function filaTarea(t) {
+  const hoy = hoyISO();
+  const meta = el('div', { class: 'meta' });
+  if (t.proyecto) meta.append(el('span', { text: t.proyecto }));
+  if (t.vence) {
+    const clase = t.hecha ? '' : t.vence < hoy ? 'vencida' : t.vence === hoy ? 'hoy' : '';
+    const txt = t.vence < hoy && !t.hecha ? `venció el ${fechaCorta(t.vence)}` : t.vence === hoy ? 'vence hoy' : `vence el ${fechaCorta(t.vence)}`;
+    meta.append(el('span', { class: clase, text: txt }));
+  }
+  if (t.prioridad === 'alta' && !t.hecha) meta.append(el('span', { class: 'alta', text: 'prioridad alta' }));
+  const casilla = el('input', { type: 'checkbox', 'aria-label': `Marcar como ${t.hecha ? 'pendiente' : 'hecha'}: ${t.titulo}` });
+  casilla.checked = !!t.hecha;
+  casilla.addEventListener('change', async () => { await api('/api/tareas/estado', { id: t.id, hecha: casilla.checked }); cargarTareas(); });
+  return el('li', { class: `tarea${t.hecha ? ' hecha' : ''}` }, casilla,
+    el('div', {}, el('div', { class: 'titulo', text: t.titulo }), meta.childNodes.length ? meta : null),
+    el('button', { class: 'quitar', type: 'button', text: 'Quitar', 'aria-label': `Quitar tarea: ${t.titulo}`,
+      onclick: async () => { await api('/api/tareas/borrar', { id: t.id }); cargarTareas(); } }));
+}
+
+async function cargarTareas() {
+  estado.tareas = await api('/api/tareas');
+  const pend = estado.tareas.filter((t) => !t.hecha)
+    .sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999') || PESO[a.prioridad] - PESO[b.prioridad] || a.id - b.id);
+  const hechas = estado.tareas.filter((t) => t.hecha).reverse();
+  $('listaTareas').replaceChildren(...(pend.length ? pend.map(filaTarea)
+    : [el('li', { class: 'vacio', text: 'Sin pendientes. Agrega uno arriba o díselo a Kori en el chat.' })]));
+  $('listaHechas').replaceChildren(...hechas.slice(0, 40).map(filaTarea));
+  $('hechas').hidden = !hechas.length;
+  $('cuentaHechas').textContent = hechas.length ? `(${hechas.length})` : '';
+  $('cuentaTareas').textContent = pend.length ? String(pend.length) : '';
+  pintarBienvenida();
+}
+
+$('formTarea').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const titulo = $('tareaTitulo').value.trim();
+  if (!titulo) { $('tareaTitulo').focus(); return; }
+  await api('/api/tareas', { titulo, proyecto: $('tareaProyecto').value, vence: $('tareaVence').value });
+  $('tareaTitulo').value = ''; $('tareaVence').value = '';
+  cargarTareas();
+});
+
+/* ------------------------------------------------------------ Proyectos */
+let proyectoEnEdicion = null;
+
+async function cargarProyectos() {
+  estado.proyectos = await api('/api/proyectos');
+  $('listaProyectos').replaceChildren(...estado.proyectos.map((p) => el('li', {},
+    el('button', { class: 'proyecto', type: 'button', onclick: () => abrirProyecto(p) },
+      el('strong', { text: p.nombre }),
+      p.descripcion ? el('span', { class: 'desc', text: p.descripcion }) : null,
+      el('span', { class: `carpeta${p.carpeta_ok ? '' : ' falta'}`,
+        text: p.carpeta_ok ? p.ruta : p.ruta ? `No existe: ${p.ruta}` : 'Sin carpeta — Kori no puede leer sus archivos' })))));
+  const sel = $('tareaProyecto');
+  const previo = sel.value;
+  sel.replaceChildren(el('option', { value: '', text: 'Sin proyecto' }),
+    ...estado.proyectos.map((p) => el('option', { value: p.nombre, text: p.nombre })));
+  sel.value = previo;
+}
+
+function abrirProyecto(p) {
+  proyectoEnEdicion = p || null;
+  $('tituloProyecto').textContent = p ? 'Editar proyecto' : 'Agregar proyecto';
+  $('prNombre').value = p?.nombre || '';
+  $('prRuta').value = p?.ruta || '';
+  $('prDesc').value = p?.descripcion || '';
+  $('prError').textContent = '';
+  $('btnBorrarProyecto').hidden = !p;
+  $('dlgProyecto').showModal();
+}
+$('btnProyecto').addEventListener('click', () => abrirProyecto(null));
+$('btnCerrarProyecto').addEventListener('click', () => $('dlgProyecto').close());
+$('formProyecto').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/proyectos', { id: proyectoEnEdicion?.id, nombre: $('prNombre').value, ruta: $('prRuta').value, descripcion: $('prDesc').value });
+    $('dlgProyecto').close();
+    cargarProyectos();
+  } catch (err) { $('prError').textContent = err.message; }
+});
+$('btnBorrarProyecto').addEventListener('click', async () => {
+  const b = $('btnBorrarProyecto');
+  if (b.dataset.seguro !== '1') { b.dataset.seguro = '1'; b.textContent = `Confirmar: quitar "${proyectoEnEdicion.nombre}"`; return; }
+  await api('/api/proyectos/borrar', { id: proyectoEnEdicion.id });
+  $('dlgProyecto').close();
+  cargarProyectos();
+});
+$('dlgProyecto').addEventListener('close', () => { const b = $('btnBorrarProyecto'); b.dataset.seguro = ''; b.textContent = 'Quitar proyecto'; });
+
+/* ------------------------------------------------------------ Ajustes */
+const aj = { datos: null, sel: null, sondeoCarga: null, sondeoDescarga: null };
+const avisoAjustes = (t) => { $('ajCarga').className = 'aj-carga mal'; $('ajCarga').textContent = t; $('ajCarga').scrollIntoView({ block: 'nearest' }); };
+const GB = (n) => `${Number(n).toFixed(1).replace('.', ',')} GB`;
+const kTokens = (ctx) => `${Math.round(ctx / 1024)}K`;
+const paginas = (ctx) => Math.max(1, Math.round((ctx * 0.75) / 500));
+
+async function abrirAjustes(foco) {
+  if (!$('dlgAjustes').open) $('dlgAjustes').showModal();
+  $('ajClave').value = '';
+  $('rutaDatos').textContent = estado.info?.datos || '';
+  $('ajPreguntar').checked = !!estado.info?.preguntar_modelo;
+  $('ajBuscarWeb').checked = estado.info?.buscar_web !== false;
+  $('ajPerfilEstado').textContent = '';
+  api('/api/perfil').then((p) => { $('ajPerfil').value = p.texto; }).catch(() => {});
+  cargarSkills();
+  await cargarModelos(true);
+  if (foco) $(foco)?.focus();
+}
+$('btnAjustes').addEventListener('click', () => abrirAjustes());
+$('btnCerrarAjustes').addEventListener('click', () => $('dlgAjustes').close());
+$('dlgAjustes').addEventListener('close', () => { clearInterval(aj.sondeoDescarga); aj.sondeoDescarga = null; });
+
+async function cargarModelos(reiniciar) {
+  try {
+    aj.datos = await api('/api/modelos');
+  } catch (e) {
+    $('ajCarga').className = 'aj-carga mal';
+    $('ajCarga').textContent = `No pude leer los modelos: ${e.message}`;
+    return;
+  }
+  if (reiniciar || !aj.sel) aj.sel = { ...aj.datos.actual };
+  pintarAjustes();
+  pintarSelector();
+}
+
+const infoDe = (n) => aj.datos?.instalados.find((m) => m.nombre === n || m.nombre === `${n}:latest`);
+function estimarRam(n, ctx) {
+  const m = infoDe(n);
+  if (!m) return null;
+  return (m.bytes + (m.kv_por_token || 150000) * ctx + 0.3e9) / 2 ** 30;
+}
+function contextosPara(n) {
+  const max = infoDe(n)?.contexto_max;
+  const lista = aj.datos.contextos.filter((c) => !max || c <= max);
+  return lista.length ? lista : [aj.datos.contextos[0]];
+}
+const cambiosPendientes = () => ['modelo', 'contexto', 'hilos', 'mantener'].some((k) => String(aj.sel[k]) !== String(aj.datos.actual[k]));
+
+function pintarAjustes() {
+  const d = aj.datos;
+  const s = aj.sel;
+  if (!d.ok) {
+    $('ajCarga').className = 'aj-carga mal';
+    $('ajCarga').textContent = 'Ollama no responde: Kori intenta iniciarlo. Vuelve a abrir Ajustes en unos segundos.';
+  }
+  // perfiles
+  $('ajPerfiles').replaceChildren(...d.perfiles.map((p) => {
+    const marcado = s.modelo === p.modelo && Number(s.contexto) === p.contexto;
+    const b = el('div', { class: 'perfil', role: 'radio', tabindex: '0', 'aria-checked': String(marcado), 'aria-disabled': String(!p.instalado) },
+      el('strong', { text: p.nombre }),
+      el('span', { text: p.desc }),
+      el('span', { class: 'p-tec', text: `${p.modelo} · ${kTokens(p.contexto)}` }),
+      el('span', { class: 'p-ram', text: `≈ ${GB(p.ram_gb)} de RAM` }),
+      p.instalado ? null : el('span', { class: 'p-falta', text: 'Falta descargar el modelo' }),
+      p.instalado ? null : el('button', { class: 'btn linea chico-linea', type: 'button', text: 'Descargar',
+        onclick: (e) => { e.stopPropagation(); descargar(p.modelo); } }));
+    const elegir = () => { if (!p.instalado) return; s.modelo = p.modelo; s.contexto = p.contexto; pintarAjustes(); };
+    b.addEventListener('click', elegir);
+    b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); elegir(); } });
+    return b;
+  }));
+  // modelo
+  const opciones = d.instalados.map((m) => el('option', { value: m.nombre,
+    text: `${m.nombre} · ${m.parametros || ''} · ${GB(m.gb)}${m.herramientas ? '' : ' · sin herramientas'}${m.piensa ? ' · razona siempre' : ''}` }));
+  if (!infoDe(s.modelo)) opciones.unshift(el('option', { value: s.modelo, text: `${s.modelo} (no descargado)` }));
+  $('ajModelo').replaceChildren(...opciones);
+  $('ajModelo').value = infoDe(s.modelo)?.nombre || s.modelo;
+  const im = infoDe(s.modelo);
+  $('ajModeloAyuda').textContent = !im ? 'Ese modelo no está descargado: bájalo abajo, en Modelos.'
+    : !im.herramientas ? 'Este modelo no puede usar herramientas: conversa, pero no lee tus proyectos ni actúa en el PC.'
+      : im.piensa ? 'Este modelo razona antes de cada respuesta: es mucho más lento.'
+        : `Admite hasta ${kTokens(im.contexto_max || 8192)} de memoria de trabajo.`;
+  // contexto
+  const lista = contextosPara(s.modelo);
+  if (!lista.includes(Number(s.contexto))) s.contexto = lista.reduce((a, c) => (Math.abs(c - s.contexto) < Math.abs(a - s.contexto) ? c : a), lista[0]);
+  $('ajContexto').max = String(lista.length - 1);
+  $('ajContexto').value = String(lista.indexOf(Number(s.contexto)));
+  $('ajContexto').setAttribute('aria-valuetext', `${kTokens(s.contexto)} tokens`);
+  $('ajContextoTxt').textContent = `${kTokens(s.contexto)} tokens`;
+  $('ajContextoAyuda').textContent = `≈ ${paginas(s.contexto)} páginas de texto entre la conversación y los archivos que lee.`;
+  // avanzado
+  const hilos = [0]; for (let h = 2; h <= d.hilos_max; h += 2) hilos.push(h);
+  if (!hilos.includes(Number(s.hilos))) hilos.push(Number(s.hilos));
+  $('ajHilos').replaceChildren(...hilos.sort((a, b) => a - b).map((h) => el('option', { value: String(h), text: h ? `${h} hilos` : 'Automático' })));
+  $('ajHilos').value = String(s.hilos);
+  $('ajMantener').replaceChildren(...Object.entries(d.mantener_opciones).map(([v, t]) => el('option', { value: v, text: t })));
+  $('ajMantener').value = String(s.mantener);
+  pintarMedidor();
+  $('btnAplicar').disabled = !cambiosPendientes() || !infoDe(s.modelo);
+  $('btnAplicar').textContent = cambiosPendientes() ? 'Aplicar' : 'Sin cambios';
+  if (!aj.sondeoCarga) pintarUso();
+  pintarModelos();
+  pintarDescarga();
+  // nube
+  const nubes = d.nube.modelos.map((m) => m.nombre);
+  if (!nubes.includes(d.nube.actual)) d.nube.modelos.push({ nombre: d.nube.actual, nota: d.nube.actual });
+  $('ajModeloNube').replaceChildren(...d.nube.modelos.map((m) => el('option', { value: m.nombre, text: m.nota })));
+  $('ajModeloNube').value = d.nube.actual;
+  $('ayudaClave').textContent = d.nube.configurada ? 'Ya hay una clave guardada. Deja el campo vacío para conservarla.' : 'Sin clave: el modo Nube está apagado.';
+  $('btnQuitarClave').hidden = !d.nube.configurada;
+}
+
+function pintarMedidor() {
+  const d = aj.datos;
+  const s = aj.sel;
+  const est = estimarRam(s.modelo, s.contexto);
+  const caja = $('ajMedidor');
+  if (est == null || !d.ram) { caja.replaceChildren(el('span', { text: 'Sin datos para estimar la RAM.' })); return; }
+  // lo que ya ocupa el modelo de Kori se libera al cambiar
+  const propio = d.uso.reduce((a, u) => a + u.gb, 0);
+  const disponible = d.ram.libre_gb + propio;
+  const otros = Math.max(0, d.ram.total_gb - disponible);
+  const cabe = est <= disponible - 1.5;
+  const pct = (x) => `${Math.min(100, (x / d.ram.total_gb) * 100).toFixed(1)}%`;
+  const nodos = [
+    el('div', { class: 'm-fila' },
+      el('span', {}, 'Kori usará ', el('span', { class: 'm-num', text: `≈ ${GB(est)}` }), ' de RAM'),
+      el('span', { text: `Tu PC: ${GB(d.ram.total_gb)} · otros programas ocupan ${GB(otros)}` })),
+    el('div', { class: 'm-barra', 'aria-hidden': 'true' },
+      el('span', { class: 'm-otros', style: `width:${pct(otros)}` }),
+      el('span', { class: `m-kori${cabe ? '' : ' mal'}`, style: `width:${pct(est)}` })),
+  ];
+  if (!cabe) nodos.push(el('p', { class: 'm-aviso', text: 'Puede no caber: Windows usaría el disco y todo iría muy lento. Cierra programas o baja la memoria de trabajo.' }));
+  if (d.vram_gb) {
+    // Ollama deja libre parte de la VRAM (pantalla y búferes): se usa lo medido si hay un modelo cargado.
+    const capacidad = d.uso.length ? Math.max(...d.uso.map((u) => u.gpu_gb)) : Math.max(0, d.vram_gb - 1.8);
+    const enGpu = Math.min(est, capacidad);
+    nodos.push(el('p', { class: 'm-nota', text: `Tu tarjeta gráfica tiene ${GB(d.vram_gb)}: ≈ ${GB(enGpu)} irán ahí (rápido) y ${GB(Math.max(0, est - enGpu))} al procesador (más lento). Por eso los modelos grandes responden más lento aunque tengas RAM de sobra.` }));
+  }
+  caja.replaceChildren(...nodos);
+}
+
+function pintarUso() {
+  const d = aj.datos;
+  const c = d.carga || {};
+  const caja = $('ajCarga');
+  if (c.estado === 'error') { caja.className = 'aj-carga mal'; caja.textContent = `No se pudo cargar ${c.modelo}: ${c.detalle}`; return; }
+  const u = d.uso.find((x) => x.nombre === d.actual.modelo || x.nombre === `${d.actual.modelo}:latest`);
+  caja.className = 'aj-carga';
+  caja.textContent = u ? `En uso: ${u.nombre} · ${GB(u.gb)} (${GB(u.gpu_gb)} en la GPU)${u.contexto ? ` · ${kTokens(u.contexto)}` : ''}`
+    : 'El modelo se carga en memoria con el primer mensaje.';
+}
+
+function pintarModelos() {
+  const d = aj.datos;
+  $('ajModelos').replaceChildren(...(d.instalados.length ? d.instalados.map((m) => {
+    const enUso = m.nombre === d.actual.modelo || m.nombre === `${d.actual.modelo}:latest`;
+    const borrar = el('button', { class: 'btn fantasma peligro', type: 'button', text: 'Borrar', disabled: enUso,
+      title: enUso ? 'Es el modelo que Kori está usando' : `Libera ${GB(m.gb)} de disco` });
+    borrar.addEventListener('click', async () => {
+      if (borrar.dataset.seguro !== '1') { borrar.dataset.seguro = '1'; borrar.textContent = `¿Borrar ${GB(m.gb)}?`; return; }
+      borrar.disabled = true; borrar.textContent = 'Borrando…';
+      try { await api('/api/modelos/borrar', { nombre: m.nombre }); } catch (e) { avisoAjustes(e.message); }
+      cargarModelos(false);
+    });
+    return el('li', {},
+      el('div', { class: 'm-txt' },
+        el('div', { class: 'm-nombre', text: m.nombre }),
+        el('div', { class: 'm-info' }, `${m.parametros || ''} · ${GB(m.gb)} en disco`,
+          m.herramientas ? '' : el('span', { class: 'alerta-txt', text: ' · sin herramientas' }),
+          m.piensa ? el('span', { class: 'alerta-txt', text: ' · razona siempre (lento)' }) : '')),
+      enUso ? el('span', { class: 'm-uso', text: 'En uso' })
+        : el('button', { class: 'btn linea', type: 'button', text: 'Elegir', onclick: () => { aj.sel.modelo = m.nombre; pintarAjustes(); $('ajMedidor').scrollIntoView({ block: 'nearest' }); } }),
+      borrar);
+  }) : [el('li', { class: 'vacio', text: 'No hay modelos descargados.' })]));
+  const faltan = d.catalogo.filter((c) => !c.instalado);
+  $('ajCatalogo').replaceChildren(...(faltan.length ? faltan.map((c) => el('li', {},
+    el('div', { class: 'm-txt' }, el('div', { class: 'm-nombre', text: c.nombre }), el('div', { class: 'm-info', text: c.nota })),
+    el('button', { class: 'btn linea', type: 'button', text: `Descargar ${GB(c.gb)}`, disabled: d.descarga.activa,
+      onclick: () => descargar(c.nombre) }))) : [el('li', { class: 'vacio', text: 'Ya tienes todos los recomendados.' })]));
+  $('ajDisco').textContent = `Espacio libre para modelos: ${GB(d.disco_libre_gb)}.` + (d.disco_libre_gb < 15 ? ' Queda poco: borra los que no uses.' : '');
+}
+
+function pintarDescarga() {
+  const g = aj.datos.descarga;
+  const caja = $('ajDescarga');
+  if (!g.modelo || (!g.activa && !['error', 'listo', 'cancelada'].includes(g.estado))) { caja.hidden = true; return; }
+  caja.hidden = false;
+  const pct = g.total ? Math.round((g.completado / g.total) * 100) : 0;
+  $('ajDescargaBarra').style.width = `${g.activa ? pct : g.estado === 'listo' ? 100 : pct}%`;
+  $('ajDescargaTxt').textContent = g.activa
+    ? `Descargando ${g.modelo}: ${pct}%${g.total ? ` de ${GB(g.total / 2 ** 30)}` : ''}`
+    : g.estado === 'listo' ? `${g.modelo} descargado. Elígelo arriba y presiona Aplicar.`
+      : g.estado === 'cancelada' ? `Descarga de ${g.modelo} cancelada.` : `No se pudo descargar ${g.modelo}: ${g.error}`;
+  $('btnCancelarDescarga').hidden = !g.activa;
+  if (g.activa && !aj.sondeoDescarga) {
+    aj.sondeoDescarga = setInterval(async () => {
+      await cargarModelos(false);
+      if (!aj.datos.descarga.activa) { clearInterval(aj.sondeoDescarga); aj.sondeoDescarga = null; refrescarEstado(); }
+    }, 1500);
+  }
+}
+
+async function descargar(nombre) {
+  const conocido = aj.datos.catalogo.find((c) => c.nombre === nombre);
+  if (conocido && aj.datos.disco_libre_gb < conocido.gb + 2) {
+    avisoAjustes(`No hay espacio: ${nombre} pesa ${GB(conocido.gb)} y quedan ${GB(aj.datos.disco_libre_gb)} libres.`);
+    return;
+  }
+  try { await api('/api/modelos/descargar', { nombre }); } catch (e) { avisoAjustes(e.message); return; }
+  await cargarModelos(false);
+}
+$('formDescargar').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const n = $('ajDescargarNombre').value.trim().toLowerCase();
+  if (n) { descargar(n); $('ajDescargarNombre').value = ''; }
+});
+$('btnCancelarDescarga').addEventListener('click', () => api('/api/modelos/cancelar', {}).catch(() => {}));
+
+$('ajModelo').addEventListener('change', () => { aj.sel.modelo = $('ajModelo').value; pintarAjustes(); });
+$('ajContexto').addEventListener('input', () => { aj.sel.contexto = contextosPara(aj.sel.modelo)[Number($('ajContexto').value)]; pintarAjustes(); });
+$('ajHilos').addEventListener('change', () => { aj.sel.hilos = Number($('ajHilos').value); pintarAjustes(); });
+$('ajMantener').addEventListener('change', () => { aj.sel.mantener = $('ajMantener').value; pintarAjustes(); });
+
+function confirmar(titulo, texto, si = 'Continuar') {
+  const d = $('dlgAviso');
+  $('avisoTitulo').textContent = titulo;
+  $('avisoTexto').textContent = texto;
+  $('avisoSi').textContent = si;
+  return new Promise((listo) => {
+    const fin = (v) => { d.removeEventListener('close', alCerrar); d.close(); listo(v); };
+    const alCerrar = () => listo(false);
+    $('avisoSi').onclick = () => fin(true);
+    $('avisoNo').onclick = () => fin(false);
+    d.addEventListener('close', alCerrar, { once: true });
+    d.showModal();
+    $('avisoNo').focus();
+  });
+}
+
+/* Antes de cargar un modelo: avisa si no cabe en la RAM, si no usa herramientas o si es muy lento.
+   Devuelve null si se cancela, o { forzar } para seguir. */
+async function revisarAntesDeCargar(modelo, contexto) {
+  if (!aj.datos) { try { aj.datos = await api('/api/modelos'); } catch { return { forzar: false }; } }
+  const m = infoDe(modelo);
+  if (!m) return { forzar: false };
+  const avisos = [];
+  const est = estimarRam(modelo, contexto);
+  if (est != null && aj.datos.ram) {
+    const disponible = aj.datos.ram.libre_gb + aj.datos.uso.reduce((a, u) => a + u.gb, 0);
+    if (est > disponible - 1) avisos.push(`Necesita ≈ ${GB(est)} de RAM y tu PC tiene ${GB(disponible)} disponibles. Windows usaría el disco como memoria y todo el PC se pondría muy lento.`);
+  }
+  if (!m.herramientas) avisos.push('No puede usar herramientas: conversa, pero no lee tus proyectos, no anota tareas ni actúa en el PC.');
+  if (m.piensa) avisos.push('Razona antes de cada respuesta: puede tardar minutos en contestar.');
+  if (!avisos.length) return { forzar: false };
+  const ok = await confirmar(`¿Usar ${modelo}?`, avisos.join('\n\n'), 'Usar igual');
+  return ok ? { forzar: true } : null;
+}
+
+async function aplicarLocal(cuerpo, mostrar) {
+  const r = await api('/api/config', { ...cuerpo, cerebro: 'local' });
+  ponerCerebro('local', false);
+  if (!r.aplicando) { mostrar('Guardado.', 'ok'); return; }
+  const modelo = cuerpo.modelo_local || aj.datos?.actual.modelo || '';
+  mostrar(`Cargando ${modelo} con ${kTokens(r.contexto)} de memoria… puede tardar hasta un minuto.`, '');
+  const t0 = Date.now();
+  await new Promise((fin) => {
+    const paso = async () => {
+      let d;
+      try { d = await api('/api/modelos'); } catch { setTimeout(paso, 2000); return; }
+      aj.datos = d;
+      const c = d.carga || {};
+      if (c.estado === 'error') { mostrar(`No se pudo cargar ${c.modelo}: ${c.detalle}`, 'mal'); fin(); return; }
+      const u = d.uso.find((x) => x.nombre === c.modelo || x.nombre === `${c.modelo}:latest`);
+      if (c.estado === 'listo' && u) {
+        mostrar(`Listo: ${u.nombre} usa ${GB(u.gb)} de RAM (${GB(u.gpu_gb)} en la GPU)${u.contexto ? ` con ${kTokens(u.contexto)} de memoria` : ''}.`, 'ok');
+        fin(); return;
+      }
+      if (Date.now() - t0 > 240000) { mostrar('Sigue cargando en segundo plano. Prueba con un mensaje.', ''); fin(); return; }
+      setTimeout(paso, 1500);
+    };
+    setTimeout(paso, 800);
+  });
+  refrescarEstado();
+}
+
+$('btnAplicar').addEventListener('click', async () => {
+  const s = aj.sel;
+  const b = $('btnAplicar');
+  b.disabled = true; b.textContent = 'Aplicando…';
+  aj.sondeoCarga = true;
+  const mostrar = (t, tipo) => { $('ajCarga').className = `aj-carga ${tipo}`; $('ajCarga').textContent = t; };
+  try {
+    const r = await revisarAntesDeCargar(s.modelo, Number(s.contexto));
+    if (r) await aplicarLocal({ modelo_local: s.modelo, contexto: Number(s.contexto), hilos: Number(s.hilos), mantener: String(s.mantener), forzar: r.forzar }, mostrar);
+    else mostrar('Cambio cancelado.', '');
+  } catch (e) { mostrar(e.message, 'mal'); }
+  aj.sondeoCarga = null;
+  const texto = $('ajCarga').textContent;
+  const clase = $('ajCarga').className;
+  await cargarModelos(true);
+  $('ajCarga').textContent = texto; $('ajCarga').className = clase;
+});
+
+$('btnGuardarNube').addEventListener('click', async () => {
+  const cuerpo = { modelo_nube: $('ajModeloNube').value };
+  if ($('ajClave').value.trim()) cuerpo.api_key = $('ajClave').value.trim();
+  try { await api('/api/config', cuerpo); } catch (e) { avisoAjustes(e.message); return; }
+  $('ajClave').value = '';
+  await refrescarEstado();
+  await cargarModelos(false);
+});
+$('btnQuitarClave').addEventListener('click', async () => {
+  await api('/api/config', { api_key: '' });
+  if (estado.cerebro === 'nube') ponerCerebro('local');
+  await refrescarEstado();
+  await cargarModelos(false);
+});
+
+async function cargarSkills() {
+  let lista = [];
+  try { lista = await api('/api/skills'); } catch { /* sin skills */ }
+  $('ajSkills').replaceChildren(...(lista.length ? lista.map((k) => {
+    const caja = el('input', { type: 'checkbox', 'aria-label': `Activar la skill ${k.nombre}` });
+    caja.checked = k.activa;
+    caja.addEventListener('change', () => api('/api/skills', { nombre: k.nombre, activa: caja.checked }).catch(() => { caja.checked = !caja.checked; }));
+    return el('li', {}, caja,
+      el('div', { class: 'm-txt' },
+        el('div', { class: 'm-nombre', text: k.nombre }),
+        el('div', { class: 'm-desc', text: k.descripcion.length > 220 ? `${k.descripcion.slice(0, 220)}…` : k.descripcion })));
+  }) : [el('li', { class: 'vacio', text: 'No hay skills en la carpeta kori/skills.' })]));
+}
+$('ajPreguntar').addEventListener('change', () => api('/api/config', { preguntar_modelo: $('ajPreguntar').checked }).then(refrescarEstado));
+$('ajBuscarWeb').addEventListener('change', () => api('/api/config', { buscar_web: $('ajBuscarWeb').checked }).then(refrescarEstado));
+$('btnGuardarPerfil').addEventListener('click', async () => {
+  try {
+    await api('/api/perfil', { texto: $('ajPerfil').value });
+    $('ajPerfilEstado').className = 'aj-carga ok'; $('ajPerfilEstado').textContent = 'Guardado. Kori lo usa desde el próximo mensaje.';
+  } catch (e) { $('ajPerfilEstado').className = 'aj-carga mal'; $('ajPerfilEstado').textContent = e.message; }
+});
+
+/* ------------------------------------------------------------ Elegir modelo al iniciar */
+const ini = { sel: null };
+
+async function abrirInicio() {
+  const d = $('dlgInicio');
+  if (!d.open) d.showModal();
+  $('inicioEstado').className = 'aj-carga'; $('inicioEstado').textContent = '';
+  for (let i = 0; i < 20; i++) {
+    try { aj.datos = await api('/api/modelos'); } catch { aj.datos = null; }
+    if (aj.datos?.ok) break;
+    $('inicioEstado').textContent = 'Despertando a Ollama…';
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  if (!aj.datos) { $('inicioEstado').className = 'aj-carga mal'; $('inicioEstado').textContent = 'No pude hablar con el servidor de Kori.'; return; }
+  if (!aj.datos.ok) { $('inicioEstado').className = 'aj-carga mal'; $('inicioEstado').textContent = 'Ollama no responde: el modo local no está disponible. Puedes usar la nube o abrir Ollama.'; }
+  else $('inicioEstado').textContent = '';
+  const a = aj.datos.actual;
+  ini.sel = estado.info?.cerebro === 'nube'
+    ? { tipo: 'nube', modelo: aj.datos.nube.actual }
+    : { tipo: 'local', modelo: a.modelo, contexto: a.contexto };
+  pintarInicio();
+}
+
+function pintarInicio() {
+  const d = aj.datos;
+  const s = ini.sel;
+  if (d.ram) {
+    const ocupado = d.uso.reduce((x, u) => x + u.gb, 0);
+    $('inicioRam').textContent = `Tu PC tiene ${GB(d.ram.total_gb)} de RAM y ${GB(d.ram.libre_gb + ocupado)} disponibles para Kori ahora.`;
+  }
+  $('inicioPerfiles').replaceChildren(...d.perfiles.map((p) => {
+    const marcado = s.tipo === 'local' && s.modelo === p.modelo && Number(s.contexto) === p.contexto;
+    const elegir = () => { if (!p.instalado) return; ini.sel = { tipo: 'local', modelo: p.modelo, contexto: p.contexto }; pintarInicio(); };
+    const t = el('div', { class: 'perfil', role: 'radio', tabindex: '0', 'aria-checked': String(marcado), 'aria-disabled': String(!p.instalado) },
+      el('strong', { text: p.nombre }), el('span', { text: p.desc }),
+      el('span', { class: 'p-tec', text: `${p.modelo} · ${kTokens(p.contexto)}` }),
+      el('span', { class: 'p-ram', text: `≈ ${GB(p.ram_gb)} de RAM` }),
+      p.instalado ? null : el('span', { class: 'p-falta', text: 'Falta descargarlo (Ajustes → Modelos)' }));
+    t.addEventListener('click', elegir);
+    t.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); elegir(); } });
+    return t;
+  }));
+  const enPerfiles = new Set(d.perfiles.map((p) => p.modelo));
+  const otros = d.instalados.filter((m) => !enPerfiles.has(m.nombre));
+  $('inicioOtro').replaceChildren(el('option', { value: '', text: otros.length ? 'Ninguno: uso un perfil de arriba' : 'No hay otros modelos instalados' }),
+    ...otros.map((m) => el('option', { value: m.nombre, text: `${m.nombre} · ${m.parametros || ''} · ${GB(m.gb)}${m.herramientas ? '' : ' · sin herramientas'}` })));
+  $('inicioOtro').value = s.tipo === 'local' && !enPerfiles.has(s.modelo) && infoDe(s.modelo) ? infoDe(s.modelo).nombre : '';
+  $('inicioOtro').disabled = !otros.length;
+  const clave = d.nube.configurada;
+  $('inicioNube').replaceChildren(...d.nube.modelos.map((m) => {
+    const marcado = s.tipo === 'nube' && s.modelo === m.nombre;
+    const elegir = () => { ini.sel = { tipo: 'nube', modelo: m.nombre }; pintarInicio(); };
+    const [nombre, desc] = m.nota.split(':');
+    const t = el('div', { class: 'perfil nube', role: 'radio', tabindex: '0', 'aria-checked': String(marcado) },
+      el('strong', { text: `Claude ${nombre}` }), el('span', { text: (desc || '').trim() }),
+      el('span', { class: 'p-tec', text: m.nombre }));
+    t.addEventListener('click', elegir);
+    t.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); elegir(); } });
+    return t;
+  }));
+  $('inicioClaveCaja').hidden = !(s.tipo === 'nube' && !clave);
+  $('btnEmpezar').textContent = s.tipo === 'nube' ? `Empezar con Claude ${s.modelo.replace('claude-', '').replace(/-/g, ' ')}` : `Empezar con ${s.modelo}`;
+}
+
+$('inicioOtro').addEventListener('change', () => {
+  const n = $('inicioOtro').value;
+  if (n) { ini.sel = { tipo: 'local', modelo: n, contexto: aj.datos.actual.contexto }; pintarInicio(); }
+});
+$('dlgInicio').addEventListener('cancel', (e) => e.preventDefault());   // hay que elegir
+
+$('btnEmpezar').addEventListener('click', async () => {
+  const s = ini.sel;
+  const b = $('btnEmpezar');
+  const preguntar = !$('inicioNoPreguntar').checked;
+  const mostrar = (t, tipo) => { $('inicioEstado').className = `aj-carga ${tipo || ''}`; $('inicioEstado').textContent = t; };
+  b.disabled = true;
+  try {
+    if (s.tipo === 'nube') {
+      const cuerpo = { cerebro: 'nube', modelo_nube: s.modelo, eleccion_inicial: true, preguntar_modelo: preguntar };
+      const clave = $('inicioClave').value.trim();
+      if (!aj.datos.nube.configurada) {
+        if (!clave) { mostrar('Pega tu API key de Anthropic para usar Claude.', 'mal'); $('inicioClave').focus(); return; }
+        cuerpo.api_key = clave;
+      }
+      await api('/api/config', cuerpo);
+      await refrescarEstado();
+      ponerCerebro('nube', false);
+      $('dlgInicio').close();
+    } else {
+      const r = await revisarAntesDeCargar(s.modelo, Number(s.contexto));
+      if (!r) { mostrar('Elige otro modelo o perfil.', ''); return; }
+      await aplicarLocal({ modelo_local: s.modelo, contexto: Number(s.contexto), forzar: r.forzar,
+        eleccion_inicial: true, preguntar_modelo: preguntar }, mostrar);
+      if (!$('inicioEstado').classList.contains('mal')) setTimeout(() => $('dlgInicio').close(), 900);
+    }
+  } catch (e) { mostrar(e.message, 'mal'); } finally { b.disabled = false; $('inicioClave').value = ''; }
+  pintarBienvenida();
+  entrada.focus();
+});
+
+/* Selector rápido de IA en la barra superior */
+function pintarSelector() {
+  const sel = $('selModelo');
+  const i = estado.info;
+  if (!i || document.activeElement === sel) return;
+  let lista;
+  let actual;
+  if (estado.cerebro === 'nube') {
+    lista = (i.nube.modelos || []).slice();
+    actual = i.nube.modelo;
+  } else {
+    lista = (aj.datos?.instalados.map((m) => m.nombre) || i.local.modelos || []).slice();
+    actual = i.local.modelo;
+  }
+  if (!lista.includes(actual) && !lista.includes(`${actual}:latest`)) lista.unshift(actual);
+  const firma = `${estado.cerebro}|${lista.join(',')}|${actual}`;
+  if (sel.dataset.firma === firma) return;
+  sel.dataset.firma = firma;
+  sel.replaceChildren(...lista.map((n) => el('option', { value: n, text: n })));
+  sel.value = lista.includes(actual) ? actual : `${actual}:latest`;
+}
+$('selModelo').addEventListener('change', async () => {
+  const n = $('selModelo').value;
+  const nota = $('notaPie');
+  $('selModelo').blur();
+  try {
+    if (estado.cerebro === 'nube') {
+      await api('/api/config', { modelo_nube: n });
+      nota.textContent = `Ahora responde ${n} (nube).`;
+    } else {
+      const ctx = aj.datos?.actual.contexto || 8192;
+      const r = await revisarAntesDeCargar(n, ctx);
+      if (!r) { $('selModelo').dataset.firma = ''; pintarSelector(); nota.textContent = 'Cambio cancelado.'; return; }
+      await aplicarLocal({ modelo_local: n, forzar: r.forzar }, (t) => { nota.textContent = t; });
+    }
+  } catch (e) { nota.textContent = e.message; }
+  const mensaje = nota.textContent;
+  await refrescarEstado();
+  nota.textContent = mensaje;   // que el resultado de la carga no lo tape el estado general
+  if (aj.datos) cargarModelos(false);
+});
+
+/* ------------------------------------------------------------ Bienvenida, pestañas, tema */
+function pintarBienvenida() {
+  if ($('bienvenida').hidden) return;
+  const hora = new Date().getHours();
+  const saludo = hora < 6 ? 'Buenas noches' : hora < 12 ? 'Buenos días' : hora < 20 ? 'Buenas tardes' : 'Buenas noches';
+  $('saludo').textContent = `${saludo}, ${estado.info?.usuario || 'Kryo'}.`;
+  const hoy = hoyISO();
+  const pend = estado.tareas.filter((t) => !t.hecha);
+  const vencidas = pend.filter((t) => t.vence && t.vence < hoy).length;
+  const paraHoy = pend.filter((t) => t.vence === hoy).length;
+  let linea = 'No tienes pendientes anotados. Cuéntame en qué proyecto estás y lo ordenamos.';
+  if (pend.length) {
+    const partes = [`${pend.length} ${pend.length === 1 ? 'pendiente' : 'pendientes'}`];
+    if (vencidas) partes.push(`${vencidas} ${vencidas === 1 ? 'vencido' : 'vencidos'}`);
+    if (paraHoy) partes.push(`${paraHoy} para hoy`);
+    linea = `Tienes ${partes.join(' · ')}.`;
+  }
+  $('resumenDia').textContent = linea;
+  const conCarpeta = estado.proyectos.find((p) => p.carpeta_ok);
+  const ideas = [
+    pend.length ? '¿Qué tengo pendiente y por dónde parto?' : 'Ayúdame a anotar los pendientes de mis proyectos',
+    conCarpeta ? `Revisa la estructura de ${conCarpeta.nombre} y dime qué mejorarías` : '¿Qué proyectos míos conoces?',
+    '¿Cuánto espacio libre y RAM en uso tengo ahora?',
+  ];
+  $('sugerencias').replaceChildren(...ideas.map((t) => el('button', { type: 'button', text: t, onclick: () => enviar(t) })));
+}
+
+function elegirPestana(cual) {
+  for (const [tab, panel] of [['tabTareas', 'panelTareas'], ['tabProyectos', 'panelProyectos']]) {
+    $(tab).setAttribute('aria-selected', String(tab === cual));
+    $(panel).hidden = tab !== cual;
+  }
+}
+$('tabTareas').addEventListener('click', () => elegirPestana('tabTareas'));
+$('tabProyectos').addEventListener('click', () => elegirPestana('tabProyectos'));
+
+function ponerTema(t) {
+  document.documentElement.dataset.theme = t;
+  $('btnTema').textContent = t === 'dark' ? 'Tema claro' : 'Tema oscuro';
+  guardado.poner('kori-tema', t);
+}
+$('btnApagar').addEventListener('click', async () => {
+  const b = $('btnApagar');
+  if (b.dataset.seguro !== '1') {
+    b.dataset.seguro = '1'; b.textContent = '¿Apagar Kori?';
+    setTimeout(() => { b.dataset.seguro = ''; b.textContent = 'Apagar'; }, 4000);
+    return;
+  }
+  clearInterval(estado.relojEstado);
+  hablar.callar();
+  const foto = $('koriGrande').cloneNode();
+  foto.src = 'img/kori-dormido.webp';
+  document.body.replaceChildren(el('main', { class: 'apagado' }, foto,
+    el('h2', { text: 'Kori se fue a dormir.' }),
+    el('p', { text: 'Puedes cerrar esta pestaña. Para despertarlo: Ctrl+Alt+K o el ícono Kori del Escritorio.' })));
+  try { await api('/api/apagar', {}); } catch { /* ya estaba apagado */ }
+});
+$('btnTema').addEventListener('click', () => ponerTema(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+
+$('btnPanel').addEventListener('click', () => {
+  const abierto = $('lado').classList.toggle('abierto');
+  $('btnPanel').setAttribute('aria-expanded', String(abierto));
+});
+document.querySelector('.chat').addEventListener('click', (e) => {
+  if (e.target.closest('#btnPanel')) return;
+  $('lado').classList.remove('abierto');
+  $('btnPanel').setAttribute('aria-expanded', 'false');
+});
+
+/* ------------------------------------------------------------ Inicio */
+(async () => {
+  ponerTema(guardado.leer('kori-tema', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  ponerVoz(guardado.leer('kori-voz', '0') === '1');
+  await refrescarEstado();
+  if (estado.info) ponerCerebro(estado.info.cerebro === 'nube' && estado.info.nube.configurada ? 'nube' : 'local', false);
+  await cargarProyectos().catch(() => {});
+  await cargarTareas().catch(() => {});
+  try {
+    const hist = await api('/api/historial');
+    if (hist.length) pintarHistorial(hist);
+  } catch { /* sin historial */ }
+  pintarBienvenida();
+  estado.relojEstado = setInterval(refrescarEstado, 15000);
+  entrada.focus();
+  if (estado.info?.elegir_modelo) abrirInicio();
+})();
+})();
