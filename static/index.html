@@ -67,8 +67,12 @@
       </div>
       <label class="oculto" for="selModelo">IA que responde</label>
       <select class="sel-modelo" id="selModelo" title="Cambiar la IA que responde"></select>
+      <button class="btn linea chico-barra" id="btnExperto" type="button" title="Elegir áreas de especialidad o dejar en modo Combinado">Experto: Combinado</button>
+      <label class="oculto" for="selProyectoActivo">Proyecto en foco</label>
+      <select class="sel-modelo sel-proy" id="selProyectoActivo" title="Fijar contexto de programación en un proyecto"></select>
       <span class="espacio"></span>
       <button class="btn fantasma" id="btnVoz" type="button" aria-pressed="false" title="Kori lee sus respuestas en voz alta">Voz: no</button>
+      <button class="btn fantasma" id="btnExportar" type="button" title="Descargar esta conversación en Markdown (.md)">Exportar</button>
       <button class="btn linea" id="btnNueva" type="button">Nueva conversación</button>
     </header>
 
@@ -84,9 +88,10 @@
     </div>
 
     <form class="redactar" id="formChat">
+      <div class="paleta-cmd" id="paletaCmd" role="listbox" aria-label="Plantillas rápidas" hidden></div>
       <div class="caja">
         <label class="oculto" for="entrada">Mensaje para Kori</label>
-        <textarea id="entrada" rows="1" placeholder="Escríbele a Kori…"></textarea>
+        <textarea id="entrada" rows="1" placeholder="Escríbele a Kori… (escribe / para plantillas de código y redes)"></textarea>
         <button class="icono" id="btnMic" type="button" aria-pressed="false" aria-label="Hablarle a Kori" title="Hablarle a Kori">
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm7 9a7 7 0 0 1-14 0m7 7v3"/></svg>
         </button>
@@ -243,6 +248,35 @@
     <span class="espacio"></span>
     <button class="btn linea" type="button" id="avisoNo">Cancelar</button>
     <button class="btn primario" type="button" id="avisoSi">Continuar</button>
+  </div>
+</dialog>
+
+<dialog id="dlgExperto" class="ajustes experto" aria-labelledby="tituloExperto">
+  <div class="aj-cabeza">
+    <div>
+      <h2 id="tituloExperto">Especialidad y Modo Experto</h2>
+      <p class="ayuda">Deja a Kori en modo <strong>Combinado</strong> (domina todas las ingenierías a la vez) o selecciona una o varias áreas específicas para enfocar su criterio, sugerencias y skills.</p>
+    </div>
+    <button class="btn linea" type="button" id="btnCerrarExperto">Cerrar</button>
+  </div>
+  <div class="aj-cuerpo">
+    <div class="exp-modos" role="radiogroup" aria-label="Modo de especialidad">
+      <button type="button" class="exp-modo" id="modoCombinado" role="radio" aria-checked="true">
+        <strong>Combinado (Multidisciplinario)</strong>
+        <span>Fusiona Ingeniería en Informática + Redes y Telecomunicaciones + Web/Cloud + SQL + Ciberseguridad según lo que preguntes, combinando hasta 2 skills por consulta.</span>
+      </button>
+      <button type="button" class="exp-modo" id="modoSeleccion" role="radio" aria-checked="false">
+        <strong>Especialidades seleccionadas (1 o varias)</strong>
+        <span>Enfoca a Kori únicamente en las áreas que marques abajo (por ejemplo: Informática + Datos, o solo Redes CCNA/CCNP).</span>
+      </button>
+    </div>
+    <h3 id="subAreas">Áreas de ingeniería disponibles</h3>
+    <div class="areas-grid" id="gridAreas" role="group" aria-labelledby="subAreas"></div>
+    <div class="acciones">
+      <p class="aj-carga" id="expEstado" role="status"></p>
+      <span class="espacio"></span>
+      <button class="btn primario" type="button" id="btnGuardarExperto">Aplicar especialidad</button>
+    </div>
   </div>
 </dialog>
 
