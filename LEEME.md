@@ -25,13 +25,12 @@ Usa Chrome o Edge: el dictado por voz solo existe en esos navegadores.
 | Función | Cómo |
 |---|---|
 | Cerebro híbrido | Botones **Local / Nube** arriba del chat. Local usa Ollama (gratis, privado). Nube usa la API de Anthropic con tu propia API key (se configura en *Ajustes*, se cobra por uso). |
-| Conocer tus proyectos | Pestaña **Proyectos**: a cada proyecto le pegas la ruta de su carpeta. Con eso Kori puede listar, leer y buscar en sus archivos. Nunca lee `.env`, llaves ni credenciales. |
-| Tareas y pendientes | Pestaña **Tareas**, o díselo en el chat ("anota que tengo que…"). Al abrir te resume cuántos tienes, vencidos y para hoy. |
-| Redes | Calculadora de subred (máscara, wildcard, broadcast, rango) y de VLSM, ping, traceroute y equipos vistos en tu red local. Los cálculos los hace código, no el modelo. |
-| Estado del PC | Espacio en discos, RAM, procesos e IP con una herramienta fija de solo lectura (sin aprobación, sin comandos inventados). |
-| Actuar en el PC | Puede ejecutar comandos de PowerShell, crear/reemplazar archivos y abrir programas. **Siempre te muestra la acción y espera tu aprobación.** Si reemplaza un archivo, guarda un respaldo en `data/respaldos`. |
+| Modo Experto (Combinado o Selección múltiple) | Botón **Experto: Combinado** arriba del chat. Por defecto fusiona **Informática + Redes/Telecom + Web/Cloud + Datos/SQL + Ciberseguridad** (hasta 2 skills a la vez), o puedes marcar **1 o varias especialidades** a medida. |
+| Contexto de programación y Proyecto en foco | Selector **Proyecto: Automático / Foco** en la barra superior (o botón *Enfocar en el chat* en la pestaña Proyectos). Detecta stack, scripts, rama Git y archivo **`KORI.md` / `.korirules`** (reglas por proyecto), e incluye `analizar_proyecto`, `estado_git`, `editar_archivo` (con diff visual y validación de sintaxis Python/JSON), `probar_http` y `utilidades_dev` (matemática exacta, binario/hex/IP, SHA-256, Base64, JWT, Regex, Timestamp). |
+| Redes y Telecomunicaciones (exactas por código) | `calcular_subred`, `calcular_vlsm`, `calcular_telecom` (radioenlace Friis + Fresnel, fibra óptica GPON Clase B+/C+, VoIP + Erlang B, sumarización CIDR), `generar_router_on_a_stick`, `generar_servicios_red` (OSPF, DHCP, NAT/PAT, SSHv2, Switch L3 SVI), `generar_acl`, `auditar_config_cisco` (revisa `show running-config`), `probar_conexion` y `diagnosticar_red` (DNS, puertos TCP remotos/locales y rutas). |
+| Tareas, Memoria y Exportación | Pestaña **Tareas**, buscador en memoria y notas (`buscar_memoria`), plantillas rápidas escribiendo **`/`** en la caja de chat y botón **Exportar** para bajar la conversación en `.md`. |
+| Estado, Respaldos y Acción segura en el PC | `estado_pc` en solo lectura; `ejecutar_comando`, `editar_archivo`, `escribir_archivo`, `restaurar_respaldo` y `abrir` **siempre muestran vista previa/diff y esperan tu aprobación**, guardando respaldo indexado en `data/respaldos` con botón **Revertir este cambio** en 1 clic. |
 | Voz | Micrófono para dictarle; botón **Voz** para que lea sus respuestas. |
-| Memoria | "Recuerda que…" guarda en `data/memoria.md`, previa aprobación tuya. Las notas por proyecto quedan en `data/notas`. |
 
 ## Al abrir Kori
 

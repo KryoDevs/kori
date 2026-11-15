@@ -132,9 +132,10 @@ function burbujaUsuario(texto) {
 
 function turnoKori(cerebro, skill) {
   ocultarBienvenida();
+  const chips = skill ? String(skill).split('+').map((s) => s.trim()).filter(Boolean)
+    .map((s) => el('span', { class: 'skill-chip', title: 'Skill que Kori siguió en esta respuesta', text: s })) : [];
   const cuerpo = el('div', { class: 'cuerpo' },
-    el('p', { class: 'quien' }, el('b', { text: 'Kori' }), cerebro ? ` · ${cerebro === 'nube' ? 'nube' : 'local'}` : '',
-      skill ? el('span', { class: 'skill-chip', title: 'Skill que Kori siguió en esta respuesta', text: skill }) : null));
+    el('p', { class: 'quien' }, el('b', { text: 'Kori' }), cerebro ? ` · ${cerebro === 'nube' ? 'nube' : 'local'}` : '', ...chips));
   cajaMensajes.append(el('div', { class: 'msj kori' },
     el('img', { src: 'img/kori-cabeza.webp', alt: '', width: '34', height: '34' }), cuerpo));
   return cuerpo;
@@ -142,9 +143,17 @@ function turnoKori(cerebro, skill) {
 
 const ETIQUETA = {
   listar_proyectos: 'Revisar proyectos', listar_carpeta: 'Ver carpeta', leer_archivo: 'Leer archivo',
-  buscar_en_proyecto: 'Buscar en proyecto', listar_tareas: 'Revisar tareas', agregar_tarea: 'Crear tarea',
+  buscar_en_proyecto: 'Buscar en proyecto', analizar_proyecto: 'Analizar proyecto', estado_git: 'Estado Git',
+  editar_archivo: 'Editar archivo', escribir_archivo: 'Escribir archivo', restaurar_respaldo: 'Restaurar respaldo',
+  probar_http: 'Probar HTTP / API',
+  utilidades_dev: 'Utilidad técnica', listar_tareas: 'Revisar tareas', agregar_tarea: 'Crear tarea',
   completar_tarea: 'Completar tarea', leer_notas: 'Leer notas', guardar_nota: 'Guardar nota',
-  recordar: 'Recordar', usar_skill: 'Usar skill', generar_router_on_a_stick: 'Router-on-a-stick', generar_acl: 'Generar ACL', buscar_web: 'Buscar en la web', estado_pc: 'Revisar el PC', calcular_subred: 'Calcular subred', calcular_vlsm: 'Calcular VLSM', probar_conexion: 'Probar conexión', ejecutar_comando: 'Ejecutar comando', escribir_archivo: 'Escribir archivo', abrir: 'Abrir',
+  buscar_memoria: 'Buscar memoria', recordar: 'Recordar', usar_skill: 'Usar skill',
+  generar_router_on_a_stick: 'Router-on-a-stick', generar_servicios_red: 'Configurar red Cisco',
+  generar_acl: 'Generar ACL', auditar_config_cisco: 'Auditar config Cisco', calcular_telecom: 'Cálculo telecom',
+  buscar_web: 'Buscar en la web', estado_pc: 'Revisar el PC', calcular_subred: 'Calcular subred',
+  calcular_vlsm: 'Calcular VLSM', probar_conexion: 'Probar conexión', diagnosticar_red: 'Diagnóstico de red',
+  ejecutar_comando: 'Ejecutar comando', abrir: 'Abrir',
 };
 
 function resumenArgs(nombre, a = {}) {
@@ -152,32 +161,73 @@ function resumenArgs(nombre, a = {}) {
   if (nombre === 'abrir') return a.objetivo || '';
   if (nombre === 'agregar_tarea') return a.titulo || '';
   if (nombre === 'completar_tarea') return `#${a.id ?? ''}`;
-  if (nombre === 'buscar_en_proyecto') return `"${a.texto || ''}" en ${a.proyecto || ''}`;
+  if (nombre === 'buscar_en_proyecto') return `"${a.texto || ''}"${a.proyecto ? ` en ${a.proyecto}` : ''}`;
+  if (nombre === 'analizar_proyecto') return a.proyecto || 'proyecto en foco';
+  if (nombre === 'estado_git') return [a.proyecto, a.detalle || 'resumen', a.archivo].filter(Boolean).join(' · ');
+  if (nombre === 'probar_http') return `${(a.metodo || 'GET').toUpperCase()} ${a.url || ''}`;
+  if (nombre === 'restaurar_respaldo') return a.id || 'último respaldo';
+  if (nombre === 'utilidades_dev') return `${a.operacion || ''}: ${a.entrada || ''}`;
+  if (nombre === 'buscar_memoria') return a.consulta || 'recientes';
   if (nombre === 'recordar' || nombre === 'guardar_nota') return a.texto || '';
   if (nombre === 'estado_pc') return a.dato || 'todo';
   if (nombre === 'usar_skill') return [a.nombre, a.archivo].filter(Boolean).join(' / ');
   if (nombre === 'buscar_web') return a.consulta || '';
   if (nombre === 'generar_router_on_a_stick') return `${a.red || ''} · ${a.vlans || ''}`;
+  if (nombre === 'generar_servicios_red') return `${(a.servicio || '').toUpperCase()} ${a.red || a.redes || a.redes_internas || a.hostname || ''}`;
   if (nombre === 'generar_acl') return `${a.origen || ''} ✕ ${a.destino || ''}`;
+  if (nombre === 'auditar_config_cisco') return a.ruta || 'show running-config';
+  if (nombre === 'calcular_telecom') return `${a.tipo || ''} · ${a.parametros || a.redes || ''}`;
   if (nombre === 'calcular_subred') return a.red || '';
   if (nombre === 'calcular_vlsm') return `${a.red || ''} → ${a.hosts || ''}`;
   if (nombre === 'probar_conexion') return `${a.tipo || 'ping'} ${a.destino || ''}`;
+  if (nombre === 'diagnosticar_red') return `${a.modo || 'dns'} ${a.destino || ''} ${a.puertos || ''}`.trim();
   return [a.proyecto, a.ruta].filter(Boolean).join(' / ');
 }
 
 function fichaHerramienta(nombre, args) {
   const res = el('span', { class: 'res', text: 'trabajando…' });
   const salida = el('pre', { text: '' });
+  const acciones = el('div', { class: 'herr-acciones', hidden: true });
   const ficha = el('details', { class: 'herr corre' },
     el('summary', {}, el('span', { class: 'nombre', text: ETIQUETA[nombre] || nombre }),
       el('span', { class: 'arg', text: resumenArgs(nombre, args) }), res),
-    salida);
+    salida, acciones);
   ficha.terminar = (ok, texto, rechazada) => {
     ficha.className = `herr ${ok ? 'ok' : 'mal'}`;
     res.textContent = rechazada ? 'no ejecutado' : ok ? 'listo' : 'falló';
     salida.textContent = texto || '';
+    const mResp = ok ? String(texto || '').match(/Respaldo \[([0-9a-f-]+)\]:/i) : null;
+    if (mResp) {
+      const rid = mResp[1];
+      const btnRev = el('button', {
+        class: 'btn linea peq', type: 'button', text: 'Revertir este cambio',
+        onclick: async () => {
+          btnRev.disabled = true;
+          try {
+            const r = await api('/api/respaldos/restaurar', { id: rid });
+            btnRev.textContent = 'Cambio revertido al original';
+            $('notaPie').textContent = `Archivo restaurado desde respaldo ${r.id}: ${r.destino}`;
+          } catch (e) {
+            btnRev.disabled = false;
+            $('notaPie').textContent = e.message;
+          }
+        },
+      });
+      acciones.replaceChildren(btnRev);
+      acciones.hidden = false;
+    }
   };
   return ficha;
+}
+
+function preDiff(diffTxt) {
+  const pre = el('pre', { class: 'diff-vista' });
+  for (const linea of String(diffTxt || '').split('\n')) {
+    const cls = linea.startsWith('@@') || linea.startsWith('---') || linea.startsWith('+++') ? 'd-cab'
+      : linea.startsWith('+') ? 'd-mas' : linea.startsWith('-') ? 'd-menos' : '';
+    pre.append(el('span', cls ? { class: cls, text: linea } : { text: linea }));
+  }
+  return pre;
 }
 
 function tarjetaConfirmar(ev) {
@@ -185,20 +235,46 @@ function tarjetaConfirmar(ev) {
   const d = ev.detalle || {};
   const titulos = {
     ejecutar_comando: 'Kori quiere ejecutar un comando',
+    editar_archivo: 'Kori quiere editar un archivo existente',
     escribir_archivo: d.sobrescribe ? 'Kori quiere reemplazar un archivo' : 'Kori quiere crear un archivo',
+    restaurar_respaldo: 'Kori quiere restaurar un archivo desde su respaldo',
+    probar_http: `Kori quiere enviar una petición HTTP ${d.metodo || 'POST'}`,
     abrir: 'Kori quiere abrir algo en tu PC',
     recordar: 'Kori quiere guardar esto en su memoria permanente',
   };
-  const verbo = { ejecutar_comando: 'Ejecutar comando', escribir_archivo: d.sobrescribe ? 'Reemplazar archivo' : 'Crear archivo', abrir: 'Abrir', recordar: 'Guardar en memoria' }[ev.nombre];
+  const verbo = {
+    ejecutar_comando: 'Ejecutar comando',
+    editar_archivo: 'Aplicar edición',
+    escribir_archivo: d.sobrescribe ? 'Reemplazar archivo' : 'Crear archivo',
+    restaurar_respaldo: 'Restaurar respaldo',
+    probar_http: `Enviar ${d.metodo || 'POST'}`,
+    abrir: 'Abrir',
+    recordar: 'Guardar en memoria',
+  }[ev.nombre] || 'Aprobar';
   let que = '';
-  let cuerpo = '';
-  if (ev.nombre === 'ejecutar_comando') { que = d.carpeta ? `En la carpeta ${d.carpeta}` : 'En tu carpeta de usuario'; cuerpo = a.comando || ''; }
-  else if (ev.nombre === 'escribir_archivo') {
+  let nodoVista = null;
+  if (ev.nombre === 'ejecutar_comando') {
+    que = d.carpeta ? `En la carpeta ${d.carpeta}` : 'En tu carpeta de usuario';
+    nodoVista = el('pre', { text: a.comando || '' });
+  } else if (ev.nombre === 'editar_archivo') {
+    que = `${d.destino || a.ruta || ''} — ${d.reemplazos || 1} cambio(s), se guarda respaldo automático`;
+    nodoVista = d.diff ? preDiff(d.diff) : el('pre', { text: `- ${a.texto_original || ''}\n+ ${a.texto_nuevo || ''}` });
+  } else if (ev.nombre === 'escribir_archivo') {
     que = (d.destino || a.ruta || '') + (d.sobrescribe ? ' — se guarda un respaldo del original' : '');
     const lineas = String(a.contenido ?? '').split('\n');
-    cuerpo = lineas.slice(0, 60).join('\n') + (lineas.length > 60 ? `\n… (${lineas.length - 60} líneas más)` : '');
-  } else if (ev.nombre === 'recordar') { que = 'Kori lo tendrá presente en todas las conversaciones.'; cuerpo = a.texto || ''; }
-  else { cuerpo = a.objetivo || ''; }
+    nodoVista = el('pre', { text: lineas.slice(0, 60).join('\n') + (lineas.length > 60 ? `\n… (${lineas.length - 60} líneas más)` : '') });
+  } else if (ev.nombre === 'probar_http') {
+    que = `${d.metodo || 'POST'} ${d.url || a.url || ''}`;
+    nodoVista = el('pre', { text: String(a.cuerpo || '(sin cuerpo)') });
+  } else if (ev.nombre === 'restaurar_respaldo') {
+    que = `${d.destino || ''} (respaldo ${d.respaldo_id || a.id || 'último'}${d.fecha ? ` del ${d.fecha}` : ''})`;
+    nodoVista = el('pre', { text: `Se restaurará la copia previa de ${d.destino || 'archivo'}` });
+  } else if (ev.nombre === 'recordar') {
+    que = 'Kori lo tendrá presente en todas las conversaciones.';
+    nodoVista = el('pre', { text: a.texto || '' });
+  } else {
+    nodoVista = el('pre', { text: a.objetivo || '' });
+  }
 
   const responder = async (aprobado) => {
     tarjeta.querySelectorAll('button').forEach((b) => { b.disabled = true; });
@@ -210,7 +286,7 @@ function tarjetaConfirmar(ev) {
     que ? el('p', { class: 'que', text: que }) : null,
     d.aviso ? el('p', { class: 'riesgo', text: d.aviso }) : null,
     d.rotos?.length ? el('p', { class: 'riesgo', text: `Enlaza a archivos que no existen en el proyecto: ${d.rotos.join(', ')}. Probablemente Kori inventó esas rutas.` }) : null,
-    el('pre', { text: cuerpo }),
+    nodoVista,
     d.riesgoso ? el('p', { class: 'riesgo', text: `Ojo: este comando ${(d.riesgos?.length ? d.riesgos : ['puede hacer cambios importantes']).join(', ')}. Léelo completo antes de aprobar.` }) : null,
     el('div', { class: 'botones' },
       el('button', { class: 'btn primario', type: 'button', text: verbo, onclick: () => responder(true) }),
@@ -344,7 +420,10 @@ async function enviar(texto) {
       r.textContent = ` · ${ev.tps} tokens/s`;
       r.title = `Entrada: ${ev.entrada} tokens en ${ev.seg_entrada} s. Salida: ${ev.salida} tokens.`;
     } else if (ev.t === 'skill') {
-      cuerpo.querySelector('.quien').append(el('span', { class: 'skill-chip', title: 'Skill que Kori está siguiendo', text: ev.nombre }));
+      const q = cuerpo.querySelector('.quien');
+      if (![...q.querySelectorAll('.skill-chip')].some((x) => x.textContent === ev.nombre)) {
+        q.append(el('span', { class: 'skill-chip', title: 'Skill que Kori está siguiendo', text: ev.nombre }));
+      }
     } else if (ev.t === 'tareas') { cargarTareas(); }
     else if (ev.t === 'aviso') { cerrarTrozo(); alerta(cuerpo, ev.v, true); }
     else if (ev.t === 'error') { cerrarTrozo(); alerta(cuerpo, ev.v); refrescarEstado(); }
@@ -401,8 +480,54 @@ async function detener() {
   estado.abortar?.abort();
 }
 
-$('formChat').addEventListener('submit', (e) => { e.preventDefault(); if (estado.ocupado) detener(); else enviar(); });
+const COMANDOS_RAPIDOS = [
+  { cmd: '/analizar', desc: 'Radiografía completa de arquitectura, sintaxis y LOC del proyecto', texto: 'Analiza la arquitectura, lenguajes, errores de sintaxis y estado de código de ' },
+  { cmd: '/git', desc: 'Ver rama actual, cambios sin confirmar y últimos commits', texto: 'Revisa el estado de Git y los últimos cambios del proyecto ' },
+  { cmd: '/subred', desc: 'Calcular máscara, wildcard, broadcast y hosts de una IP/prefijo', texto: 'Calcula la subred completa para 192.168.10.25/26' },
+  { cmd: '/vlsm', desc: 'Dividir una red en subredes VLSM exactas por departamento', texto: 'Calcula VLSM sobre 192.168.10.0/24 para VENTAS:50, RRHH:25, TI:10, ENLACE:2' },
+  { cmd: '/roas', desc: 'Generar laboratorio completo Router-on-a-Stick en Cisco IOS', texto: 'Genera router-on-a-stick sobre 192.168.20.0/24 con VLANs VENTAS:10:40, ADMIN:20:20, INVITADOS:30:10' },
+  { cmd: '/ospf', desc: 'Generar configuración OSPF con wildcards exactas', texto: 'Genera configuración OSPF proceso 1 área 0 para las redes 192.168.10.0/24, 192.168.20.0/25, 10.0.0.0/30' },
+  { cmd: '/auditar-cisco', desc: 'Detectar fallas en un show running-config de Cisco IOS', texto: 'Audita este show running-config y dime todos los errores y su corrección exacta:\n\n' },
+  { cmd: '/gpon', desc: 'Calcular presupuesto óptico FTTH/GPON y verificar Clase B+/C+', texto: 'Calcula el presupuesto óptico GPON para 8.5 km con splitter 1:32 y verifica si cumple Clase B+ y C+' },
+  { cmd: '/radioenlace', desc: 'Calcular FSPL, potencia recibida y zona de Fresnel', texto: 'Calcula un radioenlace en 5.8 GHz a 12 km con Ptx 20 dBm, antenas de 23 dBi y sensibilidad -75 dBm' },
+  { cmd: '/puertos', desc: 'Ver qué puertos TCP están escuchando en mi PC o en un host', texto: 'Revisa qué puertos TCP están escuchando ahora mismo en mi PC' },
+  { cmd: '/http', desc: 'Probar un endpoint HTTP/REST y medir su latencia', texto: 'Prueba con GET el endpoint http://localhost:3000 y muéstrame estado, tiempo y cabeceras' },
+  { cmd: '/sql', desc: 'Diseñar esquema PostgreSQL / Supabase con índices y RLS', texto: 'Diseña el esquema PostgreSQL con índices y políticas RLS en Supabase para: ' },
+];
+const paletaCmd = $('paletaCmd');
+let cmdIndice = 0;
+let cmdFiltrados = [];
+
+function actualizarPaletaCmd() {
+  const v = entrada.value;
+  if (!v.startsWith('/') || v.includes('\n') || v.includes(' ')) { paletaCmd.hidden = true; cmdFiltrados = []; return; }
+  const q = v.toLowerCase();
+  cmdFiltrados = COMANDOS_RAPIDOS.filter((c) => c.cmd.startsWith(q));
+  if (!cmdFiltrados.length) { paletaCmd.hidden = true; return; }
+  cmdIndice = Math.min(cmdIndice, cmdFiltrados.length - 1);
+  paletaCmd.hidden = false;
+  paletaCmd.replaceChildren(...cmdFiltrados.map((c, idx) => el('button', {
+    type: 'button', role: 'option', class: `cmd-item${idx === cmdIndice ? ' sel' : ''}`,
+    onclick: () => aplicarCmd(c),
+  }, el('code', { text: c.cmd }), el('span', { text: c.desc }))));
+}
+
+function aplicarCmd(c) {
+  entrada.value = c.texto;
+  paletaCmd.hidden = true;
+  cmdFiltrados = [];
+  ajustarAlto();
+  entrada.focus();
+}
+
+$('formChat').addEventListener('submit', (e) => { e.preventDefault(); paletaCmd.hidden = true; if (estado.ocupado) detener(); else enviar(); });
 entrada.addEventListener('keydown', (e) => {
+  if (!paletaCmd.hidden && cmdFiltrados.length) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); cmdIndice = (cmdIndice + 1) % cmdFiltrados.length; actualizarPaletaCmd(); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); cmdIndice = (cmdIndice - 1 + cmdFiltrados.length) % cmdFiltrados.length; actualizarPaletaCmd(); return; }
+    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); aplicarCmd(cmdFiltrados[cmdIndice]); return; }
+    if (e.key === 'Escape') { e.preventDefault(); paletaCmd.hidden = true; return; }
+  }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
     if (!estado.ocupado) enviar();
@@ -411,7 +536,21 @@ entrada.addEventListener('keydown', (e) => {
       : 'Kori todavía está respondiendo. Espera o presiona Detener.';
   }
 });
-entrada.addEventListener('input', ajustarAlto);
+entrada.addEventListener('input', () => { ajustarAlto(); actualizarPaletaCmd(); });
+
+$('btnExportar').addEventListener('click', async () => {
+  try {
+    const d = await api('/api/exportar');
+    const blob = new Blob([d.markdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = el('a', { href: url, download: d.archivo || 'kori-chat.md' });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    $('notaPie').textContent = `Conversación exportada como ${d.archivo}.`;
+  } catch (e) { $('notaPie').textContent = e.message; }
+});
 cajaMensajes.addEventListener('click', (e) => {
   const b = e.target.closest('.copiar');
   if (!b) return;
@@ -541,6 +680,8 @@ function pintarEstado() {
   }
   cajaEstado.className = `estado ${ok ? 'ok' : 'mal'}`;
   pintarSelector();
+  pintarBotonExperto();
+  pintarSelectorProyecto();
   $('estadoTexto').textContent = texto;
   $('koriGrande').src = ok ? 'img/kori.webp' : 'img/kori-dormido.webp';
 }
@@ -603,23 +744,131 @@ $('formTarea').addEventListener('submit', async (e) => {
   cargarTareas();
 });
 
-/* ------------------------------------------------------------ Proyectos */
+/* ------------------------------------------------------------ Proyectos y Foco */
 let proyectoEnEdicion = null;
+
+async function fijarProyecto(id) {
+  await api('/api/config', { proyecto_activo: id || '' });
+  await refrescarEstado();
+  await cargarProyectos();
+  pintarBienvenida();
+  const p = estado.proyectos.find((x) => x.id === id);
+  $('notaPie').textContent = p ? `Contexto de programación enfocado en "${p.nombre}".` : 'Proyecto en foco: automático.';
+}
+
+function pintarSelectorProyecto() {
+  const sel = $('selProyectoActivo');
+  if (!sel) return;
+  const activo = estado.info?.proyecto_activo || '';
+  sel.replaceChildren(
+    el('option', { value: '', text: 'Proyecto: Automático' }),
+    ...estado.proyectos.map((p) => el('option', { value: p.id, text: `Foco: ${p.nombre}${p.carpeta_ok ? '' : ' (sin carpeta)'}` })),
+  );
+  sel.value = estado.proyectos.some((p) => p.id === activo) ? activo : '';
+  sel.classList.toggle('activo', !!sel.value);
+}
+$('selProyectoActivo').addEventListener('change', () => fijarProyecto($('selProyectoActivo').value));
 
 async function cargarProyectos() {
   estado.proyectos = await api('/api/proyectos');
-  $('listaProyectos').replaceChildren(...estado.proyectos.map((p) => el('li', {},
-    el('button', { class: 'proyecto', type: 'button', onclick: () => abrirProyecto(p) },
-      el('strong', { text: p.nombre }),
-      p.descripcion ? el('span', { class: 'desc', text: p.descripcion }) : null,
-      el('span', { class: `carpeta${p.carpeta_ok ? '' : ' falta'}`,
-        text: p.carpeta_ok ? p.ruta : p.ruta ? `No existe: ${p.ruta}` : 'Sin carpeta — Kori no puede leer sus archivos' })))));
+  $('listaProyectos').replaceChildren(...estado.proyectos.map((p) => {
+    const tags = el('div', { class: 'proy-tags' });
+    if (p.activo) tags.append(el('span', { class: 'proy-tag foco', text: 'En foco' }));
+    if (p.reglas) tags.append(el('span', { class: 'proy-tag foco', title: 'Reglas locales de programación activas', text: p.reglas }));
+    if (p.rama) tags.append(el('span', { class: 'proy-tag rama', text: `git:${p.rama}` }));
+    for (const s of (p.stack || []).slice(0, 4)) tags.append(el('span', { class: 'proy-tag', text: s }));
+    return el('li', { class: 'proy-item' },
+      el('button', { class: 'proyecto', type: 'button', onclick: () => abrirProyecto(p) },
+        el('strong', { text: p.nombre }),
+        p.descripcion ? el('span', { class: 'desc', text: p.descripcion }) : null,
+        tags.childNodes.length ? tags : null,
+        el('span', { class: `carpeta${p.carpeta_ok ? '' : ' falta'}`,
+          text: p.carpeta_ok ? p.ruta : p.ruta ? `No existe: ${p.ruta}` : 'Sin carpeta — Kori no puede leer sus archivos' })),
+      el('div', { class: 'proy-pie' },
+        el('button', { class: 'btn-foco', type: 'button',
+          text: p.activo ? 'Quitar foco del chat' : 'Enfocar en el chat',
+          onclick: () => fijarProyecto(p.activo ? '' : p.id) })));
+  }));
   const sel = $('tareaProyecto');
   const previo = sel.value;
   sel.replaceChildren(el('option', { value: '', text: 'Sin proyecto' }),
     ...estado.proyectos.map((p) => el('option', { value: p.nombre, text: p.nombre })));
   sel.value = previo;
+  pintarSelectorProyecto();
 }
+
+/* ------------------------------------------------------------ Modo Experto (Combinado / Múltiples Áreas) */
+const expUI = { modo: 'combinado', areas: new Set() };
+
+function pintarBotonExperto() {
+  const b = $('btnExperto');
+  const exp = estado.info?.experto;
+  if (!b || !exp) return;
+  b.textContent = `Experto: ${exp.etiqueta}`;
+  b.classList.toggle('enfocado', exp.modo === 'seleccion');
+}
+
+function abrirExperto() {
+  const exp = estado.info?.experto;
+  if (!exp) return;
+  expUI.modo = exp.modo || 'combinado';
+  expUI.areas = new Set(exp.areas || []);
+  $('expEstado').textContent = '';
+  pintarDialogoExperto();
+  if (!$('dlgExperto').open) $('dlgExperto').showModal();
+}
+
+function pintarDialogoExperto() {
+  const exp = estado.info?.experto;
+  if (!exp) return;
+  const esComb = expUI.modo === 'combinado';
+  $('modoCombinado').setAttribute('aria-checked', String(esComb));
+  $('modoSeleccion').setAttribute('aria-checked', String(!esComb));
+  const grid = $('gridAreas');
+  grid.classList.toggle('atenuado', esComb);
+  grid.replaceChildren(...(exp.catalogo || []).map((a) => {
+    const marcada = expUI.areas.has(a.id);
+    const chk = el('input', { type: 'checkbox', 'aria-label': a.nombre });
+    chk.checked = marcada;
+    const alternar = () => {
+      if (expUI.areas.has(a.id)) expUI.areas.delete(a.id);
+      else expUI.areas.add(a.id);
+      expUI.modo = expUI.areas.size ? 'seleccion' : 'combinado';
+      pintarDialogoExperto();
+    };
+    chk.addEventListener('click', (ev) => ev.stopPropagation());
+    chk.addEventListener('change', alternar);
+    return el('div', { class: `area-card${marcada && !esComb ? ' activa' : ''}`, onclick: alternar },
+      chk,
+      el('div', {}, el('strong', { text: a.nombre }), el('span', { text: a.desc })));
+  }));
+}
+
+$('btnExperto').addEventListener('click', abrirExperto);
+$('btnCerrarExperto').addEventListener('click', () => $('dlgExperto').close());
+$('modoCombinado').addEventListener('click', () => { expUI.modo = 'combinado'; pintarDialogoExperto(); });
+$('modoSeleccion').addEventListener('click', () => {
+  expUI.modo = 'seleccion';
+  if (!expUI.areas.size && estado.info?.experto?.catalogo?.length) {
+    expUI.areas.add('informatica');
+    expUI.areas.add('redes');
+  }
+  pintarDialogoExperto();
+});
+$('btnGuardarExperto').addEventListener('click', async () => {
+  const areas = [...expUI.areas];
+  const modo = expUI.modo === 'seleccion' && areas.length ? 'seleccion' : 'combinado';
+  try {
+    await api('/api/config', { modo_experto: modo, areas_experto: areas });
+    await refrescarEstado();
+    pintarBienvenida();
+    $('dlgExperto').close();
+    $('notaPie').textContent = `Modo experto actualizado: ${estado.info?.experto?.etiqueta || 'Combinado'}.`;
+  } catch (e) {
+    $('expEstado').className = 'aj-carga mal';
+    $('expEstado').textContent = e.message;
+  }
+});
 
 function abrirProyecto(p) {
   proyectoEnEdicion = p || null;
@@ -1152,13 +1401,26 @@ function pintarBienvenida() {
     linea = `Tienes ${partes.join(' · ')}.`;
   }
   $('resumenDia').textContent = linea;
-  const conCarpeta = estado.proyectos.find((p) => p.carpeta_ok);
-  const ideas = [
-    pend.length ? '¿Qué tengo pendiente y por dónde parto?' : 'Ayúdame a anotar los pendientes de mis proyectos',
-    conCarpeta ? `Revisa la estructura de ${conCarpeta.nombre} y dime qué mejorarías` : '¿Qué proyectos míos conoces?',
-    '¿Cuánto espacio libre y RAM en uso tengo ahora?',
-  ];
-  $('sugerencias').replaceChildren(...ideas.map((t) => el('button', { type: 'button', text: t, onclick: () => enviar(t) })));
+  const fijo = estado.proyectos.find((p) => p.activo && p.carpeta_ok) || estado.proyectos.find((p) => p.carpeta_ok);
+  const exp = estado.info?.experto;
+  let ideas = [];
+  if (exp?.modo === 'seleccion' && exp.areas?.length) {
+    const porId = Object.fromEntries((exp.catalogo || []).map((c) => [c.id, c]));
+    for (const id of exp.areas) {
+      for (const s of (porId[id]?.sugerencias || [])) if (ideas.length < 4 && !ideas.includes(s)) ideas.push(s);
+    }
+  }
+  if (!ideas.length) {
+    ideas = [
+      fijo ? `Haz una radiografía de ingeniería y código de ${fijo.nombre}` : '¿Qué proyectos míos conoces y qué stack usan?',
+      'Diseña una red con VLANs, OSPF y NAT lista para Packet Tracer',
+      pend.length ? '¿Qué tengo pendiente y por dónde parto hoy?' : 'Revisa qué puertos TCP están escuchando y cuánta RAM libre tengo',
+      'Calcula un presupuesto óptico GPON 1:32 a 8 km (Clase B+)',
+    ];
+  } else if (fijo && ideas.length < 4) {
+    ideas.unshift(`Analiza el código y el estado Git de ${fijo.nombre}`);
+  }
+  $('sugerencias').replaceChildren(...ideas.slice(0, 4).map((t) => el('button', { type: 'button', text: t, onclick: () => enviar(t) })));
 }
 
 function elegirPestana(cual) {

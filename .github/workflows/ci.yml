@@ -1,0 +1,35 @@
+name: CI de Kori
+
+on:
+  push:
+    branches: ["main", "**"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  verificar:
+    name: Pruebas Python (${{ matrix.python-version }}) + Sintaxis JS
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Compilar kori.py (cero errores de sintaxis)
+        run: python -m py_compile kori.py
+
+      - name: Ejecutar suite de pruebas automatizadas (stdlib pura)
+        run: python -m unittest discover -s tests -v
+
+      - name: Validar sintaxis de static/app.js con Node
+        if: matrix.python-version == '3.12'
+        run: node --check static/app.js
