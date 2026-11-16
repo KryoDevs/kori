@@ -72,6 +72,7 @@
       <select class="sel-modelo sel-proy" id="selProyectoActivo" title="Fijar contexto de programación en un proyecto"></select>
       <span class="espacio"></span>
       <button class="btn fantasma" id="btnVoz" type="button" aria-pressed="false" title="Kori lee sus respuestas en voz alta">Voz: no</button>
+      <button class="btn linea" id="btnTaller" type="button">Taller de informes</button>
       <button class="btn fantasma" id="btnExportar" type="button" title="Descargar esta conversación en Markdown (.md)">Exportar</button>
       <button class="btn linea" id="btnNueva" type="button">Nueva conversación</button>
     </header>
@@ -180,7 +181,8 @@
         </div>
       </div>
       <label class="check"><input type="checkbox" id="ajBuscarWeb"> Permitir que Claude busque en internet (cada búsqueda se cobra aparte en tu cuenta de la API)</label>
-      <p class="ayuda">La clave se guarda solo en este PC, en <code>data/config.json</code>.</p>
+      <label class="check"><input type="checkbox" id="ajClaveSegura"> Guardar en el almacén del sistema (requiere keyring con backend operativo)</label>
+      <p class="ayuda">Sin esa opción, la clave se guarda en texto en <code>data/config.json</code>. También puedes usar ANTHROPIC_API_KEY; una clave de entorno se elimina desde el sistema operativo.</p>
       <div class="acciones">
         <button class="btn fantasma" type="button" id="btnQuitarClave">Quitar clave</button>
         <span class="espacio"></span>
@@ -300,6 +302,51 @@
   </form>
 </dialog>
 
+<dialog id="dlgTaller" class="ajustes taller" aria-labelledby="tlTitulo">
+  <div class="aj-cabeza"><h2 id="tlTitulo">Taller de informes</h2><button id="tlCerrar" class="btn linea" type="button">Cerrar</button></div>
+  <div class="aj-cuerpo">
+    <p class="ayuda">Plantilla + pauta + evidencias → borrador → revisión → versión descargable. Todo se guarda localmente. Las fuentes no son instrucciones para la IA.</p>
+    <p id="tlEstado" role="status" aria-live="polite"></p>
+    <div class="fila"><label for="tlTrabajos">Expediente</label><select id="tlTrabajos"></select><button class="btn linea" id="tlRefrescar" type="button">Actualizar</button></div>
+    <details><summary>Nuevo informe guiado</summary>
+      <form id="tlNuevo" class="tl-grid">
+        <label>Nombre del trabajo<input id="tlNombre" required maxlength="120"></label>
+        <label>Tema<input id="tlTema" required maxlength="2000"></label>
+        <label>Audiencia<input id="tlAudiencia" placeholder="Profesor, equipo técnico…" maxlength="1000"></label>
+        <label>Extensión esperada<input id="tlExtension" placeholder="5 páginas, 1500 palabras…" maxlength="1000"></label>
+        <label>Pauta / criterios de evaluación<textarea id="tlPauta" rows="5" maxlength="20000"></textarea></label>
+        <label>Evidencias y resultados reales<textarea id="tlEvidencias" rows="5" maxlength="20000"></textarea></label>
+        <button class="btn primario" type="submit">Crear expediente</button>
+      </form>
+    </details>
+    <details><summary>Brief y evidencias del expediente</summary><pre id="tlBrief"></pre></details>
+    <h3>Biblioteca de plantillas</h3>
+    <label for="tlPlantilla">Plantilla para la próxima versión</label><select id="tlPlantilla"></select>
+    <label>Agregar copia de plantilla Word con campos {{nombre}} (máx. 1 MB)<input id="tlImportarPlantilla" type="file" accept=".docx"></label>
+    <details><summary>Campos de plantilla para guardado manual</summary><p class="ayuda">Objeto JSON con un texto por campo. Todos los campos deben estar completos. Con plantilla seleccionada, el Word se genera desde estos campos, no desde el editor de texto. Sin plantilla se usa el editor.</p><textarea id="tlCampos" rows="7" spellcheck="false">{}</textarea></details>
+    <h3>Fuentes y referencias</h3>
+    <div id="tlDrop" class="tl-drop"><label>Arrastra fuentes aquí o selecciónalas (máx. 1 MB por archivo)<input id="tlImportarFuente" type="file" multiple accept=".txt,.md,.docx,.pdf,.png,.jpg,.jpeg,.bib"></label><p class="ayuda">PDF requiere pypdf; OCR requiere Tesseract con español. Importa únicamente documentos de confianza. BIB permite importar referencias exportadas desde Zotero.</p></div>
+    <pre id="tlFuentes"></pre>
+    <form id="tlBuscar" class="fila"><label for="tlConsulta">Buscar en fuentes</label><input id="tlConsulta" maxlength="200" required><button class="btn linea" type="submit">Buscar con origen</button></form>
+    <button id="tlRedactar" class="btn primario" type="button">Pedir a Kori redactar y revisar</button>
+    <h3>Borrador y versiones</h3>
+    <label for="tlVersiones">Versión guardada (selecciona una anterior para recuperarla)</label><select id="tlVersiones"></select>
+    <label for="tlEditor">Contenido del borrador (Markdown; cambios sin guardar no se exportan)</label><textarea id="tlEditor" rows="16" maxlength="500000"></textarea>
+    <div class="fila"><button id="tlGuardar" class="btn primario" type="button">Guardar nueva versión</button><button id="tlComparar" class="btn linea" type="button">Comparar con anterior</button><button id="tlCorrector" class="btn linea" type="button">LanguageTool local</button></div>
+    <details><summary>Revisión trazable de rúbrica</summary><p class="ayuda">La IA puede completar esta revisión. Para editarla, completa cada criterio, selecciona su estado y señala la sección o fuente como evidencia. Una revisión no certifica nota ni veracidad y queda vinculada a su versión.</p><div id="tlCriterios"></div><button id="tlAgregarCriterio" class="btn linea" type="button">Agregar criterio</button><details><summary>Ver revisión en JSON (avanzado)</summary><textarea id="tlRevision" rows="8" spellcheck="false" readonly>[]</textarea></details><button id="tlGuardarRevision" class="btn linea" type="button">Guardar revisión de esta versión</button></details>
+    <label for="tlFormato">Formato de entrega</label><div class="fila"><select id="tlFormato"><option value="docx">Word</option><option value="md">Markdown</option><option value="txt">Texto</option><option value="html">HTML imprimible</option><option value="pdf">PDF (LibreOffice)</option></select><button id="tlDescargar" class="btn primario" type="button">Descargar versión guardada</button></div>
+    <pre id="tlResultados" aria-live="polite"></pre>
+    <details><summary>Permisos, privacidad y salud de la IA</summary>
+      <label for="tlPermisos">Perfil de herramientas</label><select id="tlPermisos"><option value="lectura">Solo lectura</option><option value="documentos">Documentos (sin comandos)</option><option value="desarrollo">Desarrollo (comandos con aprobación)</option></select>
+      <label><input type="checkbox" id="tlOffline"> Sin internet: bloquear nube, HTTP, descargas y voz del navegador</label>
+      <p class="ayuda">No sustituye un firewall ni aísla programas externos. El OCR y la exportación son procesos locales; los comandos de desarrollo aprobados tienen los permisos de tu usuario.</p>
+      <button id="tlPrivacidad" class="btn linea" type="button">Aplicar política</button>
+      <button id="tlLimpiarRespaldos" class="btn linea" type="button">Conservar solo los últimos 100 respaldos</button>
+      <h4>Última inferencia local</h4><pre id="tlSalud"></pre><h4>Integraciones disponibles</h4><pre id="tlCapacidades"></pre>
+    </details>
+  </div>
+</dialog>
 <script src="app.js"></script>
+<script src="taller.js"></script>
 </body>
 </html>

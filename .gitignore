@@ -2,3 +2,12 @@ data/
 __pycache__/
 *.pyc
 *.log
+
+.cache/
+.coverage
+htmlcov/
+.ruff_cache/
+.hypothesis/
+node_modules/
+playwright-report/
+test-results/

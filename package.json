@@ -1,0 +1,12 @@
+{
+  "name": "kori-dev-tests",
+  "private": true,
+  "scripts": {
+    "test": "node tests/ui_taller.cjs",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "jsdom": "^26.1.0"
+  }
+}

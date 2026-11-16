@@ -20,6 +20,12 @@ Kori corre en tu PC como una app web local (`http://127.0.0.1:8765`). No instala
 
 Usa Chrome o Edge: el dictado por voz solo existe en esos navegadores.
 
+## Taller de informes (nuevo)
+
+Abre **Taller de informes** en la barra del chat: crea un expediente con pauta y evidencias, importa fuentes/plantillas, pide la redacción a Kori y descarga versiones. Incluye búsqueda con origen, revisión de rúbrica, comparación, perfiles de permisos y política sin internet.
+
+Consulta **[GUIA_TALLER.md](GUIA_TALLER.md)** para uso, instalación de PDF/OCR/corrector local, seguridad y pruebas. El núcleo sigue sin dependencias obligatorias; los adaptadores son opcionales. Python soportado: **3.10+**.
+
 ## Qué hace
 
 | Función | Cómo |
@@ -54,3 +60,33 @@ Kori te pregunta con qué cerebro trabajar: un perfil local (Rápido, Equilibrad
 - En modo Nube, tus mensajes y los archivos que Kori lea para responder se envían a la API.
 - El dictado de Chrome/Edge usa el servicio de voz del navegador (necesita internet), aunque el cerebro sea local.
 - Kori solo responde cuando la ventana del servidor está abierta; no corre en segundo plano ni te avisa por su cuenta.
+
+## Crear informes y trabajar con plantillas (local o nube)
+
+Kori dispone de tres herramientas nuevas, también disponibles para modelos locales con contexto pequeño:
+
+- **`leer_documento`**: lee `.docx`, `.md` y `.txt`, incluidas tablas, encabezados y pies de Word. Permite continuar una lectura larga; no interpreta imágenes, gráficos ni el diseño visual.
+- **`crear_documento`**: guarda `.docx`, `.md`, `.txt` o `.html`, con vista previa y aprobación. Si reemplaza un archivo guarda respaldo. Sin plantilla, Word/HTML admiten texto y títulos `#`, `##`, `###`, no tablas Markdown ni estilos APA automáticos.
+- **`revisar_documento`**: comprueba presencia textual de los requisitos y detecta campos pendientes. No es un corrector ortográfico ni un evaluador de rúbricas: la revisión de redacción y significado la hace el modelo, que puede equivocarse.
+
+### Cómo darle una plantilla
+
+1. Conserva el original. En una copia Word agrega campos como `{{titulo}}`, `{{autor}}`, `{{introduccion}}`, `{{desarrollo}}`, `{{conclusiones}}` y `{{referencias}}` donde debe ir el contenido.
+2. Indica a Kori la ruta de esa copia y la pauta (como texto, TXT, Markdown o DOCX). También puedes registrar esa carpeta como proyecto.
+3. Pide una **ruta de salida distinta**. Kori rellena los campos, incluidos los separados internamente por estilos de Word, y mantiene las otras partes del paquete (imágenes, tablas, estilos, encabezados). El texto insertado toma el formato del inicio del campo; revisa paginación y distribución final en Word.
+4. Revisa la vista previa antes de aprobar. Si faltan campos obligatorios, no se guarda el documento.
+
+Una plantilla sin campos se puede leer para identificar su estructura, pero **no se adapta automáticamente conservando su diseño**. Para editar un Word sin campos, pide una nueva versión y ten en cuenta que reconstruir desde texto no conserva su diseño original. PDF con texto puede leerse con el extra pypdf; `.doc` debe convertirse a DOCX/TXT. El taller importa imágenes con Tesseract opcional; PDF escaneado requiere convertir sus páginas a imágenes. Para PDF de salida, usa LibreOffice desde el taller o HTML → Imprimir → Guardar como PDF.
+
+Ejemplo (cambia las rutas por las tuyas):
+
+> Lee C:\\Informes\\plantilla.docx y C:\\Informes\\pauta.txt. Crea un informe sobre mi laboratorio OSPF usando los resultados que te paso, completa los campos y guárdalo en C:\\Informes\\informe_ospf.docx. Respeta la rúbrica, corrige la redacción y comprueba cada criterio. No inventes evidencias: indica los datos pendientes.
+
+### Mejorar la calidad de la IA local
+
+- Entrega pauta, plantilla y evidencias reales, no solo el título. Pide revisión criterio por criterio y señala audiencia, extensión y formato requerido.
+- Usa un modelo con soporte de herramientas; prueba uno más capaz si tu RAM/VRAM lo permite. Más herramientas no aumentan por sí solas la capacidad de razonamiento.
+- Para informes largos, aumenta el contexto en Ajustes solo si tu equipo lo soporta (por ejemplo, 16 384) o trabaja por secciones. Más contexto consume más memoria.
+- Comprueba citas, cifras, ortografía y el documento final antes de entregarlo. Kori tiene instrucciones para revisar y marcar datos pendientes, pero no garantiza corrección académica ni cumplimiento APA.
+
+Pruebas sin Ollama: `python -m unittest discover -s tests -q`. El estado actualizado y los límites están en [GUIA_TALLER.md](GUIA_TALLER.md); la auditoría inicial se conserva como documento histórico.
