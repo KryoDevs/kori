@@ -142,8 +142,10 @@ function turnoKori(cerebro, skill) {
 }
 
 const ETIQUETA = {
+  taller_informes: 'Taller de informes',
   listar_proyectos: 'Revisar proyectos', listar_carpeta: 'Ver carpeta', leer_archivo: 'Leer archivo',
   buscar_en_proyecto: 'Buscar en proyecto', analizar_proyecto: 'Analizar proyecto', estado_git: 'Estado Git',
+  leer_documento: 'Leer documento', crear_documento: 'Crear documento', revisar_documento: 'Revisar documento',
   editar_archivo: 'Editar archivo', escribir_archivo: 'Escribir archivo', restaurar_respaldo: 'Restaurar respaldo',
   probar_http: 'Probar HTTP / API',
   utilidades_dev: 'Utilidad técnica', listar_tareas: 'Revisar tareas', agregar_tarea: 'Crear tarea',
@@ -234,7 +236,9 @@ function tarjetaConfirmar(ev) {
   const a = ev.args || {};
   const d = ev.detalle || {};
   const titulos = {
+    taller_informes: 'Kori quiere guardar cambios en el expediente',
     ejecutar_comando: 'Kori quiere ejecutar un comando',
+    crear_documento: d.sobrescribe ? 'Kori quiere reemplazar un documento' : 'Kori quiere crear un documento',
     editar_archivo: 'Kori quiere editar un archivo existente',
     escribir_archivo: d.sobrescribe ? 'Kori quiere reemplazar un archivo' : 'Kori quiere crear un archivo',
     restaurar_respaldo: 'Kori quiere restaurar un archivo desde su respaldo',
@@ -244,6 +248,7 @@ function tarjetaConfirmar(ev) {
   };
   const verbo = {
     ejecutar_comando: 'Ejecutar comando',
+    crear_documento: 'Guardar documento',
     editar_archivo: 'Aplicar edición',
     escribir_archivo: d.sobrescribe ? 'Reemplazar archivo' : 'Crear archivo',
     restaurar_respaldo: 'Restaurar respaldo',
@@ -253,12 +258,18 @@ function tarjetaConfirmar(ev) {
   }[ev.nombre] || 'Aprobar';
   let que = '';
   let nodoVista = null;
-  if (ev.nombre === 'ejecutar_comando') {
+  if (ev.nombre === 'taller_informes') {
+    que = `Acción: ${a.accion || ''} — expediente: ${a.trabajo || 'nuevo'}`;
+    nodoVista = el('pre', { text: d.vista_previa || JSON.stringify(a, null, 2) });
+  } else if (ev.nombre === 'ejecutar_comando') {
     que = d.carpeta ? `En la carpeta ${d.carpeta}` : 'En tu carpeta de usuario';
     nodoVista = el('pre', { text: a.comando || '' });
   } else if (ev.nombre === 'editar_archivo') {
     que = `${d.destino || a.ruta || ''} — ${d.reemplazos || 1} cambio(s), se guarda respaldo automático`;
     nodoVista = d.diff ? preDiff(d.diff) : el('pre', { text: `- ${a.texto_original || ''}\n+ ${a.texto_nuevo || ''}` });
+  } else if (ev.nombre === 'crear_documento') {
+    que = (d.destino || a.ruta || '') + (d.sobrescribe ? ' — se guarda respaldo' : '') + (a.plantilla ? ` — plantilla: ${a.plantilla}` : '');
+    nodoVista = el('pre', { text: d.vista_previa || d.aviso || a.contenido || JSON.stringify(a.campos || {}, null, 2) });
   } else if (ev.nombre === 'escribir_archivo') {
     que = (d.destino || a.ruta || '') + (d.sobrescribe ? ' — se guarda un respaldo del original' : '');
     const lineas = String(a.contenido ?? '').split('\n');
@@ -348,6 +359,7 @@ function ponerOcupado(si) {
 async function enviar(texto) {
   texto = (texto ?? entrada.value).trim();
   if (!texto || estado.ocupado) return;
+  if (estado.cerebro === 'nube' && estado.info?.sin_internet) { ponerCerebro('local'); }
   if (estado.cerebro === 'nube' && !estado.info?.nube.configurada) { abrirAjustes(); return; }
   hablar.callar();
   entrada.value = '';
@@ -580,7 +592,7 @@ const hablar = {
     }
   },
   decir(md) {
-    if (!window.speechSynthesis) return;
+    if (!window.speechSynthesis || estado.info?.sin_internet) return;
     this.callar();
     const texto = textoPlano(md).slice(0, 1800);
     if (!texto) return;
@@ -607,12 +619,13 @@ if (!window.speechSynthesis) $('btnVoz').hidden = true;
 
 const Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition;
 const btnMic = $('btnMic');
+let rec = null;
 if (!Reconocedor) {
   btnMic.hidden = true;
 } else {
-  let rec = null;
   let previo = '';
   btnMic.addEventListener('click', () => {
+    if (estado.info?.sin_internet) return;
     if (rec) { rec.stop(); return; }
     hablar.callar();
     rec = new Reconocedor();
@@ -637,7 +650,7 @@ if (!Reconocedor) {
     rec.onend = () => {
       rec = null;
       btnMic.setAttribute('aria-pressed', 'false');
-      if (final.trim() && !estado.ocupado) enviar();
+      if (final.trim() && !estado.ocupado && !estado.info?.sin_internet) enviar();
     };
     btnMic.setAttribute('aria-pressed', 'true');
     $('notaPie').textContent = 'Te escucho… habla y al terminar lo envío.';
@@ -676,7 +689,7 @@ function pintarEstado() {
       texto = 'Falta descargar el modelo'; ok = false;
       nota.textContent = `Falta ${i.local.modelo}. Bájalo con:  ollama pull ${i.local.modelo}` + (i.local.modelos.length ? `  — o elige uno ya instalado en Ajustes (${i.local.modelos.join(', ')}).` : '');
     }
-    else { texto = 'Despierto · cerebro local'; nota.textContent = 'Modo Local: todo corre en tu PC, nada sale a internet.'; }
+    else { texto = 'Despierto · cerebro local'; nota.textContent = i.sin_internet ? 'Sin internet: nube, HTTP, comandos y voz del navegador bloqueados en Kori.' : 'Modelo local: las herramientas de red y la voz pueden usar internet. Activa Sin internet en el taller para bloquearlas.'; }
   }
   cajaEstado.className = `estado ${ok ? 'ok' : 'mal'}`;
   pintarSelector();
@@ -689,6 +702,10 @@ function pintarEstado() {
 async function refrescarEstado() {
   try {
     estado.info = await api('/api/estado');
+    $('btnMic').disabled = !!estado.info.sin_internet;
+    $('btnVoz').disabled = !!estado.info.sin_internet;
+    $('cerNube').disabled = !!estado.info.sin_internet;
+    if (estado.info.sin_internet) { hablar.callar(); ponerVoz(false); rec?.abort(); }
     try { sessionStorage.removeItem('kori-recarga'); } catch { /* nada */ }
     pintarEstado();
   } catch {
@@ -1206,7 +1223,7 @@ $('btnAplicar').addEventListener('click', async () => {
 
 $('btnGuardarNube').addEventListener('click', async () => {
   const cuerpo = { modelo_nube: $('ajModeloNube').value };
-  if ($('ajClave').value.trim()) cuerpo.api_key = $('ajClave').value.trim();
+  if ($('ajClave').value.trim()) { cuerpo.api_key = $('ajClave').value.trim(); cuerpo.guardar_clave_segura = $('ajClaveSegura').checked; }
   try { await api('/api/config', cuerpo); } catch (e) { avisoAjustes(e.message); return; }
   $('ajClave').value = '';
   await refrescarEstado();
@@ -1465,6 +1482,14 @@ document.querySelector('.chat').addEventListener('click', (e) => {
   $('btnPanel').setAttribute('aria-expanded', 'false');
 });
 
+window.addEventListener('kori:enviar', (e) => { enviar(e.detail); });
+window.addEventListener('kori:privacidad', async () => {
+  await refrescarEstado();
+  if (estado.info?.sin_internet) { if (estado.ocupado) await detener(); hablar.callar(); ponerVoz(false); rec?.abort(); ponerCerebro('local'); }
+  $('btnMic').disabled = !!estado.info?.sin_internet;
+  $('btnVoz').disabled = !!estado.info?.sin_internet;
+  $('cerNube').disabled = !!estado.info?.sin_internet;
+});
 /* ------------------------------------------------------------ Inicio */
 (async () => {
   ponerTema(guardado.leer('kori-tema', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));

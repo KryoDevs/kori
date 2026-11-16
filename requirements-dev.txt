@@ -1,0 +1,5 @@
+coverage>=7,<8
+bandit>=1.8,<2
+ruff>=0.12,<1
+hypothesis>=6,<7
+pre-commit>=4,<5

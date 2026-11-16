@@ -344,3 +344,19 @@ dialog.experto{width:min(760px,calc(100vw - 24px))}
 .cmd-item code{font-weight:700;color:var(--copper-ink);flex:none}
 .cmd-item span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+
+/* Taller documental */
+.taller { width:min(1100px,96vw); max-width:1100px; }
+.taller .aj-cuerpo { display:grid; gap:14px; }
+.taller textarea { width:100%; box-sizing:border-box; font:inherit; line-height:1.5; }
+.taller pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:320px; overflow:auto; font-size:.85rem; }
+.taller label { display:block; }
+.taller label input:not([type=checkbox]), .taller select { max-width:100%; }
+.tl-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; padding:16px 0; }
+.tl-grid input { width:100%; box-sizing:border-box; }
+.tl-drop { border:2px dashed #7b8999; border-radius:10px; padding:18px; }
+.tl-drop.sobre { background:#557b9922; }
+#tlEstado { position:sticky; top:0; background:var(--surface); padding:12px; z-index:1; }
+@media(max-width:700px) { .tl-grid{grid-template-columns:1fr} .taller .fila{flex-wrap:wrap} }
+
+.tl-criterio{border:1px solid var(--line);border-radius:8px;padding:14px;display:grid;gap:10px;margin:12px 0}
