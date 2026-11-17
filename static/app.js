@@ -134,8 +134,9 @@ function turnoKori(cerebro, skill) {
   ocultarBienvenida();
   const chips = skill ? String(skill).split('+').map((s) => s.trim()).filter(Boolean)
     .map((s) => el('span', { class: 'skill-chip', title: 'Skill que Kori siguió en esta respuesta', text: s })) : [];
+  const etiqueta = cerebro === 'nube' ? 'nube' : cerebro === 'claude_code' ? 'Claude Code' : 'local';
   const cuerpo = el('div', { class: 'cuerpo' },
-    el('p', { class: 'quien' }, el('b', { text: 'Kori' }), cerebro ? ` · ${cerebro === 'nube' ? 'nube' : 'local'}` : '', ...chips));
+    el('p', { class: 'quien' }, el('b', { text: 'Kori' }), cerebro ? ` · ${etiqueta}` : '', ...chips));
   cajaMensajes.append(el('div', { class: 'msj kori' },
     el('img', { src: 'img/kori-cabeza.webp', alt: '', width: '34', height: '34' }), cuerpo));
   return cuerpo;
@@ -155,7 +156,7 @@ const ETIQUETA = {
   generar_acl: 'Generar ACL', auditar_config_cisco: 'Auditar config Cisco', calcular_telecom: 'Cálculo telecom',
   buscar_web: 'Buscar en la web', estado_pc: 'Revisar el PC', calcular_subred: 'Calcular subred',
   calcular_vlsm: 'Calcular VLSM', probar_conexion: 'Probar conexión', diagnosticar_red: 'Diagnóstico de red',
-  ejecutar_comando: 'Ejecutar comando', abrir: 'Abrir',
+  ejecutar_comando: 'Ejecutar comando', abrir: 'Abrir', claude_code_action: 'Acción de Claude Code',
 };
 
 function resumenArgs(nombre, a = {}) {
@@ -183,6 +184,10 @@ function resumenArgs(nombre, a = {}) {
   if (nombre === 'calcular_vlsm') return `${a.red || ''} → ${a.hosts || ''}`;
   if (nombre === 'probar_conexion') return `${a.tipo || 'ping'} ${a.destino || ''}`;
   if (nombre === 'diagnosticar_red') return `${a.modo || 'dns'} ${a.destino || ''} ${a.puertos || ''}`.trim();
+  if (nombre === 'claude_code_action') {
+    const i = a.input || {};
+    return `${a.tool_name || 'Herramienta'} · ${i.command || i.file_path || i.notebook_path || i.path || ''}`;
+  }
   return [a.proyecto, a.ruta].filter(Boolean).join(' / ');
 }
 
@@ -245,6 +250,7 @@ function tarjetaConfirmar(ev) {
     probar_http: `Kori quiere enviar una petición HTTP ${d.metodo || 'POST'}`,
     abrir: 'Kori quiere abrir algo en tu PC',
     recordar: 'Kori quiere guardar esto en su memoria permanente',
+    claude_code_action: `Claude Code solicita permiso para ${d.herramienta || a.tool_name || 'una herramienta'}`,
   };
   const verbo = {
     ejecutar_comando: 'Ejecutar comando',
@@ -255,6 +261,7 @@ function tarjetaConfirmar(ev) {
     probar_http: `Enviar ${d.metodo || 'POST'}`,
     abrir: 'Abrir',
     recordar: 'Guardar en memoria',
+    claude_code_action: 'Permitir una vez',
   }[ev.nombre] || 'Aprobar';
   let que = '';
   let nodoVista = null;
@@ -283,6 +290,15 @@ function tarjetaConfirmar(ev) {
   } else if (ev.nombre === 'recordar') {
     que = 'Kori lo tendrá presente en todas las conversaciones.';
     nodoVista = el('pre', { text: a.texto || '' });
+  } else if (ev.nombre === 'claude_code_action') {
+    const herramienta = d.herramienta || a.tool_name || 'Herramienta';
+    const entrada = a.input || {};
+    que = [d.carpeta ? `Proyecto: ${d.carpeta}` : '', d.destino ? `Archivo: ${d.destino}` : '']
+      .filter(Boolean).join(' · ');
+    if (herramienta === 'Bash') nodoVista = el('pre', { text: entrada.command || JSON.stringify(entrada, null, 2) });
+    else if (herramienta === 'Write') nodoVista = el('pre', { text: String(entrada.content || '') });
+    else if (herramienta === 'Edit') nodoVista = el('pre', { text: JSON.stringify({ archivo: entrada.file_path || entrada.path, reemplazar: entrada.old_string, por: entrada.new_string }, null, 2) });
+    else nodoVista = el('pre', { text: d.vista_previa || JSON.stringify(entrada, null, 2) });
   } else {
     nodoVista = el('pre', { text: a.objetivo || '' });
   }
@@ -361,6 +377,12 @@ async function enviar(texto) {
   if (!texto || estado.ocupado) return;
   if (estado.cerebro === 'nube' && estado.info?.sin_internet) { ponerCerebro('local'); }
   if (estado.cerebro === 'nube' && !estado.info?.nube.configurada) { abrirAjustes(); return; }
+  if (estado.cerebro === 'claude_code') {
+    if (estado.info?.sin_internet) { $('notaPie').textContent = 'Claude Code necesita internet; desactiva Sin internet para usarlo.'; return; }
+    if (!estado.info?.claude_code?.instalado) { $('notaPie').textContent = 'Instala Claude Code CLI y ejecuta claude en una terminal para iniciar sesión.'; return; }
+    const proyecto = estado.proyectos.find((p) => p.id === estado.info?.proyecto_activo);
+    if (!proyecto?.carpeta_ok) { $('notaPie').textContent = 'Fija un proyecto con carpeta existente en el selector Proyecto.'; $('selProyectoActivo').focus(); return; }
+  }
   hablar.callar();
   entrada.value = '';
   ajustarAlto();
@@ -585,19 +607,20 @@ const hablar = {
   voz: null,
   elegir() {
     const voces = window.speechSynthesis?.getVoices() || [];
-    const orden = ['es-CL', 'es-MX', 'es-US', 'es-419', 'es-AR', 'es-ES', 'es'];
-    for (const pref of orden) {
-      const v = voces.find((x) => x.lang.replace('_', '-').startsWith(pref));
-      if (v) { this.voz = v; return; }
-    }
+    this.voz = KoriVoz.elegir(voces, !!estado.info?.sin_internet);
   },
   decir(md) {
-    if (!window.speechSynthesis || estado.info?.sin_internet) return;
+    if (!window.speechSynthesis) return;
+    const sinInternet = !!estado.info?.sin_internet;
+    if (!this.voz || (sinInternet && !KoriVoz.puedeUsar(this.voz, true))) this.elegir();
+    if (sinInternet && !KoriVoz.puedeUsar(this.voz, true)) {
+      $('notaPie').textContent = 'No hay una voz española local instalada en el navegador o sistema.';
+      return;
+    }
     this.callar();
     const texto = textoPlano(md).slice(0, 1800);
     if (!texto) return;
     const u = new SpeechSynthesisUtterance(texto);
-    if (!this.voz) this.elegir();
     if (this.voz) u.voice = this.voz;
     u.lang = this.voz?.lang || 'es-CL';
     u.rate = 1.05;
@@ -663,6 +686,7 @@ function ponerCerebro(c, guardar = true) {
   estado.cerebro = c;
   $('cerLocal').setAttribute('aria-pressed', String(c === 'local'));
   $('cerNube').setAttribute('aria-pressed', String(c === 'nube'));
+  $('cerClaudeCode').setAttribute('aria-pressed', String(c === 'claude_code'));
   pintarEstado();
   if (guardar) api('/api/config', { cerebro: c }).catch(() => {});
 }
@@ -670,6 +694,20 @@ $('cerLocal').addEventListener('click', () => ponerCerebro('local'));
 $('cerNube').addEventListener('click', () => {
   if (!estado.info?.nube.configurada) { abrirAjustes('ajClave'); return; }
   ponerCerebro('nube');
+});
+$('cerClaudeCode').addEventListener('click', () => {
+  if (estado.info?.sin_internet) { $('notaPie').textContent = 'Claude Code necesita conexión a internet; está bloqueado en modo Sin internet.'; return; }
+  if (!estado.info?.claude_code?.instalado) {
+    $('notaPie').textContent = 'No encontré Claude Code CLI. Instálalo con npm install -g @anthropic-ai/claude-code y ejecuta claude en una terminal para iniciar sesión.';
+    return;
+  }
+  const p = estado.proyectos.find((x) => x.id === estado.info?.proyecto_activo);
+  if (!p?.carpeta_ok) {
+    $('notaPie').textContent = 'Primero fija un proyecto con carpeta existente en el selector Proyecto.';
+    $('selProyectoActivo').focus();
+    return;
+  }
+  ponerCerebro('claude_code');
 });
 
 function pintarEstado() {
@@ -683,13 +721,26 @@ function pintarEstado() {
     texto = i.nube.configurada ? 'Despierto · cerebro en la nube' : 'Falta la API key';
     ok = i.nube.configurada;
     nota.textContent = 'Modo Nube: tus mensajes y los archivos que Kori lea se envían a la API de Anthropic.';
+  } else if (estado.cerebro === 'claude_code') {
+    const cc = i.claude_code || {};
+    const proyecto = estado.proyectos.find((p) => p.id === i.proyecto_activo);
+    if (!cc.instalado) {
+      texto = 'Falta Claude Code CLI'; ok = false;
+      nota.textContent = 'Instala Claude Code CLI (Node.js 22+) con npm install -g @anthropic-ai/claude-code; luego ejecuta claude en una terminal para iniciar sesión.';
+    } else if (!proyecto || !proyecto.carpeta_ok) {
+      texto = 'Elige un proyecto para Claude Code'; ok = false;
+      nota.textContent = 'Fija un proyecto con carpeta existente en el selector Proyecto de la barra. Claude Code trabajará dentro de esa carpeta.';
+    } else {
+      texto = `Despierto · Claude Code en ${proyecto.nombre}`;
+      nota.textContent = 'Claude Code usa tu sesión y configuración del CLI. Los permisos de Bash, edición y escritura pasan por confirmación en Kori; tus mensajes y archivos leídos se envían a Anthropic.';
+    }
   } else {
     if (!i.local.ok) { texto = 'Dormido · Ollama no responde'; ok = false; nota.textContent = 'Abre Ollama (menú Inicio → Ollama) y Kori despierta solo.'; }
     else if (!i.local.modelo_presente) {
       texto = 'Falta descargar el modelo'; ok = false;
       nota.textContent = `Falta ${i.local.modelo}. Bájalo con:  ollama pull ${i.local.modelo}` + (i.local.modelos.length ? `  — o elige uno ya instalado en Ajustes (${i.local.modelos.join(', ')}).` : '');
     }
-    else { texto = 'Despierto · cerebro local'; nota.textContent = i.sin_internet ? 'Sin internet: nube, HTTP, comandos y voz del navegador bloqueados en Kori.' : 'Modelo local: las herramientas de red y la voz pueden usar internet. Activa Sin internet en el taller para bloquearlas.'; }
+    else { texto = 'Despierto · cerebro local'; nota.textContent = i.sin_internet ? 'Sin internet: nube, HTTP, comandos y dictado del navegador bloqueados; lectura solo con voz local instalada.' : 'Modelo local: las herramientas de red y la voz pueden usar internet. Activa Sin internet en el taller para bloquearlas.'; }
   }
   cajaEstado.className = `estado ${ok ? 'ok' : 'mal'}`;
   pintarSelector();
@@ -703,9 +754,10 @@ async function refrescarEstado() {
   try {
     estado.info = await api('/api/estado');
     $('btnMic').disabled = !!estado.info.sin_internet;
-    $('btnVoz').disabled = !!estado.info.sin_internet;
+    $('btnVoz').disabled = false;
     $('cerNube').disabled = !!estado.info.sin_internet;
-    if (estado.info.sin_internet) { hablar.callar(); ponerVoz(false); rec?.abort(); }
+    $('cerClaudeCode').disabled = !!estado.info.sin_internet;
+    if (estado.info.sin_internet) { hablar.callar(); hablar.elegir(); rec?.abort(); }
     try { sessionStorage.removeItem('kori-recarga'); } catch { /* nada */ }
     pintarEstado();
   } catch {
@@ -812,6 +864,7 @@ async function cargarProyectos() {
     ...estado.proyectos.map((p) => el('option', { value: p.nombre, text: p.nombre })));
   sel.value = previo;
   pintarSelectorProyecto();
+  if (estado.cerebro === 'claude_code') pintarEstado();
 }
 
 /* ------------------------------------------------------------ Modo Experto (Combinado / Múltiples Áreas) */
@@ -1259,38 +1312,81 @@ $('btnGuardarPerfil').addEventListener('click', async () => {
 });
 
 /* ------------------------------------------------------------ Elegir modelo al iniciar */
-const ini = { sel: null };
+const ini = { sel: null, elegida: false };
+
+function pintarClaudeCodeInicio() {
+  const disponible = !!estado.info?.claude_code?.instalado;
+  const proyecto = estado.proyectos.find((p) => p.id === estado.info?.proyecto_activo);
+  const marcado = ini.sel?.tipo === 'claude_code';
+  const tarjeta = el('div', { class: 'perfil nube', role: 'radio', tabindex: '0', 'aria-checked': String(marcado), 'aria-disabled': String(!disponible) },
+    el('strong', { text: 'Claude Code' }),
+    el('span', { text: !disponible ? 'No se encontró Claude Code CLI en este equipo.'
+      : proyecto?.carpeta_ok ? `Trabaja en ${proyecto.nombre}; cada acción solicitada pide aprobación en Kori.`
+        : 'Necesita un proyecto con carpeta existente fijado en la barra del chat.' }),
+    el('span', { class: 'p-tec', text: disponible ? 'Usa la sesión del CLI; puede generar consumo según tu cuenta.' : 'Node.js 22+ y CLI autenticado' }));
+  const elegir = () => {
+    if (!disponible) {
+      $('inicioEstado').className = 'aj-carga mal';
+      $('inicioEstado').textContent = 'Instala con npm install -g @anthropic-ai/claude-code y ejecuta claude en una terminal para iniciar sesión.';
+      return;
+    }
+    ini.elegida = true;
+    ini.sel = { tipo: 'claude_code' };
+    if (aj.datos) pintarInicio();
+    else {
+      pintarClaudeCodeInicio();
+      $('btnEmpezar').textContent = 'Empezar con Claude Code';
+    }
+  };
+  tarjeta.addEventListener('click', elegir);
+  tarjeta.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); elegir(); } });
+  $('inicioClaudeCode').replaceChildren(tarjeta);
+}
 
 async function abrirInicio() {
   const d = $('dlgInicio');
   if (!d.open) d.showModal();
   $('inicioEstado').className = 'aj-carga'; $('inicioEstado').textContent = '';
+  aj.datos = null;
+  ini.elegida = false;
+  ini.sel = estado.info?.cerebro === 'claude_code' ? { tipo: 'claude_code' }
+    : estado.info?.cerebro === 'nube' ? { tipo: 'nube', modelo: estado.info.nube.modelo }
+      : { tipo: 'local', modelo: estado.info?.local?.modelo || '', contexto: 8192 };
+  pintarClaudeCodeInicio();
   for (let i = 0; i < 20; i++) {
     try { aj.datos = await api('/api/modelos'); } catch { aj.datos = null; }
     if (aj.datos?.ok) break;
     $('inicioEstado').textContent = 'Despertando a Ollama…';
     await new Promise((r) => setTimeout(r, 1500));
   }
-  if (!aj.datos) { $('inicioEstado').className = 'aj-carga mal'; $('inicioEstado').textContent = 'No pude hablar con el servidor de Kori.'; return; }
-  if (!aj.datos.ok) { $('inicioEstado').className = 'aj-carga mal'; $('inicioEstado').textContent = 'Ollama no responde: el modo local no está disponible. Puedes usar la nube o abrir Ollama.'; }
+  if (!aj.datos) { $('inicioEstado').className = 'aj-carga mal'; $('inicioEstado').textContent = 'No pude hablar con el servidor de Kori. Claude Code puede elegirse arriba si ya está instalado.'; return; }
+  if (!aj.datos.ok) { $('inicioEstado').className = 'aj-carga mal'; $('inicioEstado').textContent = 'Ollama no responde: el modo local no está disponible. Puedes usar Nube o Claude Code.'; }
   else $('inicioEstado').textContent = '';
-  const a = aj.datos.actual;
-  ini.sel = estado.info?.cerebro === 'nube'
-    ? { tipo: 'nube', modelo: aj.datos.nube.actual }
-    : { tipo: 'local', modelo: a.modelo, contexto: a.contexto };
+  if (!ini.elegida) {
+    const a = aj.datos.actual;
+    ini.sel = estado.info?.cerebro === 'claude_code' ? { tipo: 'claude_code' }
+      : estado.info?.cerebro === 'nube' ? { tipo: 'nube', modelo: aj.datos.nube.actual }
+        : { tipo: 'local', modelo: a.modelo, contexto: a.contexto };
+  }
   pintarInicio();
 }
 
 function pintarInicio() {
   const d = aj.datos;
   const s = ini.sel;
+  pintarClaudeCodeInicio();
+  if (!d) {
+    $('inicioClaveCaja').hidden = true;
+    $('btnEmpezar').textContent = s?.tipo === 'claude_code' ? 'Empezar con Claude Code' : 'Cargando modelos…';
+    return;
+  }
   if (d.ram) {
     const ocupado = d.uso.reduce((x, u) => x + u.gb, 0);
     $('inicioRam').textContent = `Tu PC tiene ${GB(d.ram.total_gb)} de RAM y ${GB(d.ram.libre_gb + ocupado)} disponibles para Kori ahora.`;
   }
   $('inicioPerfiles').replaceChildren(...d.perfiles.map((p) => {
     const marcado = s.tipo === 'local' && s.modelo === p.modelo && Number(s.contexto) === p.contexto;
-    const elegir = () => { if (!p.instalado) return; ini.sel = { tipo: 'local', modelo: p.modelo, contexto: p.contexto }; pintarInicio(); };
+    const elegir = () => { if (!p.instalado) return; ini.elegida = true; ini.sel = { tipo: 'local', modelo: p.modelo, contexto: p.contexto }; pintarInicio(); };
     const t = el('div', { class: 'perfil', role: 'radio', tabindex: '0', 'aria-checked': String(marcado), 'aria-disabled': String(!p.instalado) },
       el('strong', { text: p.nombre }), el('span', { text: p.desc }),
       el('span', { class: 'p-tec', text: `${p.modelo} · ${kTokens(p.contexto)}` }),
@@ -1309,7 +1405,7 @@ function pintarInicio() {
   const clave = d.nube.configurada;
   $('inicioNube').replaceChildren(...d.nube.modelos.map((m) => {
     const marcado = s.tipo === 'nube' && s.modelo === m.nombre;
-    const elegir = () => { ini.sel = { tipo: 'nube', modelo: m.nombre }; pintarInicio(); };
+    const elegir = () => { ini.elegida = true; ini.sel = { tipo: 'nube', modelo: m.nombre }; pintarInicio(); };
     const [nombre, desc] = m.nota.split(':');
     const t = el('div', { class: 'perfil nube', role: 'radio', tabindex: '0', 'aria-checked': String(marcado) },
       el('strong', { text: `Claude ${nombre}` }), el('span', { text: (desc || '').trim() }),
@@ -1319,12 +1415,13 @@ function pintarInicio() {
     return t;
   }));
   $('inicioClaveCaja').hidden = !(s.tipo === 'nube' && !clave);
-  $('btnEmpezar').textContent = s.tipo === 'nube' ? `Empezar con Claude ${s.modelo.replace('claude-', '').replace(/-/g, ' ')}` : `Empezar con ${s.modelo}`;
+  $('btnEmpezar').textContent = s.tipo === 'claude_code' ? 'Empezar con Claude Code'
+    : s.tipo === 'nube' ? `Empezar con Claude ${s.modelo.replace('claude-', '').replace(/-/g, ' ')}` : `Empezar con ${s.modelo}`;
 }
 
 $('inicioOtro').addEventListener('change', () => {
   const n = $('inicioOtro').value;
-  if (n) { ini.sel = { tipo: 'local', modelo: n, contexto: aj.datos.actual.contexto }; pintarInicio(); }
+  if (n) { ini.elegida = true; ini.sel = { tipo: 'local', modelo: n, contexto: aj.datos.actual.contexto }; pintarInicio(); }
 });
 $('dlgInicio').addEventListener('cancel', (e) => e.preventDefault());   // hay que elegir
 
@@ -1335,7 +1432,17 @@ $('btnEmpezar').addEventListener('click', async () => {
   const mostrar = (t, tipo) => { $('inicioEstado').className = `aj-carga ${tipo || ''}`; $('inicioEstado').textContent = t; };
   b.disabled = true;
   try {
-    if (s.tipo === 'nube') {
+    if (s.tipo === 'claude_code') {
+      if (!estado.info?.claude_code?.instalado) {
+        mostrar('Instala Claude Code CLI con npm install -g @anthropic-ai/claude-code y ejecuta claude en una terminal para iniciar sesión.', 'mal');
+        return;
+      }
+      if (estado.info?.sin_internet) { mostrar('Claude Code necesita internet y está bloqueado en modo Sin internet.', 'mal'); return; }
+      await api('/api/config', { cerebro: 'claude_code', eleccion_inicial: true, preguntar_modelo: preguntar });
+      await refrescarEstado();
+      ponerCerebro('claude_code', false);
+      $('dlgInicio').close();
+    } else if (s.tipo === 'nube') {
       const cuerpo = { cerebro: 'nube', modelo_nube: s.modelo, eleccion_inicial: true, preguntar_modelo: preguntar };
       const clave = $('inicioClave').value.trim();
       if (!aj.datos.nube.configurada) {
@@ -1362,7 +1469,9 @@ $('btnEmpezar').addEventListener('click', async () => {
 function pintarSelector() {
   const sel = $('selModelo');
   const i = estado.info;
-  if (!i || document.activeElement === sel) return;
+  if (!i) return;
+  sel.hidden = estado.cerebro === 'claude_code';
+  if (sel.hidden || document.activeElement === sel) return;
   let lista;
   let actual;
   if (estado.cerebro === 'nube') {
@@ -1485,17 +1594,19 @@ document.querySelector('.chat').addEventListener('click', (e) => {
 window.addEventListener('kori:enviar', (e) => { enviar(e.detail); });
 window.addEventListener('kori:privacidad', async () => {
   await refrescarEstado();
-  if (estado.info?.sin_internet) { if (estado.ocupado) await detener(); hablar.callar(); ponerVoz(false); rec?.abort(); ponerCerebro('local'); }
+  if (estado.info?.sin_internet) { if (estado.ocupado) await detener(); hablar.callar(); hablar.elegir(); rec?.abort(); ponerCerebro('local'); }
   $('btnMic').disabled = !!estado.info?.sin_internet;
-  $('btnVoz').disabled = !!estado.info?.sin_internet;
+  $('btnVoz').disabled = false;
   $('cerNube').disabled = !!estado.info?.sin_internet;
+  $('cerClaudeCode').disabled = !!estado.info?.sin_internet;
 });
 /* ------------------------------------------------------------ Inicio */
 (async () => {
   ponerTema(guardado.leer('kori-tema', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   ponerVoz(guardado.leer('kori-voz', '0') === '1');
   await refrescarEstado();
-  if (estado.info) ponerCerebro(estado.info.cerebro === 'nube' && estado.info.nube.configurada ? 'nube' : 'local', false);
+  if (estado.info) ponerCerebro(estado.info.cerebro === 'claude_code'
+    ? 'claude_code' : estado.info.cerebro === 'nube' && estado.info.nube.configurada ? 'nube' : 'local', false);
   await cargarProyectos().catch(() => {});
   await cargarTareas().catch(() => {});
   try {

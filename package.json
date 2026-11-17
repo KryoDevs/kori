@@ -2,7 +2,7 @@
   "name": "kori-dev-tests",
   "private": true,
   "scripts": {
-    "test": "node tests/ui_taller.cjs",
+    "test": "node tests/ui_taller.cjs && node tests/ui_voz.cjs && node tests/ui_claude_code.cjs",
     "test:browser": "playwright test"
   },
   "devDependencies": {

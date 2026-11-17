@@ -206,6 +206,15 @@ class TestTaller(PruebasAisladas):
         self.assertEqual(self.t.accion({'accion': 'buscar', 'trabajo': otro, 'consulta': 'OSPF'})['resultados'], [])
         self.assertEqual(taller.Taller(kori.DATA).accion({'accion': 'abrir', 'trabajo': self.id})['nombre'], 'Redes')
 
+    def test_busqueda_lexica_mantiene_acento_y_origen(self):
+        self.accion('importar', nombre='presupuesto.txt', datos=base64.b64encode(
+            'Resumen\nLa pérdida de señal medida fue de 3 dB en la fibra óptica.'.encode()).decode())
+        resultado = self.accion('buscar', consulta='perdida senal')['resultados'][0]
+        self.assertEqual(resultado['archivo'], 'presupuesto.txt')
+        self.assertEqual(resultado['linea'], 2)
+        self.assertIn('3 dB', resultado['extracto'])
+        self.assertIsNone(resultado['pagina'])
+
     def test_versiones_descargas_y_diff(self):
         v1 = self.accion('versionar', contenido='# Informe\nOriginal')['id']
         v2 = self.accion('versionar', contenido='# Informe\nCorregido')['id']
@@ -283,6 +292,20 @@ class TestHTTP(PruebasAisladas):
             with self.assertRaises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(req, timeout=5)
             self.assertEqual(e.exception.code, codigo)
+
+    def test_estado_y_config_claude_code_sin_arrancar_ollama(self):
+        with patch.object(kori.claude_code, 'ejecutable', return_value='/usr/bin/claude'):
+            with self.req('/api/estado') as r:
+                self.assertTrue(json.load(r)['claude_code']['instalado'])
+            with patch.object(kori, 'precalentar') as precalentar:
+                with self.req('/api/config', {'cerebro': 'claude_code'}) as r:
+                    self.assertTrue(json.load(r)['ok'])
+                precalentar.assert_not_called()
+            self.assertEqual(kori.config()['cerebro'], 'claude_code')
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.req('/api/chat', {'texto': 'Revisa el proyecto', 'cerebro': 'claude_code'})
+            self.assertEqual(e.exception.code, 400)
+            self.assertIn('proyecto', e.exception.read().decode('utf-8').lower())
 
     def test_json_mal_tipos_y_origen(self):
         for ruta, datos in [('/api/chat', {'texto': 123}), ('/api/proyectos', {'nombre': []}), ('/api/confirmar', {'aprobado': 'false'})]:

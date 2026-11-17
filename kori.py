@@ -13,6 +13,7 @@ Uso:  python kori.py            (abre el navegador solo)
       python kori.py --no-abrir
 """
 import ast
+import claude_code
 import documentos
 import seguridad
 import taller
@@ -56,7 +57,9 @@ DATA = Path(os.environ.get("KORI_DATA") or (BASE / "data"))
 ES_WINDOWS = platform.system() == "Windows"
 TOKEN = secrets.token_urlsafe(24)
 
-SALUD_IA = {"modelo": "", "contexto": 0, "entrada_tokens": 0, "salida_tokens": 0, "tps": 0, "herramientas": 0, "errores_herramientas": 0}
+SALUD_IA = {"proveedor": "", "modelo": "", "contexto": 0, "entrada_tokens": 0, "salida_tokens": 0,
+            "tps": 0, "latencia_primera_salida_s": None, "duracion_s": None,
+            "herramientas": 0, "errores_herramientas": 0}
 
 MAX_PASOS = 10           # vueltas modelo -> herramientas por mensaje
 MAX_HISTORIAL = 60       # tope de mensajes que se envian al modelo
@@ -2987,6 +2990,76 @@ def validar_permisos(nombre, args):
         raise ErrorHerramienta("HTTP desactivado en modo sin internet.")
 
 
+_CLAUDE_RUTAS_SENSIBLES = {".ssh", ".aws", ".azure", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".kube"}
+
+
+def _ruta_herramienta_claude(ruta, raiz, escritura=False):
+    texto = str(ruta or "").strip()
+    if not texto:
+        raise ErrorHerramienta("Claude Code pidió un archivo sin ruta; Kori lo bloqueó.")
+    destino = Path(os.path.expandvars(os.path.expanduser(texto)))
+    if not destino.is_absolute():
+        destino = Path(raiz) / destino
+    destino = destino.resolve()
+    raiz = Path(raiz).resolve()
+    try:
+        partes = destino.relative_to(raiz).parts
+    except ValueError as e:
+        raise ErrorHerramienta("Claude Code solo puede acceder a archivos dentro del proyecto fijado en Kori.") from e
+    if any(ARCHIVO_SENSIBLE.search(p) or p.lower() in _CLAUDE_RUTAS_SENSIBLES for p in partes):
+        raise ErrorHerramienta("Kori bloqueó el acceso a una ruta con credenciales o archivos sensibles.")
+    datos = DATA.resolve()
+    if destino == datos or datos in destino.parents:
+        raise ErrorHerramienta("Kori bloqueó el acceso a sus datos internos.")
+    if escritura and destino.exists() and destino.is_dir():
+        raise ErrorHerramienta("Claude Code no puede reemplazar una carpeta con un archivo.")
+    return destino
+
+
+def validar_herramienta_claude(nombre, args, raiz):
+    """Política de Kori para las solicitudes de permiso del CLI; falla cerrada."""
+    args = args if isinstance(args, dict) else {}
+    if nombre == "Bash":
+        comando = args.get("command")
+        if not isinstance(comando, str) or not comando.strip():
+            raise ErrorHerramienta("Claude Code pidió un comando vacío o inválido.")
+        validar_permisos("ejecutar_comando", {"comando": comando})
+        return {"carpeta": str(Path(raiz).resolve()), "riesgoso": True,
+                "riesgos": riesgos_de(comando),
+                "aviso": "Este comando se ejecutará con los permisos de tu usuario. Revísalo completo antes de permitirlo."}
+
+    campos_ruta = {
+        "Read": ("file_path", "path"), "Write": ("file_path", "path"),
+        "Edit": ("file_path", "path"), "NotebookEdit": ("notebook_path", "file_path", "path"),
+        "Glob": ("path",), "Grep": ("path",),
+    }
+    if nombre in campos_ruta:
+        ruta = next((args.get(c) for c in campos_ruta[nombre] if args.get(c)), None)
+        if nombre in {"Glob", "Grep"} and not ruta:
+            ruta = "."
+        destino = _ruta_herramienta_claude(ruta, raiz, escritura=nombre in {"Write", "Edit", "NotebookEdit"})
+        if nombre in {"Write", "Edit", "NotebookEdit"}:
+            accion = "escribir_archivo" if nombre == "Write" else "editar_archivo"
+            validar_permisos(accion, {"ruta": str(destino)})
+        extra = {"destino": str(destino), "carpeta": str(Path(raiz).resolve())}
+        if nombre == "Write":
+            extra["sobrescribe"] = destino.exists()
+        return extra
+
+    if nombre == "ExitPlanMode":
+        return {"vista_previa": str(args.get("plan") or "Revisa el plan propuesto por Claude Code.")[:12000]}
+    raise ErrorHerramienta(f"Kori no habilitó la herramienta Claude Code '{nombre}'.")
+
+
+def validar_herramienta_claude_en_foco(nombre, args, raiz):
+    """Recomprueba que la acción sigue dirigida al proyecto que Kori tiene fijado."""
+    proyecto = proyecto_fijado()
+    ruta_actual = proyecto.get("ruta") if proyecto else ""
+    if not ruta_actual or not Path(ruta_actual).is_dir() or Path(ruta_actual).resolve() != Path(raiz).resolve():
+        raise ErrorHerramienta("El proyecto en foco cambió o dejó de existir; Kori bloqueó esta acción.")
+    return validar_herramienta_claude(nombre, args, raiz)
+
+
 def herramienta_permitida(nombre):
     try:
         validar_permisos(nombre, {"accion": "listar"} if nombre == "taller_informes" else {})
@@ -3826,12 +3899,15 @@ _RE_PISTA_DEV = re.compile(
     r"\b(git|commit|rama|branch|diff|api|http|https|endpoint|fetch|rest|json|jwt|token|hash|sha|md5|"
     r"base64|regex|expresion|binario|hex|timestamp|epoch|codigo|proyecto|sintaxis|bug|error|sql|"
     r"supabase|vercel|firebase|python|javascript|typescript|react|next|csharp|wpf)\b", re.I)
+_RE_PISTA_DOC = re.compile(
+    r"informe|document|plantilla|rúbrica|rubrica|expediente|taller|pdf|fuentes?|bibliograf|citas?|pauta|evidencia",
+    re.I,
+)
 
 
-def _esquemas_ollama(mensajes=None):
-    """En contextos chicos (<= 8192) filtra esquemas al nucleo + el dominio pedido para ahorrar
-    tokens y acelerar modelos 4B; en >= 16384 o combinado amplio entrega todas."""
-    ctx = int(config()["local"].get("contexto") or 8192)
+def _esquemas_ollama(mensajes=None, contexto=None):
+    """En contextos chicos filtra esquemas al nucleo y al dominio pedido para ahorrar tokens."""
+    ctx = int(contexto or config()["local"].get("contexto") or 8192)
     if ctx >= 16384:
         elegidas = set(HERRAMIENTAS)
     else:
@@ -3853,14 +3929,21 @@ def _esquemas_ollama(mensajes=None):
                     elegidas.add(tc["name"])
     if ctx < 16384:
         texto = " ".join(m.get("content") or "" for m in (mensajes or []) if m.get("role") == "user")[-6000:]
-        if not mensajes or re.search(r"informe|document|plantilla|rúbrica|rubrica|expediente|taller|pdf", texto, re.I):
-            elegidas = {"taller_informes", "leer_documento", "crear_documento", "revisar_documento", "listar_proyectos", "listar_carpeta", "editar_archivo", "escribir_archivo"}
-        elif _RE_PISTA_RED.search(texto):
-            elegidas = _HERR_REDES | {"usar_skill", "listar_proyectos", "leer_archivo", "listar_carpeta", "escribir_archivo"}
-        elif _RE_PISTA_DEV.search(texto):
-            elegidas = _HERR_CODIGO | {"usar_skill", "listar_proyectos", "leer_archivo", "listar_carpeta", "editar_archivo", "escribir_archivo", "ejecutar_comando"}
-        else:
-            elegidas = {"usar_skill", "listar_tareas", "agregar_tarea", "completar_tarea", "buscar_memoria", "recordar", "estado_pc", "taller_informes", "listar_proyectos"}
+        es_doc = not mensajes or bool(_RE_PISTA_DOC.search(texto))
+        es_red = bool(_RE_PISTA_RED.search(texto))
+        es_dev = bool(_RE_PISTA_DEV.search(texto))
+        elegidas = set()
+        if es_doc:
+            elegidas |= {"taller_informes", "leer_documento", "crear_documento", "revisar_documento",
+                         "listar_proyectos", "listar_carpeta", "editar_archivo", "escribir_archivo"}
+        if es_red:
+            elegidas |= _HERR_REDES | {"usar_skill", "listar_proyectos", "leer_archivo", "listar_carpeta", "escribir_archivo"}
+        if es_dev:
+            elegidas |= _HERR_CODIGO | {"usar_skill", "listar_proyectos", "leer_archivo", "listar_carpeta",
+                                        "editar_archivo", "escribir_archivo", "ejecutar_comando"}
+        if not elegidas:
+            elegidas = {"usar_skill", "listar_tareas", "agregar_tarea", "completar_tarea", "buscar_memoria",
+                        "recordar", "estado_pc", "taller_informes", "listar_proyectos"}
         for m in mensajes or []:
             for tc in m.get("tool_calls") or []:
                 if tc.get("name") in HERRAMIENTAS:
@@ -3869,6 +3952,18 @@ def _esquemas_ollama(mensajes=None):
     return [{"type": "function", "function": {
         "name": n, "description": h[1]["descripcion"][:280] if ctx < 16384 else h[1]["descripcion"], "parameters": h[1]["esquema"]}}
         for n, h in HERRAMIENTAS.items() if n in elegidas]
+
+
+def _esquemas_anthropic(mensajes=None):
+    """Selecciona herramientas relevantes y las traduce al esquema de Anthropic.
+
+    Anthropic suele recibir menos restricciones de contexto que el modelo local, pero enviar
+    todas las herramientas en cada turno agrega ruido y tokens. Se aplica la selección compacta
+    común, conservando descripciones completas y respetando permisos del usuario.
+    """
+    nombres = {e["function"]["name"] for e in _esquemas_ollama(mensajes, contexto=8192)}
+    return [{"name": n, "description": h[1]["descripcion"], "input_schema": h[1]["esquema"]}
+            for n, h in HERRAMIENTAS.items() if n in nombres]
 
 
 def en_bucle(texto):
@@ -3921,6 +4016,8 @@ def ajustar_contexto_local(cuerpo):
 
 
 def modelo_local(sistema, mensajes, emitir, cancelado):
+    inicio = time.perf_counter()
+    primera_salida = None
     cfg = config()["local"]
     cuerpo = {"model": cfg["modelo"], "messages": _a_ollama(sistema_local(sistema), mensajes),
               "tools": _esquemas_ollama(mensajes), "stream": True, "think": cfg["modelo"] in _piensan(),
@@ -3976,6 +4073,8 @@ def modelo_local(sistema, mensajes, emitir, cancelado):
                 if d.get("error"):
                     raise ErrorModelo(traducir_error_ollama(d["error"]))
                 m = d.get("message") or {}
+                if primera_salida is None and (m.get("content") or m.get("tool_calls")):
+                    primera_salida = round(time.perf_counter() - inicio, 3)
                 if m.get("content"):
                     limpio = filtro.pasar(m["content"])
                     if limpio:
@@ -4035,7 +4134,10 @@ def modelo_local(sistema, mensajes, emitir, cancelado):
     for a in avisos:
         emitir({"t": "aviso", "v": a})
     if ritmo:
-        SALUD_IA.update(modelo=cfg["modelo"], contexto=int(cfg.get("contexto", 8192)), entrada_tokens=ritmo["entrada"], salida_tokens=ritmo["salida"], tps=ritmo["tps"])
+        SALUD_IA.update(proveedor="Ollama", modelo=cfg["modelo"], contexto=int(cfg.get("contexto", 8192)),
+                        entrada_tokens=ritmo["entrada"], salida_tokens=ritmo["salida"], tps=ritmo["tps"],
+                        latencia_primera_salida_s=primera_salida,
+                        duracion_s=round(time.perf_counter() - inicio, 3))
         emitir(ritmo)
     return texto, llamadas
 
@@ -4077,6 +4179,9 @@ def _lineas_seguras(resp, quien):
 
 
 def modelo_nube(sistema, mensajes, emitir, cancelado):
+    inicio = time.perf_counter()
+    primera_salida = None
+    uso_tokens = {"entrada": 0, "salida": 0}
     if config().get("sin_internet"):
         raise ErrorModelo("Modo sin internet: nube desactivada.")
     cfg = config()["nube"]
@@ -4085,8 +4190,7 @@ def modelo_nube(sistema, mensajes, emitir, cancelado):
         raise ErrorModelo("Falta la API key del cerebro en la nube. Agregala en Ajustes.")
     cuerpo = {"model": cfg["modelo"], "max_tokens": int(cfg.get("max_tokens") or 4096),
               "system": sistema, "messages": _a_anthropic(mensajes), "stream": True,
-              "tools": [{"name": n, "description": h[1]["descripcion"], "input_schema": h[1]["esquema"]}
-                        for n, h in HERRAMIENTAS.items()]}
+              "tools": _esquemas_anthropic(mensajes)}
     if cfg.get("buscar_web", True):
         # Busqueda web de Anthropic: la ejecuta la API (se cobra aparte por busqueda)
         cuerpo["tools"].append({"type": "web_search_20250305", "name": "web_search", "max_uses": 3})
@@ -4130,8 +4234,14 @@ def modelo_nube(sistema, mensajes, emitir, cancelado):
             except ValueError:
                 continue
             tipo = d.get("type")
-            if tipo == "content_block_start":
+            if tipo == "message_start":
+                uso = (d.get("message") or {}).get("usage") or {}
+                uso_tokens["entrada"] = int(uso.get("input_tokens") or 0)
+                uso_tokens["salida"] = int(uso.get("output_tokens") or 0)
+            elif tipo == "content_block_start":
                 b = d.get("content_block") or {}
+                if primera_salida is None and b.get("type") in {"text", "tool_use", "server_tool_use"}:
+                    primera_salida = round(time.perf_counter() - inicio, 3)
                 if b.get("type") == "tool_use":
                     bloques[d.get("index")] = {"id": b.get("id"), "name": b.get("name"), "json": ""}
                 elif b.get("type") == "server_tool_use":
@@ -4148,6 +4258,8 @@ def modelo_nube(sistema, mensajes, emitir, cancelado):
             elif tipo == "content_block_delta":
                 delta = d.get("delta") or {}
                 if delta.get("type") == "text_delta":
+                    if primera_salida is None:
+                        primera_salida = round(time.perf_counter() - inicio, 3)
                     texto += delta.get("text", "")
                     emitir({"t": "tok", "v": delta.get("text", "")})
                 elif delta.get("type") == "input_json_delta" and d.get("index") in bloques:
@@ -4162,10 +4274,18 @@ def modelo_nube(sistema, mensajes, emitir, cancelado):
                     consulta = ""
                 emitir({"t": "herr", "id": b["id"], "nombre": "buscar_web", "args": {"consulta": consulta},
                         "confirmar": False, "detalle": {}})
+            elif tipo == "message_delta":
+                uso = d.get("usage") or {}
+                if "output_tokens" in uso:
+                    uso_tokens["salida"] = int(uso.get("output_tokens") or 0)
             elif tipo == "error":
                 raise ErrorModelo("API en la nube: " + str((d.get("error") or {}).get("message")))
             elif tipo == "message_stop":
                 break
+    SALUD_IA.update(proveedor="Anthropic", modelo=cfg["modelo"], contexto=0,
+                    entrada_tokens=uso_tokens["entrada"], salida_tokens=uso_tokens["salida"], tps=None,
+                    latencia_primera_salida_s=primera_salida,
+                    duracion_s=round(time.perf_counter() - inicio, 3))
     llamadas = []
     for i in sorted(bloques):
         b = bloques[i]
@@ -4280,10 +4400,11 @@ class Conversacion:
 
     def conversar(self, texto, cerebro, emitir):
         self.detener.clear()
+        cerebro = cerebro if cerebro in {"local", "nube", "claude_code"} else "local"
         anterior = next((m for m in reversed(self.mensajes) if m["role"] == "user"), {})
         mensaje = {"role": "user", "content": texto, "ctx": sello_de_tiempo()}
-        elegidas = elegir_skills(texto, max_skills=2)
-        if not elegidas and anterior.get("skill") and not _RE_CHARLA.match(texto):
+        elegidas = elegir_skills(texto, max_skills=2) if cerebro != "claude_code" else []
+        if cerebro != "claude_code" and not elegidas and anterior.get("skill") and not _RE_CHARLA.match(texto):
             # seguimiento del mismo trabajo ("ahora agregale una ACL"): se mantiene la skill anterior
             prev_nombres = anterior.get("skills") or [s.strip() for s in str(anterior["skill"]).split("+")]
             elegidas = [x for x in skills_activas() if x["nombre"] in prev_nombres][:2]
@@ -4298,8 +4419,29 @@ class Conversacion:
             for nom_s in nombres_sk:
                 emitir({"t": "skill", "nombre": nom_s})
         self.mensajes.append(mensaje)
+        if cerebro == "claude_code":
+            try:
+                proyecto = proyecto_fijado()
+                if not proyecto or not proyecto.get("ruta") or not Path(proyecto["ruta"]).is_dir():
+                    raise ErrorModelo("Claude Code necesita un proyecto con carpeta existente en el selector Foco de Kori.")
+                emitir({"t": "pensando"})
+                prompt = claude_code.formar_prompt(texto, self.mensajes[:-1])
+                contenido = claude_code.responder(
+                    prompt, proyecto["ruta"], emitir, self.detener.is_set,
+                    self._esperar_confirmacion, validar_herramienta_claude_en_foco)
+                self.mensajes.append({"role": "assistant", "content": contenido, "tool_calls": [],
+                                      "cerebro": "claude_code"})
+            except (ErrorModelo, claude_code.ClaudeCodeError) as e:
+                emitir({"t": "error", "v": str(e)})
+            except ClienteDesconectado:
+                raise
+            except Exception as e:
+                emitir({"t": "error", "v": f"Claude Code falló ({type(e).__name__}: {e}). La conversación quedó guardada."})
+            finally:
+                self.guardar()
+            return
+
         modelo = modelo_nube if cerebro == "nube" else modelo_local
-        cerebro = "nube" if cerebro == "nube" else "local"
         LIMITE_LECTURA["valor"] = 12000 if cerebro == "nube" else min(20000, max(4500, presupuesto_chars("local") // 4))
         try:
             for paso in range(MAX_PASOS):
@@ -4560,6 +4702,7 @@ class Manejador(BaseHTTPRequestHandler):
                 "sin_internet": cfg.get("sin_internet", False), "permisos": cfg.get("permisos", "desarrollo"),
                 "salud_ia": SALUD_IA,
                 "usuario": cfg["usuario"], "cerebro": cfg["cerebro"], "local": estado_local(),
+                "claude_code": claude_code.estado(),
                 "nube": {"configurada": bool(api_key_nube()), "modelo": cfg["nube"]["modelo"],
                          "modelos": [m["nombre"] for m in MODELOS_NUBE]},
                 "sistema": platform.system(), "datos": str(DATA), "ocupado": CONV.lock.locked(),
@@ -4743,7 +4886,7 @@ class Manejador(BaseHTTPRequestHandler):
             if d["permisos"] not in {"lectura", "documentos", "desarrollo"}:
                 raise ErrorHerramienta("Perfil de permisos inválido.")
             nuevo["permisos"] = d["permisos"]
-        if d.get("cerebro") in ("local", "nube"):
+        if d.get("cerebro") in ("local", "nube", "claude_code"):
             nuevo["cerebro"] = d["cerebro"]
         perfil = next((p for p in PERFILES if p["id"] == d.get("perfil")), None)
         if perfil:
@@ -4839,9 +4982,16 @@ class Manejador(BaseHTTPRequestHandler):
 
     def _chat(self, d):
         texto = (d.get("texto") or "").strip()
-        cerebro = d.get("cerebro") if d.get("cerebro") in ("local", "nube") else config()["cerebro"]
-        if config().get("sin_internet") and cerebro == "nube":
+        cerebro = d.get("cerebro") if d.get("cerebro") in ("local", "nube", "claude_code") else config()["cerebro"]
+        cfg = config()
+        if cfg.get("sin_internet") and cerebro in {"nube", "claude_code"}:
             raise ErrorHerramienta("Modo sin internet: selecciona Local.")
+        if cerebro == "claude_code":
+            if not claude_code.ejecutable():
+                raise ErrorHerramienta("Claude Code CLI no está instalado o no aparece en PATH.")
+            proyecto = proyecto_fijado(cfg)
+            if not proyecto or not proyecto.get("ruta") or not Path(proyecto["ruta"]).is_dir():
+                raise ErrorHerramienta("Para usar Claude Code, fija un proyecto con una carpeta existente en el selector de arriba.")
         if not texto:
             self._json(400, {"error": "Mensaje vacío"})
             return
