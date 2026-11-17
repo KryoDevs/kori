@@ -31,22 +31,33 @@ Consulta **[GUIA_TALLER.md](GUIA_TALLER.md)** para uso, instalación de PDF/OCR/
 | Función | Cómo |
 |---|---|
 | Cerebro híbrido | Botones **Local / Nube** arriba del chat. Local usa Ollama (gratis, privado). Nube usa la API de Anthropic con tu propia API key (se configura en *Ajustes*, se cobra por uso). |
+| Claude Code dentro de Kori | Botón **Code**: invoca Claude Code CLI en el proyecto enfocado; usa la sesión del CLI, sus herramientas de programación y las reglas `CLAUDE.md`. Requiere CLI instalado y autenticado. Kori pide aprobación para Bash, editar y escribir archivos; no usa modo de permisos irrestrictos ni conexiones MCP. |
 | Modo Experto (Combinado o Selección múltiple) | Botón **Experto: Combinado** arriba del chat. Por defecto fusiona **Informática + Redes/Telecom + Web/Cloud + Datos/SQL + Ciberseguridad** (hasta 2 skills a la vez), o puedes marcar **1 o varias especialidades** a medida. |
 | Contexto de programación y Proyecto en foco | Selector **Proyecto: Automático / Foco** en la barra superior (o botón *Enfocar en el chat* en la pestaña Proyectos). Detecta stack, scripts, rama Git y archivo **`KORI.md` / `.korirules`** (reglas por proyecto), e incluye `analizar_proyecto`, `estado_git`, `editar_archivo` (con diff visual y validación de sintaxis Python/JSON), `probar_http` y `utilidades_dev` (matemática exacta, binario/hex/IP, SHA-256, Base64, JWT, Regex, Timestamp). |
 | Redes y Telecomunicaciones (exactas por código) | `calcular_subred`, `calcular_vlsm`, `calcular_telecom` (radioenlace Friis + Fresnel, fibra óptica GPON Clase B+/C+, VoIP + Erlang B, sumarización CIDR), `generar_router_on_a_stick`, `generar_servicios_red` (OSPF, DHCP, NAT/PAT, SSHv2, Switch L3 SVI), `generar_acl`, `auditar_config_cisco` (revisa `show running-config`), `probar_conexion` y `diagnosticar_red` (DNS, puertos TCP remotos/locales y rutas). |
 | Tareas, Memoria y Exportación | Pestaña **Tareas**, buscador en memoria y notas (`buscar_memoria`), plantillas rápidas escribiendo **`/`** en la caja de chat y botón **Exportar** para bajar la conversación en `.md`. |
 | Estado, Respaldos y Acción segura en el PC | `estado_pc` en solo lectura; `ejecutar_comando`, `editar_archivo`, `escribir_archivo`, `restaurar_respaldo` y `abrir` **siempre muestran vista previa/diff y esperan tu aprobación**, guardando respaldo indexado en `data/respaldos` con botón **Revertir este cambio** en 1 clic. |
-| Voz | Micrófono para dictarle; botón **Voz** para que lea sus respuestas. |
+| Voz | Dictado del navegador y lectura con `speechSynthesis`; en modo sin internet solo lee con voz española local instalada. |
 
 ## Al abrir Kori
 
-Kori te pregunta con qué cerebro trabajar: un perfil local (Rápido, Equilibrado, Potente, Máximo), otro modelo instalado, o Claude en la nube. No carga nada hasta que eliges. Si prefieres que use siempre el último, marca "No volver a preguntar" (se reactiva en Ajustes).
+Kori te pregunta con qué cerebro trabajar: un perfil local (Rápido, Equilibrado, Potente, Máximo), otro modelo instalado, Claude en la nube o Claude Code si está instalado. No carga nada hasta que eliges. Si prefieres que use siempre el último, marca "No volver a preguntar" (se reactiva en Ajustes).
 
 ## Skills y perfil
 
 - `skills/` tiene las mismas skills que usas en Claude (redes y Packet Tracer, telecomunicaciones, archivos .pkt, mascota y portafolio, auditoría de proyectos, sitios para Hostinger). Kori adjunta sola la que calza con lo que pides y lo muestra con una etiqueta junto a su nombre. Puedes apagarlas en Ajustes → Skills, o agregar otra copiando una carpeta con su `SKILL.md`.
 - `data/perfil.md` es lo que Kori sabe de ti. Se edita en Ajustes → Lo que Kori sabe de ti.
 - En modo Nube (Claude), Kori puede buscar en internet si lo permites en Ajustes.
+
+### Activar Claude Code dentro del chat
+
+1. Instala Node.js 22 o posterior y Claude Code CLI: `npm install -g @anthropic-ai/claude-code`.
+2. Abre una terminal y ejecuta `claude` para iniciar sesión con tu cuenta de Claude.
+3. En Kori, registra el proyecto en **Proyectos**, fíjalo en el selector **Foco** y pulsa **Code**. Sin una carpeta de proyecto enfocada, el modo no ejecuta.
+
+El botón **Nube** sigue siendo la API de Anthropic y requiere su propia API key; **Code** usa la autenticación del CLI y puede consumir tu plan o API, según cómo esté autenticado. Kori aísla reglas, hooks y MCP del CLI para que sus aprobaciones no se salten; Claude Code sí lee las instrucciones `CLAUDE.md` del proyecto. Trabaja con herramientas `Read`, `Glob`, `Grep`, `Bash`, `Edit`, `Write` y `NotebookEdit`; Kori limita las herramientas disponibles, no carga servidores MCP ni persiste una sesión propia del CLI. Cada solicitud de shell, edición o escritura que Claude Code pida pasa por una tarjeta de aprobación de Kori. El perfil **Solo lectura** bloquea cambios; **Sin internet** desactiva Code.
+
+Las solicitudes de archivos se restringen al proyecto enfocado y Kori bloquea rutas sensibles cuando el CLI pide permiso. Los comandos de shell siguen ejecutándose como tu usuario del sistema operativo; revisa el comando completo y el destino antes de aprobar. Esto es una barrera de consentimiento, no un sandbox del sistema. El chat se conserva en `data/chat.json`, pero no se guardan transcripciones de sesión del CLI.
 
 ## Ajustes útiles
 
@@ -58,7 +69,7 @@ Kori te pregunta con qué cerebro trabajar: un perfil local (Rápido, Equilibrad
 
 - Un modelo local de este tamaño es bastante menos capaz que uno en la nube: a veces se equivoca al usar herramientas o responde lento. Para tareas difíciles, cambia a Nube.
 - En modo Nube, tus mensajes y los archivos que Kori lea para responder se envían a la API.
-- El dictado de Chrome/Edge usa el servicio de voz del navegador (necesita internet), aunque el cerebro sea local.
+- El dictado de Chrome/Edge usa el servicio de voz del navegador (necesita internet), aunque el cerebro sea local. En «Sin internet», la lectura en voz alta solo funciona si hay una voz española local instalada; de lo contrario Kori la omite.
 - Kori solo responde cuando la ventana del servidor está abierta; no corre en segundo plano ni te avisa por su cuenta.
 
 ## Crear informes y trabajar con plantillas (local o nube)

@@ -63,7 +63,8 @@
       <button class="btn fantasma solo-movil" id="btnPanel" type="button" aria-controls="lado" aria-expanded="false">Panel</button>
       <div class="cerebro" role="group" aria-label="Cerebro que responde">
         <button type="button" id="cerLocal" aria-pressed="true" title="Modelo en tu PC con Ollama: gratis y privado">Local</button>
-        <button type="button" id="cerNube" aria-pressed="false" title="Modelo en la nube: más capaz, usa tu API key">Nube</button>
+        <button type="button" id="cerNube" aria-pressed="false" title="Claude por API: requiere una API key de Anthropic">Nube</button>
+        <button type="button" id="cerClaudeCode" aria-pressed="false" title="Claude Code CLI dentro del chat: usa el proyecto en foco y pide aprobación en Kori">Code</button>
       </div>
       <label class="oculto" for="selModelo">IA que responde</label>
       <select class="sel-modelo" id="selModelo" title="Cambiar la IA que responde"></select>
@@ -229,6 +230,8 @@
     <select id="inicioOtro"></select>
     <h3>En la nube <span class="sub">Claude: mucho más capaz, se paga por uso</span></h3>
     <div class="perfiles" id="inicioNube" role="radiogroup" aria-label="Modelo en la nube"></div>
+    <h3>En tu proyecto <span class="sub">Claude Code CLI · herramientas de programación con aprobación de Kori</span></h3>
+    <div class="perfiles" id="inicioClaudeCode" role="radiogroup" aria-label="Claude Code CLI"></div>
     <div id="inicioClaveCaja" hidden>
       <label for="inicioClave">API key de Anthropic</label>
       <input id="inicioClave" type="password" autocomplete="off" placeholder="sk-ant-…">
@@ -338,7 +341,7 @@
     <pre id="tlResultados" aria-live="polite"></pre>
     <details><summary>Permisos, privacidad y salud de la IA</summary>
       <label for="tlPermisos">Perfil de herramientas</label><select id="tlPermisos"><option value="lectura">Solo lectura</option><option value="documentos">Documentos (sin comandos)</option><option value="desarrollo">Desarrollo (comandos con aprobación)</option></select>
-      <label><input type="checkbox" id="tlOffline"> Sin internet: bloquear nube, HTTP, descargas y voz del navegador</label>
+      <label><input type="checkbox" id="tlOffline"> Sin internet: bloquear nube, HTTP, descargas y dictado del navegador</label>
       <p class="ayuda">No sustituye un firewall ni aísla programas externos. El OCR y la exportación son procesos locales; los comandos de desarrollo aprobados tienen los permisos de tu usuario.</p>
       <button id="tlPrivacidad" class="btn linea" type="button">Aplicar política</button>
       <button id="tlLimpiarRespaldos" class="btn linea" type="button">Conservar solo los últimos 100 respaldos</button>
@@ -346,6 +349,7 @@
     </details>
   </div>
 </dialog>
+<script src="voz.js"></script>
 <script src="app.js"></script>
 <script src="taller.js"></script>
 </body>

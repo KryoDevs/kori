@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "nota": "Corpus y consultas sintéticos, preparados para medir el ranking sin enviar datos a ningún modelo. La consulta de paráfrasis comprueba un límite conocido de la búsqueda léxica; no representa una evaluación con documentos reales.",
+  "fuentes": [
+    {
+      "archivo": "redes-trunk.txt",
+      "texto": "El enlace trunk usa IEEE 802.1Q para transportar etiquetas de VLAN entre switches."
+    },
+    {
+      "archivo": "fibra-optica.txt",
+      "texto": "La pérdida de señal de la fibra óptica se midió en 3 dB durante el ensayo."
+    },
+    {
+      "archivo": "ocr-local.txt",
+      "texto": "Un PDF escaneado necesita OCR local con Tesseract y el idioma español spa."
+    },
+    {
+      "archivo": "permisos.txt",
+      "texto": "El perfil Solo lectura bloquea los comandos de sistema y las escrituras de archivos."
+    },
+    {
+      "archivo": "respaldos.txt",
+      "texto": "Antes de restaurar un respaldo, verificar su huella SHA-256 y conservar una copia anterior."
+    },
+    {
+      "archivo": "limites-api.txt",
+      "texto": "El rate limiting limita las solicitudes por minuto para evitar la sobrecarga del servicio."
+    }
+  ],
+  "consultas": [
+    {
+      "id": "protocolo-trunk",
+      "consulta": "¿Qué protocolo IEEE 802.1Q transporta etiquetas de VLAN?",
+      "esperadas": ["redes-trunk.txt"]
+    },
+    {
+      "id": "medicion-fibra",
+      "consulta": "¿Cuánta pérdida de señal se midió en la fibra óptica?",
+      "esperadas": ["fibra-optica.txt"]
+    },
+    {
+      "id": "ocr-pdf",
+      "consulta": "¿Qué OCR se necesita para un PDF escaneado local?",
+      "esperadas": ["ocr-local.txt"]
+    },
+    {
+      "id": "perfil-comandos",
+      "consulta": "¿Qué perfil bloquea los comandos de sistema?",
+      "esperadas": ["permisos.txt"]
+    },
+    {
+      "id": "validar-respaldo",
+      "consulta": "¿Qué verificar antes de restaurar un respaldo?",
+      "esperadas": ["respaldos.txt"]
+    },
+    {
+      "id": "parafrasis-semántica",
+      "consulta": "¿Cómo impedir que un servidor se ahogue bajo picos de tráfico?",
+      "esperadas": ["limites-api.txt"]
+    }
+  ]
+}
