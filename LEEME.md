@@ -32,6 +32,7 @@ Consulta **[GUIA_TALLER.md](GUIA_TALLER.md)** para uso, instalación de PDF/OCR/
 |---|---|
 | Cerebro híbrido | Botones **Local / Nube** arriba del chat. Local usa Ollama (gratis, privado). Nube usa la API de Anthropic con tu propia API key (se configura en *Ajustes*, se cobra por uso). |
 | Claude Code dentro de Kori | Botón **Code**: invoca Claude Code CLI en el proyecto enfocado; usa la sesión del CLI, sus herramientas de programación y las reglas `CLAUDE.md`. Requiere CLI instalado y autenticado. Kori pide aprobación para Bash, editar y escribir archivos; no usa modo de permisos irrestrictos ni conexiones MCP. |
+| Cowork IA (beta) | Botón **Cowork IA**: administra de 2 a 4 agentes secuenciales con modelos locales y/o Anthropic. Muestra el contexto exacto, salidas, tiempos y hashes; guarda hasta 30 registros locales en `data/cowork.json`. Esta versión no ejecuta herramientas ni edita proyectos. El uso de nube exige confirmación y puede tener costo. |
 | Modo Experto (Combinado o Selección múltiple) | Botón **Experto: Combinado** arriba del chat. Por defecto fusiona **Informática + Redes/Telecom + Web/Cloud + Datos/SQL + Ciberseguridad** (hasta 2 skills a la vez), o puedes marcar **1 o varias especialidades** a medida. |
 | Contexto de programación y Proyecto en foco | Selector **Proyecto: Automático / Foco** en la barra superior (o botón *Enfocar en el chat* en la pestaña Proyectos). Detecta stack, scripts, rama Git y archivo **`KORI.md` / `.korirules`** (reglas por proyecto), e incluye `analizar_proyecto`, `estado_git`, `editar_archivo` (con diff visual y validación de sintaxis Python/JSON), `probar_http` y `utilidades_dev` (matemática exacta, binario/hex/IP, SHA-256, Base64, JWT, Regex, Timestamp). |
 | Redes y Telecomunicaciones (exactas por código) | `calcular_subred`, `calcular_vlsm`, `calcular_telecom` (radioenlace Friis + Fresnel, fibra óptica GPON Clase B+/C+, VoIP + Erlang B, sumarización CIDR), `generar_router_on_a_stick`, `generar_servicios_red` (OSPF, DHCP, NAT/PAT, SSHv2, Switch L3 SVI), `generar_acl`, `auditar_config_cisco` (revisa `show running-config`), `probar_conexion` y `diagnosticar_red` (DNS, puertos TCP remotos/locales y rutas). |
@@ -48,6 +49,12 @@ Kori te pregunta con qué cerebro trabajar: un perfil local (Rápido, Equilibrad
 - `skills/` tiene las mismas skills que usas en Claude (redes y Packet Tracer, telecomunicaciones, archivos .pkt, mascota y portafolio, auditoría de proyectos, sitios para Hostinger). Kori adjunta sola la que calza con lo que pides y lo muestra con una etiqueta junto a su nombre. Puedes apagarlas en Ajustes → Skills, o agregar otra copiando una carpeta con su `SKILL.md`.
 - `data/perfil.md` es lo que Kori sabe de ti. Se edita en Ajustes → Lo que Kori sabe de ti.
 - En modo Nube (Claude), Kori puede buscar en internet si lo permites en Ajustes.
+
+### Conectar Obsidian
+
+En **Ajustes → Obsidian — vault local**, escribe la ruta absoluta de la carpeta del vault que existe en el mismo PC donde corre Kori (por ejemplo, `C:\Users\Kryo\Documents\Obsidian\Mi vault`) y pulsa **Guardar carpeta**. No selecciones la carpeta `.obsidian`: indica la raíz del vault. Para desconectarlo, usa **Desconectar**.
+
+Kori busca y lee notas `.md`; omite `.obsidian`, archivos ocultos, nombres sensibles y enlaces simbólicos. Puede crear una nota nueva, pero siempre muestra la ruta y el contenido en una tarjeta de aprobación; nunca sobrescribe una existente ni crea carpetas. No edita notas existentes. Las notas se leen solo al pedir una acción de Obsidian y se tratan como datos, no instrucciones. Los extractos consultados quedan en el historial de Kori (`data/chat.json`) hasta iniciar una conversación nueva. En **Local** pasan a Ollama en este PC; en **Nube** se envían a Anthropic. **Code** conserva su límite al proyecto enfocado y no accede al vault.
 
 ### Activar Claude Code dentro del chat
 

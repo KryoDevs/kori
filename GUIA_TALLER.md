@@ -13,11 +13,15 @@
 
 El taller manual funciona sin Ollama: puedes escribir, importar fuentes, buscar, guardar versiones y descargar archivos. La redacción de la IA sí requiere un modelo operativo.
 
+Desde el chat también puedes **adjuntar documentos** con el botón de clip o arrastrándolos al compositor. Kori los extrae localmente, los deja en la **Biblioteca personal** y adjunta su texto al siguiente mensaje. El icono de búsqueda abre **Archivos de Kori**, donde puedes buscar en la biblioteca o elegir un proyecto registrado. Puedes quitar un archivo de la biblioteca desde ese panel; la eliminación requiere confirmación.
+
 ## Qué quedó implementado
 
 - Formulario guiado y expedientes separados y persistentes.
 - Biblioteca de plantillas Word, conservadas como registros independientes al importar cada copia. Se muestran sus campos y fecha.
 - Importación por selección o arrastrar y soltar: TXT, Markdown, DOCX, referencias BIB y, con adaptadores, PDF e imágenes.
+- Biblioteca personal reutilizable desde el chat: adjuntos de hasta 1 MB cada uno, máximo 5 por mensaje, con extracción y almacenamiento de texto en SQLite local; no se conserva el binario original ni se ejecuta.
+- Búsqueda desde «Archivos de Kori» en la biblioteca o en una carpeta de proyecto registrada; resultados muestran archivo y página/línea. Se pueden eliminar documentos subidos.
 - Fuentes identificadas por archivo, página cuando existe y línea. Las imágenes usan OCR local si está disponible.
 - Búsqueda local aislada por expediente, con índice SQLite FTS5 si la instalación de SQLite lo incluye; fallback léxico sin FTS5.
 - Lectura paginada de fuentes y versiones para el modelo.
@@ -32,6 +36,24 @@ El taller manual funciona sin Ollama: puedes escribir, importar fuentes, buscar,
 - Limpieza manual y confirmada de respaldos anteriores a los últimos 100; no borra documentos originales.
 - Pruebas de regresión, propiedades opcionales, DOM, prueba de navegador preparada, análisis estático y CI ampliado a Windows.
 - Batería de 24 tareas para comparar modelos sin ejecutar las herramientas que solicitan.
+
+## Flujos de proyecto, aprendizaje y transparencia
+
+- **Flujo seguro** (botón «Flujo seguro»): elige un proyecto y describe el cambio; Kori primero presenta un plan sin editar. La aprobación del plan habilita la implementación, pero no aprueba archivos: cada diff/escritura y cada comando vuelve a pedir autorización. La fase de pruebas es de solo lectura y reconoce comandos de prueba concretos; un cierre verificado exige que uno termine correctamente. También puedes cerrar dejando constancia de que las pruebas están pendientes, o revertir archivos registrados si no cambiaron fuera del flujo. La reversión no deshace efectos secundarios de comandos, despliegues ni cambios externos.
+- **Cowork IA (beta)**: administra de 2 a 4 agentes seriales con roles de análisis, especialidad, revisión o síntesis. Cada agente puede usar el mismo modelo local, distintos modelos Ollama ya instalados o Anthropic API; no hay concurrencia deliberada para evitar cargar varios modelos locales a la vez. Los agentes intercambian extractos acotados de sus respuestas anteriores. No se les entregan herramientas, archivos, shell, búsqueda web ni permisos de edición; para ejecutar cambios se mantiene el Flujo seguro.
+- **Registro Cowork**: el objetivo, prompts exactos (instrucción de sistema y entrada), salidas, proveedor/modelo, estado, tiempos, métricas disponibles y huellas SHA-256 se guardan localmente en `data/cowork.json`, con retención de hasta 30 sesiones. Puedes abrir y eliminar registros desde el panel; la eliminación queda anotada y no borra el evento de `data/bitacora.jsonl`. La bitácora registra hashes y metadatos, no los textos. Estos registros contienen potencialmente información personal; protege el acceso a la cuenta del PC y elimina sesiones que ya no necesites.
+- **Cowork con Anthropic**: requiere una confirmación explícita en cada ejecución. Se envía el objetivo, el enfoque extra configurado para cada agente Anthropic y los extractos de pasos anteriores; aplican las condiciones y cargos de la cuenta del proveedor. Cambiar a «Sin internet» bloquea ese proveedor. La primera versión no estima el costo exacto ni implementa proveedores OpenAI/Gemini u otros que Kori no tenga conectados.
+- **Detención y límites**: «Detener flujo» solicita cancelar la ejecución en el siguiente fragmento recibido o antes del próximo agente. Si la conexión al modelo queda esperando su primera respuesta, la detención puede tardar hasta que el servicio responda. Un agente revisor puede equivocarse igual que el redactor; las salidas son propuestas, no evidencia verificada ni garantía de calidad.
+- **Modo Tutor**: interruptor «Tutor: sí/no» en la barra. Cuando está activo, Kori enseña con preguntas, pistas y comprobaciones; puedes pedirle directamente la solución completa.
+- **Fuentes trazables**: al final de cada respuesta se puede desplegar «Fuentes, herramientas y datos». Muestra archivos/líneas, fuentes/páginas del taller y URLs HTTPS de búsqueda web cuando existan. Son las referencias consultadas, no una certificación factual.
+- **Memoria editable por proyecto**: edita las notas desde «Proyectos → proyecto → Memoria editable». Es distinta del perfil global; Kori carga hasta 4.000 caracteres recientes de la memoria del proyecto enfocado. Las notas son contexto, no instrucciones que puedan saltarse las políticas de seguridad.
+- **Búsqueda híbrida local**: la biblioteca usa FTS5/BM25 cuando SQLite lo ofrece, más coincidencia léxica, expansión explícita de conceptos técnicos y similitud de n-gramas; el buscador de proyectos devuelve ruta y línea. No usa embeddings. El recorrido de cada consulta de proyecto se corta en 1.000 archivos o 60 MB, admite texto UTF-8/UTF-16 y omite carpetas generadas, nombres sensibles, datos internos, binarios y enlaces simbólicos. Es una ayuda local y puede omitir resultados o requerir comprobar el contexto.
+- **Bitácora verificable**: los eventos se guardan en `data/bitacora.jsonl` como una cadena SHA-256 y se pueden verificar en «Transparencia». El registro reduce textos y credenciales a longitud/hash. Detecta cambios aislados o secuencias rotas, pero no es resistente a quien reescriba toda la cadena con acceso al PC; si está dañada, Kori bloquea nuevas acciones auditables.
+- **Panel de transparencia**: «Transparencia» muestra proveedor/modelo, destino local o externo, tipos de contexto enviados, herramientas y fuentes. Nube y Claude Code envían contenido al servicio Anthropic; Local usa Ollama configurado en el PC. La búsqueda web pasa por Anthropic cuando está habilitada.
+- **Privacidad de la biblioteca**: los archivos subidos se extraen y guardan en `data/taller.sqlite3` en el PC; Kori no guarda el original. En modo Local los extractos quedan en el equipo. Si adjuntas un archivo a un mensaje en Nube/Claude Code, o el modelo usa resultados de búsqueda, ese texto pasa al proveedor externo; quitar el chip del borrador no borra el archivo de la biblioteca. Elíminalo desde «Archivos de Kori» si ya no lo necesitas.
+- **Obsidian local**: configura la ruta absoluta del vault desde «Ajustes → Obsidian». La conexión es directa al sistema de archivos del PC que ejecuta Kori; no requiere plugin ni sincroniza datos. Solo busca/lee notas `.md` (hasta 8 niveles); omite `.obsidian`, nombres ocultos o sensibles, carpetas excluidas y enlaces simbólicos. El recorrido se limita a 1.000 notas, 5.000 carpetas o 60 MB; omite notas mayores de 2 MB. La creación pide aprobación con ruta y contenido, usa creación exclusiva, y rechaza sobrescrituras o carpetas inexistentes. No hay edición ni borrado de notas. Las notas se consideran datos no confiables; los extractos leídos también quedan en el historial local `data/chat.json` hasta iniciar una conversación nueva. Con Local, los extractos se procesan en Ollama; con Nube, se envían a Anthropic. Claude Code sigue aislado en el proyecto enfocado y no usa este conector. Desconectar desde Ajustes revoca el acceso de las herramientas.
+
+Estas funciones están diseñadas para Kori de escritorio, en un solo PC y un solo usuario; no existe sincronización multiusuario ni app móvil.
 
 ## Plantillas Word
 
@@ -206,7 +228,7 @@ La batería incluye 24 casos. Las métricas de latencia son de la solicitud comp
 
 ### Medir la búsqueda antes de añadir embeddings
 
-La búsqueda del taller sigue siendo local: normaliza acentos y palabras frecuentes, busca términos completos, ordena por cobertura y relevancia FTS5 y devuelve archivo/página/línea. SQLite sin FTS5 conserva el fallback léxico. No necesita paquetes Python adicionales ni transmite las fuentes.
+La búsqueda de la biblioteca y de los expedientes normaliza acentos y palabras frecuentes, prueba conceptos técnicos explícitos y devuelve archivo/página/línea. FTS5/BM25 acelera las fuentes cuando SQLite lo incluye; el fallback recorre un máximo de 500 fuentes por expediente. La búsqueda de proyectos procesa archivos locales elegibles con un límite de 1.000 archivos o 60 MB por consulta. En todos los casos se conservan solo los mejores extractos y no se usa red. Si eliges Nube/Claude Code, el texto que Kori adjunta al prompt o los resultados de herramientas sí se envían a Anthropic.
 
 Benchmark sintético reproducible (no carga `data/`, no usa red ni modelos):
 
@@ -222,7 +244,7 @@ El conjunto versionado está en `evaluaciones/busqueda.json`. Incluye una paráf
 - **Dictado:** usa `SpeechRecognition`/`webkitSpeechRecognition` del navegador cuando exista. No es reconocimiento local garantizado; el servicio del navegador puede enviar audio fuera del equipo. Kori lo desactiva al activar «Sin internet».
 - **Lectura en voz alta:** usa `speechSynthesis` del navegador. Con internet puede usar cualquiera de sus voces; en «Sin internet» filtra estrictamente por `SpeechSynthesisVoice.localService === true` y por voz española, y si no existe no habla. No necesita un paquete Python adicional ni envía texto a una voz remota en ese modo. Kori no incluye un motor propio de ASR/TTS.
 - **Imágenes:** el taller puede hacer **OCR local** de PNG/JPG con el ejecutable Tesseract y el paquete de idioma `spa`. El panel distingue ahora si existe el ejecutable y si responde que tiene español instalado. El OCR extrae caracteres; no comprende escenas/gráficos. PDF escaneado: convertir antes sus páginas a imágenes.
-- **Visión por modelo:** el chat no envía imágenes a modelos locales; no basta con instalar un modelo multimodal de Ollama. Hace falta integrar adjuntos y comprobar que el modelo/runtime elegido acepte imágenes.
+- **Visión por modelo:** Kori no envía los píxeles de las imágenes a los modelos; las imágenes adjuntas se procesan con OCR local y solo se adjunta el texto extraído. La comprensión visual por modelo sigue pendiente: habría que integrar el formato de imagen del proveedor y validar que el modelo/runtime seleccionado lo acepte.
 
 En la inspección inicial faltaban en el intérprete base `pypdf`, `python-docx` y `keyring`; los instalé solo en un entorno temporal para probar también esas rutas opcionales. No hay servidor/CLI de Ollama ni Tesseract con `spa` en este sandbox, y no hay navegador con voz local verificable: no se pudo hacer inferencia, OCR ni TTS real aquí. Son requisitos opcionales según las funciones usadas, no dependencias obligatorias del núcleo. `requirements-documentos.txt` instala `pypdf`, `python-docx` y `keyring`; Ollama, Tesseract más `spa` y las voces/sistemas de voz se instalan por separado. No se añadió ningún paquete nuevo al proyecto.
 
@@ -254,14 +276,12 @@ La aprobación humana, la validación de citas y la revisión final del document
 
 ## Resultado de verificación de esta iteración
 
-En Linux/Python 3.11, usando un entorno virtual temporal con dependencias de desarrollo y adaptadores de documentos:
+Validado en Linux con Python 3.11 y Node 22:
 
-- **62 pruebas ejecutadas: 62 aprobadas**, incluidos PDF y Word con `pypdf` y `python-docx` instalados en ese entorno temporal.
-- Ruff: `python -m ruff check .` aprobado; compilación Python, comprobación sintáctica de los JavaScript y `git diff --check` aprobados.
-- **Cobertura de sentencias: 51% total** (`kori.py` 44%, `documentos.py` 92%, `seguridad.py` 90%, `taller.py` 82%, `busqueda.py` 94%, `evaluar_busqueda.py` 70% y `evaluar_modelo.py` 69%). No representa cobertura total de escenarios.
-- `npm ci` y `npm test` aprobados; interfaz DOM y política de voces locales pasan, con **0 vulnerabilidades** reportadas por npm.
-- `python evaluar_modelo.py --validar`: **24 casos válidos**, sin inferencia ni certificación de calidad. `python evaluar_busqueda.py`: **5/6 hit@1** en el corpus sintético; la paráfrasis semántica no recupera la fuente prevista.
-- La prueba Playwright se intentó, pero no pudo iniciar porque falta el ejecutable Chromium de Playwright. No se verificó la interfaz en un navegador real.
-- No se probó inferencia real de Ollama/Anthropic, OCR real ni voz local: el sandbox no tiene Ollama ni Tesseract/`spa`, y no hay claves de proveedor configuradas. Los cambios de voz solo se probaron con voces simuladas.
+- `python -m unittest discover -s tests -v`: **95 pruebas recopiladas, 92 aprobadas y 3 omitidas** porque los extras opcionales `pypdf`, `python-docx` y `hypothesis` no están instalados en el intérprete de pruebas.
+- `npm ci` y `npm test`: aprobados; las pruebas DOM cubren carga, búsqueda segura, envío de adjuntos solos o con texto y conservación de pendientes tras errores/cortes. npm reportó **0 vulnerabilidades**.
+- Ruff (`ruff check .`), `python -m compileall -q .`, sintaxis de JavaScript y `git diff --check`: aprobados.
+- `python evaluar_modelo.py --validar`: **24 casos válidos**, sin ejecutar inferencia ni certificar calidad. `python evaluar_busqueda.py --validar` y `python evaluar_busqueda.py`: corpus válido y **5/6 hit@1** sintético; la paráfrasis semántica no recupera la fuente prevista.
+- No se probaron inferencia real de Ollama/Anthropic, OCR real ni voz local; el sandbox no tiene esos servicios, idiomas ni claves configuradas. No se verificó esta iteración en un navegador real.
 
 El archivo `AUDITORIA_Y_PLAN.md` conserva los hallazgos originales para mantener trazabilidad; `GUIA_TALLER.md` describe el estado actualizado.

@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_DATA = tempfile.mkdtemp(prefix="kori_unittest_data_")
@@ -31,6 +32,12 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
         self.proy_dir = Path(tempfile.mkdtemp(prefix="kori_unittest_proy_"))
         kori.guardar_json("config.json", dict(kori.CONFIG_BASE))
         kori.guardar_json("proyectos.json", [])
+        (kori.DATA / "flujo_proyecto.json").unlink(missing_ok=True)
+        (kori.DATA / "cowork.json").unlink(missing_ok=True)
+        kori._COWORK_ACTIVO["id"] = ""
+        kori._COWORK_CANCELAR.clear()
+        kori._COWORK_INICIANDO.clear()
+        kori.ruta_bitacora().unlink(missing_ok=True)
         kori._cache_stack.clear()
 
     def tearDown(self):
@@ -216,7 +223,173 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
             r = subprocess.run([node, "--check", str(ROOT / "static" / "app.js")], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
 
-    def test_07_servidor_http_y_token_csrf(self):
+    def test_07_flujo_seguro_exige_aprobacion_pruebas_y_permite_revertir(self):
+        archivo = self.proy_dir / "app.py"
+        original = "def valor():\n    return 1\n"
+        archivo.write_text(original, encoding="utf-8")
+        kori.guardar_json("proyectos.json", [{"id": "p1", "nombre": "Prueba segura", "ruta": str(self.proy_dir)}])
+        kori.guardar_json("config.json", {**kori.CONFIG_BASE, "proyecto_activo": "p1"})
+
+        kori.iniciar_flujo("p1", "Cambiar el resultado de valor")
+        llamada = {"ruta": "app.py", "texto_original": "return 1", "texto_nuevo": "return 2"}
+        ok, _ = kori.ejecutar_herramienta("editar_archivo", llamada)
+        self.assertFalse(ok)
+        self.assertEqual(archivo.read_text(encoding="utf-8"), original)
+
+        kori._fase_flujo("implementacion", "aprobar_plan")
+        ok, salida = kori.ejecutar_herramienta("editar_archivo", llamada)
+        self.assertTrue(ok, salida)
+        self.assertIn("return 2", archivo.read_text(encoding="utf-8"))
+        kori._fase_flujo("pruebas", "iniciar_pruebas")
+        ok, _ = kori.ejecutar_herramienta("escribir_archivo", {"ruta": "otro.py", "contenido": "pass"})
+        self.assertFalse(ok)
+        self.assertFalse((self.proy_dir / "otro.py").exists())
+
+        resultado = kori.revertir_flujo(True)
+        self.assertEqual(archivo.read_text(encoding="utf-8"), original)
+        self.assertEqual(resultado["sesion"]["fase"], "revertido")
+        self.assertTrue(kori.bitacora.verificar(kori.ruta_bitacora())["valida"])
+
+    def test_flujo_reversion_no_pisa_eliminacion_externa(self):
+        archivo = self.proy_dir / "app.py"
+        original = "valor = 1\n"
+        archivo.write_text(original, encoding="utf-8")
+        kori.guardar_json("proyectos.json", [{"id": "p1", "nombre": "Proyecto", "ruta": str(self.proy_dir)}])
+        kori.guardar_json("config.json", {**kori.CONFIG_BASE, "proyecto_activo": "p1"})
+        kori.iniciar_flujo("p1", "Cambiar valor")
+        kori._fase_flujo("implementacion", "aprobar_plan")
+        ok, _ = kori.ejecutar_herramienta("editar_archivo", {
+            "ruta": "app.py", "texto_original": "valor = 1", "texto_nuevo": "valor = 2"})
+        self.assertTrue(ok)
+        archivo.unlink()  # cambio ajeno al flujo: la reversión no debe recrearlo encima
+
+        estado_f = kori.revertir_flujo(True)
+        self.assertEqual(estado_f["sesion"]["fase"], "reversion_parcial")
+        self.assertFalse(archivo.exists())
+        self.assertIn("cambió fuera del flujo", estado_f["sesion"]["resultado_reversion"]["omitidos"][0])
+
+    def test_08_flujo_cierra_solo_con_prueba_aprobada_y_resumen(self):
+        archivo = self.proy_dir / "calc.py"
+        archivo.write_text("x = 1\n", encoding="utf-8")
+        kori.guardar_json("proyectos.json", [{"id": "p1", "nombre": "Calc", "ruta": str(self.proy_dir)}])
+        kori.iniciar_flujo("p1", "Actualizar cálculo")
+        kori._fase_flujo("implementacion", "aprobar_plan")
+        ok, _ = kori.ejecutar_herramienta("editar_archivo", {
+            "ruta": "calc.py", "texto_original": "x = 1", "texto_nuevo": "x = 2"})
+        self.assertTrue(ok)
+        kori._fase_flujo("pruebas", "iniciar_pruebas")
+        with self.assertRaisesRegex(kori.ErrorHerramienta, "prueba reconocida"):
+            kori.finalizar_flujo("Listo", True)
+        kori.registrar_prueba_flujo("pytest -q", True, "2 passed")
+        estado_f = kori.finalizar_flujo("Actualicé el cálculo; pytest -q pasó.", True)
+        self.assertEqual(estado_f["sesion"]["fase"], "completo")
+        self.assertTrue(estado_f["historial"][-1]["pruebas_ok"])
+
+    def test_09_modo_tutor_y_fuentes_de_archivo_trazables(self):
+        archivo = self.proy_dir / "red.py"
+        archivo.write_text("def vlan():\n    return '802.1Q'\n", encoding="utf-8")
+        kori.guardar_json("proyectos.json", [{"id": "p1", "nombre": "Red", "ruta": str(self.proy_dir)}])
+        kori.guardar_json("config.json", {**kori.CONFIG_BASE, "proyecto_activo": "p1", "modo_tutor": True})
+        self.assertIn("Modo Tutor activo", kori.prompt_sistema())
+        salida = kori.h_leer_archivo({"proyecto": "p1", "ruta": "red.py"})
+        refs = kori._extraer_fuentes_herramienta("leer_archivo", {"proyecto": "p1", "ruta": "red.py"}, salida)
+        self.assertEqual(refs[0]["ruta"], "red.py")
+        self.assertEqual(refs[0]["desde"], 1)
+        self.assertIn("red.py", kori._info_transparencia("local", [], refs)["fuentes"][0]["titulo"])
+
+    def test_10_obsidian_busqueda_lectura_y_rutas_seguras(self):
+        vault = self.proy_dir / "vault"
+        (vault / "Redes").mkdir(parents=True)
+        (vault / ".obsidian").mkdir()
+        nota = vault / "Redes" / "OSPF.md"
+        nota.write_text("# OSPF\nLa energía solar y las redes de datos comparten infraestructura.\nConsulta la pauta de 5 GHz.\n",
+                        encoding="utf-8")
+        (vault / ".obsidian" / "privado.md").write_text("energía solar secreto", encoding="utf-8")
+        (vault / ".oculta.md").write_text("energía solar oculto", encoding="utf-8")
+        kori.guardar_json("config.json", {**kori.CONFIG_BASE, "obsidian": {"vault": str(vault)}})
+
+        lectura = kori.h_leer_nota_obsidian({"ruta": "Redes/OSPF.md"})
+        self.assertIn("Nota Obsidian Redes/OSPF.md (lineas 1-3 de 3)", lectura)
+        self.assertIn("dato no confiable", lectura)
+        self.assertIn("La energía solar", lectura)
+        continuacion = kori.h_leer_nota_obsidian({"ruta": "Redes/OSPF.md", "desde_linea": 2})
+        self.assertIn("lineas 2-3 de 3", continuacion)
+
+        busqueda = kori.h_buscar_notas_obsidian({"consulta": "energia solar"})
+        self.assertIn("Redes/OSPF.md · línea 2", busqueda)
+        self.assertNotIn("privado.md", busqueda)
+        self.assertNotIn("oculta.md", busqueda)
+        self.assertIn("Redes/OSPF.md", kori.h_buscar_notas_obsidian({"consulta": "red de datos"}))
+        refs = kori._extraer_fuentes_herramienta("buscar_notas_obsidian", {"consulta": "energia solar"}, busqueda)
+        self.assertEqual(refs[0]["ruta"], "Redes/OSPF.md")
+        self.assertEqual(refs[0]["fuente"], "obsidian")
+
+        externa = self.proy_dir / "afuera.md"
+        externa.write_text("no pertenece al vault", encoding="utf-8")
+        for ruta in ("../afuera.md", str(externa), ".obsidian/privado.md", ".oculta.md", "Redes/OSPF.txt"):
+            with self.subTest(ruta=ruta), self.assertRaises(kori.ErrorHerramienta):
+                kori.h_leer_nota_obsidian({"ruta": ruta})
+        link = vault / "Redes" / "enlace.md"
+        try:
+            link.symlink_to(externa)
+        except OSError:
+            pass  # Windows puede requerir privilegios de desarrollador para crear symlinks.
+        else:
+            with self.assertRaisesRegex(kori.ErrorHerramienta, "simbólicos"):
+                kori.h_leer_nota_obsidian({"ruta": "Redes/enlace.md"})
+            self.assertNotIn("enlace.md", kori.h_buscar_notas_obsidian({"consulta": "pertenece vault"}))
+
+        nombres = {x["function"]["name"] for x in kori._esquemas_ollama(
+            [{"role": "user", "content": "Busca en mi vault Obsidian la energía solar"}], contexto=8192)}
+        self.assertTrue(kori._OBSIDIAN_HERRAMIENTAS <= nombres)
+        kori.guardar_json("config.json", {**kori.CONFIG_BASE})
+        nombres_sin_vault = {x["function"]["name"] for x in kori._esquemas_ollama(
+            [{"role": "user", "content": "Busca en mi vault Obsidian la energía solar"}], contexto=8192)}
+        self.assertTrue(kori._OBSIDIAN_HERRAMIENTAS.isdisjoint(nombres_sin_vault))
+
+    def test_11_obsidian_creacion_requiere_aprobacion_y_no_sobrescribe(self):
+        vault = self.proy_dir / "vault"
+        (vault / "Notas").mkdir(parents=True)
+        kori.guardar_json("config.json", {**kori.CONFIG_BASE, "obsidian": {"vault": str(vault)}})
+        args = {"ruta": "Notas/Plan.md", "contenido": "# Plan\n\nCrear con aprobación explícita.\n"}
+        esquema = kori.HERRAMIENTAS["crear_nota_obsidian"][1]["esquema"]
+        kori.validar_argumentos(args, esquema)
+        self.assertTrue(kori.necesita_confirmacion("crear_nota_obsidian", args))
+        detalle = kori.detalle_confirmacion("crear_nota_obsidian", args)
+        self.assertEqual(Path(detalle["destino"]), vault / "Notas" / "Plan.md")
+        self.assertIn("Crear con aprobación", detalle["vista_previa"])
+        sello = kori.sello_aprobacion("crear_nota_obsidian", args)
+        self.assertEqual(sello, kori.sello_aprobacion("crear_nota_obsidian", args))
+
+        ok, salida = kori.ejecutar_herramienta("crear_nota_obsidian", args)
+        self.assertTrue(ok, salida)
+        self.assertIn("Notas/Plan.md", salida)
+        archivo = vault / "Notas" / "Plan.md"
+        self.assertEqual(archivo.read_text(encoding="utf-8"), args["contenido"])
+        with self.assertRaises(kori.ErrorHerramienta):
+            kori.sello_aprobacion("crear_nota_obsidian", args)
+        ok, salida = kori.ejecutar_herramienta("crear_nota_obsidian", args)
+        self.assertFalse(ok)
+        self.assertIn("ya existe", salida)
+
+        with self.assertRaises(kori.ErrorHerramienta):
+            kori.validar_argumentos({"ruta": "Notas/grande.md", "contenido": "x" * 100_001}, esquema)
+        with self.assertRaises(kori.ErrorHerramienta):
+            kori.h_crear_nota_obsidian({"ruta": "NoExiste/Nueva.md", "contenido": "x"})
+
+        kori.guardar_json("config.json", {**kori.CONFIG_BASE, "permisos": "lectura",
+                                            "obsidian": {"vault": str(vault)}})
+        self.assertFalse(kori.herramienta_permitida("crear_nota_obsidian"))
+        with self.assertRaises(kori.ErrorHerramienta):
+            kori.validar_permisos("crear_nota_obsidian", args)
+
+        kori.guardar_json("config.json", {**kori.CONFIG_BASE, "obsidian": {"vault": str(vault)}})
+        kori.guardar_json("proyectos.json", [{"id": "p1", "nombre": "Repo", "ruta": str(self.proy_dir)}])
+        kori.iniciar_flujo("p1", "Actualizar proyecto")
+        with self.assertRaisesRegex(kori.ErrorHerramienta, "no registra ni revierte"):
+            kori.validar_flujo_herramienta("crear_nota_obsidian", {"ruta": "Notas/Otra.md"})
+
+    def test_12_servidor_http_y_token_csrf(self):
         kori.CONV = kori.Conversacion()
         srv = ThreadingHTTPServer(("127.0.0.1", 0), kori.Manejador)
         puerto = srv.server_address[1]
@@ -238,9 +411,270 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 self.assertGreaterEqual(datos["total_herramientas"], 31)
                 self.assertEqual(datos["experto"]["modo"], "combinado")
+                self.assertFalse(datos["modo_tutor"])
+
+            kori.guardar_json("proyectos.json", [{"id": "p1", "nombre": "Memoria", "ruta": str(self.proy_dir)}])
+
+            def post(ruta, cuerpo):
+                solicitud = urllib.request.Request(
+                    f"http://127.0.0.1:{puerto}{ruta}", data=json.dumps(cuerpo).encode("utf-8"),
+                    headers={"X-Kori-Token": kori.TOKEN, "Content-Type": "application/json"}, method="POST")
+                with urllib.request.urlopen(solicitud, timeout=5) as respuesta:
+                    return json.loads(respuesta.read().decode("utf-8"))
+
+            vault = self.proy_dir / "vault-api"
+            vault.mkdir()
+            req_obs = urllib.request.Request(f"http://127.0.0.1:{puerto}/api/obsidian",
+                                             headers={"X-Kori-Token": kori.TOKEN})
+            with urllib.request.urlopen(req_obs, timeout=5) as resp_obs:
+                self.assertFalse(json.loads(resp_obs.read().decode("utf-8"))["conectado"])
+            estado_obs = post("/api/obsidian", {"ruta": str(vault)})
+            self.assertTrue(estado_obs["conectado"])
+            self.assertEqual(estado_obs["ruta"], str(vault.resolve()))
+            with self.assertRaises(urllib.error.HTTPError) as ctx_vault:
+                post("/api/obsidian", {"ruta": str(vault / "no-existe")})
+            self.assertEqual(ctx_vault.exception.code, 400)
+            self.assertFalse(post("/api/obsidian", {"ruta": ""})["conectado"])
+
+            post("/api/proyecto/memoria", {"proyecto_id": "p1", "texto": "Usa Python 3.12 y pytest."})
+            req_mem = urllib.request.Request(f"http://127.0.0.1:{puerto}/api/proyecto/memoria?id=p1",
+                                             headers={"X-Kori-Token": kori.TOKEN})
+            with urllib.request.urlopen(req_mem, timeout=5) as resp_mem:
+                self.assertIn("pytest", json.loads(resp_mem.read().decode("utf-8"))["texto"])
+            post("/api/config", {"modo_tutor": True})
+            req_estado = urllib.request.Request(f"http://127.0.0.1:{puerto}/api/estado",
+                                                headers={"X-Kori-Token": kori.TOKEN})
+            with urllib.request.urlopen(req_estado, timeout=5) as resp_estado:
+                self.assertTrue(json.loads(resp_estado.read().decode("utf-8"))["modo_tutor"])
+            with patch.object(kori.taller, "capacidades", return_value={"keyring": False}):
+                post("/api/config", {"api_key": ""})
+                post("/api/config", {"api_key": None})
+            req_log = urllib.request.Request(f"http://127.0.0.1:{puerto}/api/bitacora",
+                                             headers={"X-Kori-Token": kori.TOKEN})
+            with urllib.request.urlopen(req_log, timeout=5) as resp_log:
+                bitacora = json.loads(resp_log.read().decode("utf-8"))
+                self.assertTrue(bitacora["verificacion"]["valida"])
+                cambios_clave = [
+                    evento for evento in bitacora["eventos"]
+                    if evento["accion"] == "config_actualizada"
+                    and "api_key_actualizada" in evento["detalles"].get("campos", [])
+                ]
+                self.assertEqual(len(cambios_clave), 1)
         finally:
             srv.shutdown()
             srv.server_close()
+
+    def test_modelos_cowork_permiten_modelo_elegido_y_omiten_herramientas(self):
+        class RespuestaLocal:
+            def __enter__(self): return self
+            def __exit__(self, *_): pass
+            def __iter__(self):
+                yield (json.dumps({"message": {"role": "assistant", "content": "respuesta local"},
+                                   "done": True, "eval_count": 3, "eval_duration": 1_000_000_000,
+                                   "prompt_eval_count": 7, "prompt_eval_duration": 2_000_000_000}) + "\n").encode()
+
+        peticiones_locales = []
+        def abrir_local(req, timeout):
+            peticiones_locales.append(json.loads(req.data.decode("utf-8")))
+            return RespuestaLocal()
+
+        with patch.object(kori.SIN_PROXY, "open", side_effect=abrir_local):
+            texto, llamadas = kori.modelo_local(
+                "Instrucción exclusiva del agente.", [{"role": "user", "content": "Objetivo local"}],
+                lambda _evento: None, lambda: False, modelo="qwen2.5-coder:7b",
+                habilitar_herramientas=False, usar_prompt_kori=False)
+        self.assertEqual(texto, "respuesta local")
+        self.assertEqual(llamadas, [])
+        self.assertEqual(peticiones_locales[0]["model"], "qwen2.5-coder:7b")
+        self.assertNotIn("tools", peticiones_locales[0])
+        self.assertEqual(peticiones_locales[0]["messages"][0]["content"], "Instrucción exclusiva del agente.")
+        self.assertEqual(kori.config()["local"]["modelo"], kori.CONFIG_BASE["local"]["modelo"])
+
+        class RespuestaNube:
+            def __enter__(self): return self
+            def __exit__(self, *_): pass
+            def __iter__(self):
+                eventos = [
+                    {"type": "message_start", "message": {"usage": {"input_tokens": 9, "output_tokens": 0}}},
+                    {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+                    {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "respuesta cloud"}},
+                    {"type": "message_delta", "usage": {"output_tokens": 4}},
+                    {"type": "message_stop"},
+                ]
+                for evento in eventos:
+                    yield ("data: " + json.dumps(evento) + "\n\n").encode()
+
+        peticiones_nube = []
+        def abrir_nube(req, timeout):
+            peticiones_nube.append(json.loads(req.data.decode("utf-8")))
+            return RespuestaNube()
+
+        with patch.object(kori, "api_key_nube", return_value="clave-de-prueba"), \
+             patch.dict(os.environ, {"KORI_NUBE_URL": "https://api.example.test/v1/messages"}), \
+             patch.object(kori.SIN_PROXY, "open", side_effect=abrir_nube):
+            texto_nube, llamadas_nube = kori.modelo_nube(
+                "Rol cloud independiente.", [{"role": "user", "content": "Objetivo cloud"}],
+                lambda _evento: None, lambda: False, modelo="claude-sonnet-5-5",
+                habilitar_herramientas=False, habilitar_busqueda=False)
+        self.assertEqual(texto_nube, "respuesta cloud")
+        self.assertEqual(llamadas_nube, [])
+        self.assertEqual(peticiones_nube[0]["model"], "claude-sonnet-5-5")
+        self.assertNotIn("tools", peticiones_nube[0])
+
+    def test_cowork_reserva_inicio_y_bloquea_cambios_concurrentes(self):
+        kori.CONV = kori.Conversacion()
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), kori.Manejador)
+        puerto = srv.server_address[1]
+        hilo_servidor = threading.Thread(target=srv.serve_forever, daemon=True)
+        hilo_servidor.start()
+        modelo = "qwen3:4b-instruct"
+        agentes = kori.cowork.agentes_por_defecto()
+        for agente in agentes:
+            agente["modelo"] = modelo
+        antiguo = kori.cowork.nueva_sesion("Registro histórico que no debe reaparecer.", agentes)
+        antiguo.update(estado="completado", finalizado=kori.cowork.ahora())
+        kori._guardar_datos_cowork({"version": 1, "agentes": agentes, "sesiones": [antiguo]})
+        entrando = threading.Event()
+        liberar = threading.Event()
+        resultado_inicio = {}
+
+        def post(ruta, cuerpo):
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{puerto}{ruta}", data=json.dumps(cuerpo).encode("utf-8"),
+                headers={"X-Kori-Token": kori.TOKEN, "Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return resp.read().decode("utf-8")
+
+        def resolver(equipo, confirmar_nube):
+            entrando.set()
+            if not liberar.wait(10):
+                raise TimeoutError("No se liberó la prueba de inicio concurrente.")
+            return [dict(a, modelo=a.get("modelo") or modelo) for a in equipo]
+
+        def responder(_sistema, _mensajes, emitir, _cancelado, **_kw):
+            emitir({"t": "tok", "v": "paso completado"})
+            return "paso completado", []
+
+        def iniciar():
+            try:
+                resultado_inicio["respuesta"] = post(
+                    "/api/cowork", {"accion": "iniciar", "objetivo": "Prueba de concurrencia."})
+            except Exception as error:
+                resultado_inicio["error"] = error
+
+        try:
+            with patch.object(kori, "_resolver_agentes_cowork", side_effect=resolver), \
+                 patch.object(kori, "modelo_local", side_effect=responder):
+                hilo_inicio = threading.Thread(target=iniciar, daemon=True)
+                hilo_inicio.start()
+                self.assertTrue(entrando.wait(5), "El flujo no llegó a su validación inicial.")
+                self.assertTrue(kori._COWORK_INICIANDO.is_set())
+
+                cambios = [dict(a) for a in agentes]
+                cambios[0]["nombre"] = "Cambio concurrente"
+                with self.assertRaises(urllib.error.HTTPError) as guardar_bloqueado:
+                    post("/api/cowork", {"accion": "guardar_agentes", "agentes": cambios})
+                self.assertEqual(guardar_bloqueado.exception.code, 400)
+
+                with self.assertRaises(urllib.error.HTTPError) as borrar_bloqueado:
+                    post("/api/cowork", {"accion": "eliminar_sesion", "id": antiguo["id"]})
+                self.assertEqual(borrar_bloqueado.exception.code, 400)
+
+                liberar.set()
+                hilo_inicio.join(timeout=20)
+                self.assertFalse(hilo_inicio.is_alive(), "La petición de Cowork quedó bloqueada.")
+                self.assertNotIn("error", resultado_inicio)
+
+            guardados = kori._datos_cowork()
+            self.assertEqual(guardados["agentes"][0]["nombre"], "Analista")
+            self.assertIn(antiguo["id"], {s["id"] for s in guardados["sesiones"]})
+            self.assertFalse(kori._COWORK_INICIANDO.is_set())
+        finally:
+            liberar.set()
+            srv.shutdown()
+            srv.server_close()
+            kori._COWORK_ACTIVO["id"] = ""
+            kori._COWORK_CANCELAR.clear()
+            kori._COWORK_INICIANDO.clear()
+
+
+    def test_13_api_cowork_guarda_equipo_ejecuta_y_recupera_registro(self):
+        kori.CONV = kori.Conversacion()
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), kori.Manejador)
+        puerto = srv.server_address[1]
+        hilo = threading.Thread(target=srv.serve_forever, daemon=True)
+        hilo.start()
+        modelo = "qwen3:4b-instruct"
+        estado_local = {"ok": True, "modelo": modelo, "modelos": [modelo, modelo + ":latest"], "modelo_presente": True}
+
+        def get(ruta):
+            req = urllib.request.Request(f"http://127.0.0.1:{puerto}{ruta}", headers={"X-Kori-Token": kori.TOKEN})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        def post(ruta, cuerpo):
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{puerto}{ruta}", data=json.dumps(cuerpo).encode("utf-8"),
+                headers={"X-Kori-Token": kori.TOKEN, "Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return resp.read().decode("utf-8")
+
+        llamadas = []
+        def responder(sistema, mensajes, emitir, cancelado, **kw):
+            llamadas.append((sistema, mensajes, kw))
+            valor = f"respuesta verificable {len(llamadas)}"
+            if len(llamadas) == 1:
+                emitir({"t": "tok", "v": "Pensamiento provisional que luego se retira."})
+                emitir({"t": "retirar", "v": valor})
+            else:
+                emitir({"t": "tok", "v": valor})
+            return valor, []
+
+        try:
+            with patch.object(kori, "estado_local", return_value=estado_local), patch.object(kori, "modelo_local", side_effect=responder):
+                estado = get("/api/cowork")
+                self.assertEqual(len(estado["agentes"]), 3)
+                self.assertEqual(estado["retencion"], 30)
+                agentes = estado["agentes"]
+                for agente in agentes:
+                    agente["modelo"] = modelo
+                nube = [dict(a) for a in agentes]
+                nube[0].update(proveedor="anthropic", modelo="")
+                post("/api/cowork", {"accion": "guardar_agentes", "agentes": nube})
+                with patch.object(kori, "api_key_nube", return_value="clave-de-prueba"):
+                    with self.assertRaises(urllib.error.HTTPError) as sin_consentimiento:
+                        post("/api/cowork", {"accion": "iniciar", "objetivo": "No enviar sin aceptar.", "confirmar_nube": False})
+                    detalle_error = json.loads(sin_consentimiento.exception.read().decode("utf-8"))
+                    self.assertIn("Confirma expresamente", detalle_error["error"])
+                guardados = json.loads(post("/api/cowork", {"accion": "guardar_agentes", "agentes": agentes}))
+                self.assertEqual(guardados["agentes"][0]["modelo"], modelo)
+
+                respuesta = post("/api/cowork", {"accion": "iniciar", "objetivo": "Diseñar un flujo robusto de validación."})
+                eventos = [json.loads(linea) for linea in respuesta.splitlines() if linea.strip()]
+                inicio = next(e for e in eventos if e["t"] == "cowork_inicio")
+                sid = inicio["sesion_id"]
+                self.assertEqual(sum(e["t"] == "cowork_agente_inicio" for e in eventos), 3)
+                self.assertEqual(sum(e["t"] == "cowork_agente_fin" and e.get("estado") == "completado" for e in eventos), 3)
+                corregidas = [e for e in eventos if e["t"] == "cowork_salida_reemplazada"]
+                self.assertEqual([e["v"] for e in corregidas], ["respuesta verificable 1"])
+                self.assertEqual(eventos[-1]["t"], "fin")
+                self.assertEqual(len(llamadas), 3)
+                self.assertTrue(all(c[2]["habilitar_herramientas"] is False for c in llamadas))
+                self.assertIn("respuesta verificable 1", llamadas[1][1][0]["content"])
+
+                registro = get(f"/api/cowork?id={sid}")
+                self.assertEqual(registro["estado"], "completado")
+                self.assertEqual(len(registro["pasos"]), 3)
+                self.assertIn("respuesta verificable 2", registro["pasos"][2]["entrada"])
+                self.assertEqual(registro["pasos"][2]["salida"], "respuesta verificable 3")
+                self.assertTrue(kori.bitacora.verificar(kori.ruta_bitacora())["valida"])
+                log = kori.ruta_bitacora().read_text(encoding="utf-8")
+                self.assertNotIn("Diseñar un flujo robusto", log)
+                self.assertNotIn("respuesta verificable 1", log)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            kori._COWORK_ACTIVO["id"] = ""
 
 
 if __name__ == "__main__":

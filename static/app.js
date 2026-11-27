@@ -125,9 +125,40 @@ cajaMensajes.addEventListener('scroll', () => {
 
 function ocultarBienvenida() { $('bienvenida').hidden = true; }
 
-function burbujaUsuario(texto) {
+function burbujaUsuario(texto, archivos = []) {
   ocultarBienvenida();
-  cajaMensajes.append(el('div', { class: 'msj yo' }, el('div', { class: 'burbuja', text: texto })));
+  const burbuja = el('div', { class: 'burbuja' }, el('span', { text: texto }));
+  if (archivos.length) {
+    burbuja.append(el('div', { class: 'adjuntos-msg', 'aria-label': 'Archivos adjuntos' },
+      ...archivos.map((a) => el('span', { text: `📎 ${a.nombre}` }))));
+  }
+  cajaMensajes.append(el('div', { class: 'msj yo' }, burbuja));
+}
+
+function panelTransparencia(t) {
+  const datos = el('ul', {}, ...(t.datos || []).map((x) => el('li', { text: x })));
+  const herramientas = el('ul', {}, ...(t.herramientas || []).map((h) => {
+    const args = JSON.stringify(h.argumentos || {}, null, 2);
+    return el('li', {}, el('strong', { text: `${h.nombre || 'Herramienta'} · ${h.resultado || (h.requiere_aprobacion ? 'requiere aprobación' : 'consultada')}` }),
+      args && args !== '{}' ? el('pre', { text: args.slice(0, 1600) }) : null);
+  }));
+  const fuentes = el('ul', { class: 'tr-fuentes' }, ...(t.fuentes || []).map((f) => {
+    const etiqueta = f.titulo || f.url || f.ruta || 'Referencia';
+    const url = String(f.url || '');
+    return el('li', { class: 'tr-fuente' }, url.startsWith('https://')
+      ? el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: etiqueta })
+      : el('span', { text: etiqueta }));
+  }));
+  if (!(t.fuentes || []).length) fuentes.append(el('li', { text: 'No se consultaron fuentes trazables en este turno.' }));
+  const contenido = el('div', { class: 'tr-contenido' },
+    el('p', {}, el('strong', { text: `${t.servicio || 'Modelo'} · ${t.modelo || 'modelo no informado'}` }),
+      t.modo_tutor ? ' · Modo Tutor activo' : ''),
+    el('strong', { text: 'Datos y destino' }), datos,
+    el('strong', { text: `Herramientas (${(t.herramientas || []).length})` }), herramientas,
+    el('strong', { text: `Fuentes (${(t.fuentes || []).length})` }), fuentes,
+    t.bitacora ? el('p', { class: 'error', text: t.bitacora }) : null,
+    el('p', { class: 'ayuda', text: 'Las referencias indican lo consultado, no certifican que cada afirmación sea correcta.' }));
+  return el('details', { class: 'traza' }, el('summary', { text: 'Fuentes, herramientas y datos de esta respuesta' }), contenido);
 }
 
 function turnoKori(cerebro, skill) {
@@ -145,7 +176,7 @@ function turnoKori(cerebro, skill) {
 const ETIQUETA = {
   taller_informes: 'Taller de informes',
   listar_proyectos: 'Revisar proyectos', listar_carpeta: 'Ver carpeta', leer_archivo: 'Leer archivo',
-  buscar_en_proyecto: 'Buscar en proyecto', analizar_proyecto: 'Analizar proyecto', estado_git: 'Estado Git',
+  buscar_en_proyecto: 'Buscar en proyecto', buscar_archivos: 'Buscar archivos locales', analizar_proyecto: 'Analizar proyecto', estado_git: 'Estado Git',
   leer_documento: 'Leer documento', crear_documento: 'Crear documento', revisar_documento: 'Revisar documento',
   editar_archivo: 'Editar archivo', escribir_archivo: 'Escribir archivo', restaurar_respaldo: 'Restaurar respaldo',
   probar_http: 'Probar HTTP / API',
@@ -244,6 +275,7 @@ function tarjetaConfirmar(ev) {
     taller_informes: 'Kori quiere guardar cambios en el expediente',
     ejecutar_comando: 'Kori quiere ejecutar un comando',
     crear_documento: d.sobrescribe ? 'Kori quiere reemplazar un documento' : 'Kori quiere crear un documento',
+    crear_nota_obsidian: 'Kori quiere crear una nota en Obsidian',
     editar_archivo: 'Kori quiere editar un archivo existente',
     escribir_archivo: d.sobrescribe ? 'Kori quiere reemplazar un archivo' : 'Kori quiere crear un archivo',
     restaurar_respaldo: 'Kori quiere restaurar un archivo desde su respaldo',
@@ -255,6 +287,7 @@ function tarjetaConfirmar(ev) {
   const verbo = {
     ejecutar_comando: 'Ejecutar comando',
     crear_documento: 'Guardar documento',
+    crear_nota_obsidian: 'Crear nota',
     editar_archivo: 'Aplicar edición',
     escribir_archivo: d.sobrescribe ? 'Reemplazar archivo' : 'Crear archivo',
     restaurar_respaldo: 'Restaurar respaldo',
@@ -277,6 +310,9 @@ function tarjetaConfirmar(ev) {
   } else if (ev.nombre === 'crear_documento') {
     que = (d.destino || a.ruta || '') + (d.sobrescribe ? ' — se guarda respaldo' : '') + (a.plantilla ? ` — plantilla: ${a.plantilla}` : '');
     nodoVista = el('pre', { text: d.vista_previa || d.aviso || a.contenido || JSON.stringify(a.campos || {}, null, 2) });
+  } else if (ev.nombre === 'crear_nota_obsidian') {
+    que = `${d.destino || a.ruta || ''} — no se sobrescribirá ninguna nota existente`;
+    nodoVista = el('pre', { text: d.vista_previa || a.contenido || '' });
   } else if (ev.nombre === 'escribir_archivo') {
     que = (d.destino || a.ruta || '') + (d.sobrescribe ? ' — se guarda un respaldo del original' : '');
     const lineas = String(a.contenido ?? '').split('\n');
@@ -336,7 +372,7 @@ function pintarHistorial(mensajes) {
   let cuerpo = null;
   const fichas = {};
   for (const m of mensajes) {
-    if (m.role === 'user') { burbujaUsuario(m.content); cuerpo = null; skillDelTurno = m.skill || null; }
+    if (m.role === 'user') { burbujaUsuario(m.content, m.archivos || []); cuerpo = null; skillDelTurno = m.skill || null; }
     else if (m.role === 'assistant') {
       if (!cuerpo) cuerpo = turnoKori(m.cerebro, skillDelTurno);
       if ((m.content || '').trim()) {
@@ -348,6 +384,7 @@ function pintarHistorial(mensajes) {
         fichas[c.id] = fichaHerramienta(c.name, c.args);
         cuerpo.append(fichas[c.id]);
       }
+      if (m.transparencia) cuerpo.append(panelTransparencia(m.transparencia));
     } else if (m.role === 'tool' && fichas[m.tool_call_id]) {
       fichas[m.tool_call_id].terminar(m.ok !== false, m.content, false);
       if (m.mostrar) cuerpo.append(resultadoVisible(m.content.split('\n(Este resultado ya aparece')[0]));
@@ -359,6 +396,150 @@ function pintarHistorial(mensajes) {
 /* ------------------------------------------------------------ Enviar */
 const entrada = $('entrada');
 const btnEnviar = $('btnEnviar');
+const EXT_ARCHIVOS = new Set(['docx', 'txt', 'md', 'bib', 'pdf', 'png', 'jpg', 'jpeg']);
+const MAX_ADJUNTOS_POR_MENSAJE = 5;
+const MAX_ARCHIVO_BYTES = 1_000_000;
+let adjuntosPendientes = [];
+
+function pintarAdjuntosPendientes() {
+  const caja = $('adjuntosPendientes');
+  caja.hidden = !adjuntosPendientes.length;
+  caja.replaceChildren(...adjuntosPendientes.map((a) => el('span', { class: 'archivo-chip' },
+    el('span', { text: a.nombre, title: a.nombre }), el('small', { text: `${a.paginas} pág.` }),
+    el('button', { type: 'button', 'aria-label': `Retirar ${a.nombre} de este mensaje`, title: 'Retirar del próximo mensaje',
+      text: '×', onclick: () => { adjuntosPendientes = adjuntosPendientes.filter((x) => x.id !== a.id); pintarAdjuntosPendientes(); } }))));
+}
+
+async function datosArchivo(file) {
+  if (!file || file.size > MAX_ARCHIVO_BYTES) throw new Error('Cada archivo debe pesar como máximo 1 MB.');
+  const extension = String(file.name || '').split('.').pop().toLowerCase();
+  if (!EXT_ARCHIVOS.has(extension)) throw new Error('Formatos admitidos: DOCX, TXT, MD, BIB, PDF, PNG y JPG.');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binario = '';
+  for (let i = 0; i < bytes.length; i += 8192) binario += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return { nombre: file.name, datos: btoa(binario) };
+}
+
+async function subirArchivos(files, adjuntarAlChat = false) {
+  const seleccion = [...(files || [])];
+  if (!seleccion.length) return;
+  if (adjuntarAlChat && adjuntosPendientes.length + seleccion.length > MAX_ADJUNTOS_POR_MENSAJE) {
+    $('notaPie').textContent = `Puedes adjuntar hasta ${MAX_ADJUNTOS_POR_MENSAJE} archivos por mensaje.`;
+    return;
+  }
+  const estadoCarga = adjuntarAlChat ? $('notaPie') : $('archivosCargaEstado');
+  const subidos = [], errores = [];
+  for (let i = 0; i < seleccion.length; i++) {
+    const file = seleccion[i];
+    estadoCarga.textContent = `Procesando ${i + 1} de ${seleccion.length}: ${file.name}…`;
+    try {
+      const r = await api('/api/archivos', await datosArchivo(file));
+      const adjunto = { id: r.id, nombre: r.nombre, paginas: r.paginas };
+      subidos.push(adjunto);
+      if (adjuntarAlChat) adjuntosPendientes.push(adjunto);
+    } catch (e) { errores.push(`${file.name}: ${e.message}`); }
+  }
+  if (adjuntarAlChat) pintarAdjuntosPendientes();
+  if (subidos.length) {
+    estadoCarga.textContent = `${subidos.length} archivo(s) procesado(s) localmente. ${adjuntarAlChat
+      ? 'Quedaron adjuntos al próximo mensaje; también puedes buscarlos en la biblioteca.'
+      : 'El texto extraído ya está en la biblioteca local.'}`;
+  }
+  if (errores.length) estadoCarga.textContent += `${subidos.length ? ' ' : ''}${errores.join(' · ')}`;
+  if (!subidos.length && !errores.length) estadoCarga.textContent = '';
+  if (!adjuntarAlChat && $('dlgArchivos').open) await listarArchivosBiblioteca().catch((e) => { estadoCarga.textContent = e.message; });
+}
+
+function actualizarPermisosArchivos() {
+  const soloLectura = estado.info?.permisos === 'lectura';
+  $('btnAdjuntar').disabled = soloLectura;
+  $('archivoChat').disabled = soloLectura;
+  $('archivosSubir').disabled = soloLectura;
+}
+
+async function listarArchivosBiblioteca() {
+  const d = await api('/api/archivos');
+  const archivos = d.archivos || [];
+  const lista = $('archivosBiblioteca');
+  lista.replaceChildren(...(archivos.length ? archivos.map((a) => {
+    const fecha = a.creado ? new Date(a.creado * 1000).toLocaleDateString() : '';
+    const quitar = el('button', { class: 'btn fantasma peligro', type: 'button', text: 'Eliminar',
+      disabled: estado.info?.permisos === 'lectura', onclick: async () => {
+        if (!window.confirm(`¿Eliminar ${a.nombre} y su texto extraído de la biblioteca local?`)) return;
+        try {
+          await api('/api/archivos/eliminar', { id: a.id });
+          adjuntosPendientes = adjuntosPendientes.filter((x) => x.id !== a.id); pintarAdjuntosPendientes();
+          await listarArchivosBiblioteca();
+          $('archivosCargaEstado').textContent = `Se eliminó ${a.nombre} de la biblioteca local.`;
+        } catch (e) { $('archivosCargaEstado').textContent = e.message; }
+      } });
+    return el('li', { class: 'archivo-registro' },
+      el('div', { class: 'datos' }, el('strong', { text: a.nombre }),
+        el('span', { class: 'ayuda', text: `${a.paginas} página(s) · ${Number(a.caracteres || 0).toLocaleString()} caracteres${fecha ? ` · ${fecha}` : ''}` })), quitar);
+  }) : [el('li', { class: 'vacio', text: 'Aún no hay archivos. Adjunta un documento desde el chat o súbelo aquí.' })]));
+  return d.total || 0;
+}
+
+function pintarResultadosArchivos(d) {
+  const resultados = d.resultados || [];
+  $('archivosResultados').replaceChildren(...(resultados.length ? resultados.map((r) => {
+    const ubicacion = [r.pagina ? `página ${r.pagina}` : '', r.linea ? `línea ${r.linea}` : ''].filter(Boolean).join(' · ');
+    return el('li', { class: 'archivo-resultado' },
+      el('header', {}, el('strong', { text: r.archivo || 'Archivo' }),
+        el('span', { class: 'archivo-meta', text: ubicacion || (d.proyecto ? `Proyecto ${d.proyecto}` : 'Biblioteca local') })),
+      el('p', { class: 'archivo-extracto', text: r.extracto || '' }));
+  }) : [el('li', { class: 'vacio', text: 'No encontré coincidencias. Prueba con otros términos o amplía el ámbito.' })]));
+  $('archivosBusquedaEstado').textContent = `${resultados.length} resultado(s) · ${d.metodo || 'búsqueda local'}${d.limitado ? ' · corpus limitado; puede haber más coincidencias.' : ''}`;
+}
+
+async function buscarArchivosUi() {
+  const consulta = $('archivosConsulta').value.trim();
+  if (!consulta) { $('archivosBusquedaEstado').textContent = 'Escribe un término para buscar.'; return; }
+  const boton = $('btnBuscarArchivos');
+  boton.disabled = true; boton.textContent = 'Buscando…';
+  try {
+    const d = await api('/api/archivos/buscar', { consulta, proyecto: $('archivosAmbito').value });
+    pintarResultadosArchivos(d);
+  } catch (e) { $('archivosBusquedaEstado').textContent = e.message; }
+  finally { boton.disabled = false; boton.textContent = 'Buscar'; }
+}
+
+async function abrirDialogoArchivos() {
+  const dialogo = $('dlgArchivos');
+  const select = $('archivosAmbito');
+  const previo = select.value;
+  select.replaceChildren(el('option', { value: '', text: 'Biblioteca personal de Kori' }),
+    ...estado.proyectos.filter((p) => p.carpeta_ok).map((p) => el('option', { value: p.id, text: `Proyecto: ${p.nombre}` })));
+  select.value = [...select.options].some((o) => o.value === previo) ? previo : (estado.info?.proyecto_activo || '');
+  if (!dialogo.open) dialogo.showModal();
+  $('archivosBusquedaEstado').textContent = '';
+  try { await listarArchivosBiblioteca(); }
+  catch (e) { $('archivosCargaEstado').textContent = e.message; }
+  $('archivosConsulta').focus();
+}
+
+$('btnAdjuntar').addEventListener('click', () => $('archivoChat').click());
+$('archivoChat').addEventListener('change', async (e) => {
+  try { await subirArchivos(e.target.files, true); } finally { e.target.value = ''; }
+});
+$('formChat').addEventListener('dragover', (e) => {
+  if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+  e.preventDefault(); $('formChat').classList.add('soltando-archivos');
+});
+$('formChat').addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget || !$('formChat').contains(e.relatedTarget)) $('formChat').classList.remove('soltando-archivos');
+});
+$('formChat').addEventListener('drop', (e) => {
+  if (!e.dataTransfer?.files?.length) return;
+  e.preventDefault(); $('formChat').classList.remove('soltando-archivos');
+  subirArchivos(e.dataTransfer.files, true);
+});
+$('btnAbrirArchivos').addEventListener('click', abrirDialogoArchivos);
+$('btnCerrarArchivos').addEventListener('click', () => $('dlgArchivos').close());
+$('formBuscarArchivos').addEventListener('submit', (e) => { e.preventDefault(); buscarArchivosUi(); });
+$('archivosSubir').addEventListener('change', async (e) => {
+  try { await subirArchivos(e.target.files, false); } finally { e.target.value = ''; }
+});
 
 function ajustarAlto() {
   entrada.style.height = 'auto';
@@ -374,7 +555,9 @@ function ponerOcupado(si) {
 
 async function enviar(texto) {
   texto = (texto ?? entrada.value).trim();
-  if (!texto || estado.ocupado) return;
+  const archivosTurno = [...adjuntosPendientes];
+  if ((!texto && !archivosTurno.length) || estado.ocupado) return;
+  if (!texto) texto = 'Revisa los archivos adjuntos y ayúdame con su contenido.';
   if (estado.cerebro === 'nube' && estado.info?.sin_internet) { ponerCerebro('local'); }
   if (estado.cerebro === 'nube' && !estado.info?.nube.configurada) { abrirAjustes(); return; }
   if (estado.cerebro === 'claude_code') {
@@ -386,7 +569,7 @@ async function enviar(texto) {
   hablar.callar();
   entrada.value = '';
   ajustarAlto();
-  burbujaUsuario(texto);
+  burbujaUsuario(texto, archivosTurno);
   const cuerpo = turnoKori(estado.cerebro);
   // Indicador de espera: aparece cada vez que el modelo está trabajando, con un contador.
   let pensando = null;
@@ -422,6 +605,8 @@ async function enviar(texto) {
 
   const manejar = (ev) => {
     if (ev.t === 'latido') return;
+    if (ev.t === 'fin') { completado = true; return; }
+    if (ev.t === 'error') falloTurno = true;
     if (ev.t === 'pensando') { cerrarTrozo(); mostrarPensando(); seguirFinal(); return; }
     if (ev.t !== 'ritmo' && ev.t !== 'skill') ocultarPensando();
     if (ev.t === 'tok') {
@@ -458,6 +643,8 @@ async function enviar(texto) {
       if (![...q.querySelectorAll('.skill-chip')].some((x) => x.textContent === ev.nombre)) {
         q.append(el('span', { class: 'skill-chip', title: 'Skill que Kori está siguiendo', text: ev.nombre }));
       }
+    } else if (ev.t === 'traza') {
+      cuerpo.append(panelTransparencia(ev.transparencia || {}));
     } else if (ev.t === 'tareas') { cargarTareas(); }
     else if (ev.t === 'aviso') { cerrarTrozo(); alerta(cuerpo, ev.v, true); }
     else if (ev.t === 'error') { cerrarTrozo(); alerta(cuerpo, ev.v); refrescarEstado(); }
@@ -466,11 +653,13 @@ async function enviar(texto) {
 
   const control = new AbortController();
   estado.abortar = control;
+  let completado = false;
+  let falloTurno = false;
   try {
     const r = await fetch('/api/chat', {
       method: 'POST', signal: control.signal,
       headers: { 'X-Kori-Token': TOKEN, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texto, cerebro: estado.cerebro }),
+      body: JSON.stringify({ texto, cerebro: estado.cerebro, archivos: archivosTurno.map((a) => a.id) }),
     });
     if (!r.ok) {
       const d = await r.json().catch(() => ({}));
@@ -502,6 +691,14 @@ async function enviar(texto) {
     ocultarPensando();
     cerrarTrozo();
     Object.values(fichas).forEach((f) => { f.tarjeta?.remove(); if (f.classList.contains('corre')) f.terminar(false, 'Interrumpido.', true); });
+    if (archivosTurno.length && completado && !falloTurno) {
+      const usados = new Set(archivosTurno.map((a) => a.id));
+      adjuntosPendientes = adjuntosPendientes.filter((a) => !usados.has(a.id));
+      pintarAdjuntosPendientes();
+      $('notaPie').textContent = 'Kori terminó de procesar los archivos adjuntos. Siguen disponibles en tu biblioteca local.';
+    } else if (archivosTurno.length) {
+      $('notaPie').textContent = 'No se confirmó una respuesta completa; conservé los archivos en el borrador para que puedas reintentar o retirarlos.';
+    }
     estado.abortar = null;
     ponerOcupado(false);
     if (estado.voz && dicho.trim()) hablar.decir(dicho);
@@ -746,6 +943,11 @@ function pintarEstado() {
   pintarSelector();
   pintarBotonExperto();
   pintarSelectorProyecto();
+  pintarBotonTutor();
+  const sesionFlujo = estado.info?.flujo?.sesion;
+  $('btnFlujo').textContent = estado.info?.flujo?.activo ? `Flujo: ${sesionFlujo?.fase || 'activo'}` : 'Flujo seguro';
+  $('btnCowork').textContent = estado.info?.cowork?.activo ? 'Cowork: activo' : 'Cowork IA';
+  $('btnCowork').classList.toggle('enfocado', !!estado.info?.cowork?.activo);
   $('estadoTexto').textContent = texto;
   $('koriGrande').src = ok ? 'img/kori.webp' : 'img/kori-dormido.webp';
 }
@@ -753,6 +955,8 @@ function pintarEstado() {
 async function refrescarEstado() {
   try {
     estado.info = await api('/api/estado');
+    estado.flujo = estado.info.flujo;
+    actualizarPermisosArchivos();
     $('btnMic').disabled = !!estado.info.sin_internet;
     $('btnVoz').disabled = false;
     $('cerNube').disabled = !!estado.info.sin_internet;
@@ -765,6 +969,76 @@ async function refrescarEstado() {
     $('estadoTexto').textContent = 'Servidor apagado';
   }
 }
+
+function pintarBotonTutor() {
+  const b = $('btnTutor');
+  const activo = !!estado.info?.modo_tutor;
+  b.setAttribute('aria-pressed', String(activo));
+  b.textContent = activo ? 'Tutor: sí' : 'Tutor: no';
+}
+$('btnTutor').addEventListener('click', async () => {
+  try {
+    await api('/api/config', { modo_tutor: !estado.info?.modo_tutor });
+    await refrescarEstado();
+    $('notaPie').textContent = estado.info?.modo_tutor
+      ? 'Modo Tutor activo: Kori enseñará con pistas y comprobaciones.'
+      : 'Modo Tutor desactivado: Kori responderá de forma directa.';
+  } catch (e) { $('notaPie').textContent = e.message; }
+});
+
+function pintarTransparenciaActual() {
+  const i = estado.info || {};
+  let modelo = '';
+  let datos = [];
+  if (estado.cerebro === 'nube') {
+    modelo = `Anthropic API · ${i.nube?.modelo || 'modelo no informado'} · ${i.nube?.configurada ? 'configurada' : 'sin API key'}`;
+    datos = ['El mensaje, el historial seleccionado y el prompt de Kori se envían a Anthropic.',
+      'El prompt puede incluir el perfil personal, metadata de proyectos, skills y memoria del proyecto en foco.',
+      `Búsqueda web: ${i.buscar_web ? 'activa (la consulta y resultados pasan por Anthropic)' : 'desactivada'}.`,
+      'Los archivos se extraen y guardan localmente; si los adjuntas o Kori usa su contenido (incluidas notas del vault Obsidian), esos extractos se envían a Anthropic.'];
+  } else if (estado.cerebro === 'claude_code') {
+    modelo = `Claude Code CLI · ${i.claude_code?.version || 'versión instalada'} · servicio Anthropic`;
+    datos = ['El mensaje y el contexto de conversación se envían a Claude Code/Anthropic.',
+      'Claude Code puede leer el proyecto en foco; cada uso de herramienta que requiere permiso se muestra y requiere aprobación en Kori.',
+      'Los adjuntos seleccionados, archivos leídos, diffs y resultados de comandos aprobados pueden enviarse al servicio externo.',
+      'Claude Code queda limitado al proyecto enfocado y no accede al vault de Obsidian.' ];
+  } else {
+    modelo = `Ollama local · ${i.local?.modelo || 'modelo no informado'} · procesamiento en este PC`;
+    datos = ['El mensaje y el historial se procesan con el servicio local configurado.',
+      'El modo Local no los envía a una API pública; las herramientas de red tienen sus propios permisos y controles.',
+      'Los adjuntos seleccionados y las fuentes consultadas (incluidas notas de Obsidian) se procesan localmente; el texto extraído de la biblioteca queda guardado hasta que lo elimines.'];
+  }
+  $('trModelo').textContent = modelo;
+  $('trDatos').replaceChildren(...datos.map((x) => el('li', { text: x })));
+}
+
+async function cargarBitacora() {
+  const boton = $('btnActualizarBitacora');
+  boton.disabled = true;
+  try {
+    const d = await api('/api/bitacora');
+    const v = d.verificacion || {};
+    $('trVerificacion').textContent = v.valida
+      ? `✓ Cadena válida · ${v.eventos || 0} eventos · SHA-256 final ${v.ultimo_hash ? v.ultimo_hash.slice(0, 20) + '…' : '(vacía)'}`
+      : `⚠ Cadena inválida: ${v.error || 'no se pudo verificar'} (válidos antes del error: ${v.eventos || 0})`;
+    $('trVerificacion').className = v.valida ? 'estado ok' : 'error';
+    $('trEventos').replaceChildren(...(d.eventos || []).slice().reverse().map((e) => {
+      const detalle = JSON.stringify(e.detalles || {});
+      return el('li', {}, el('strong', { text: `#${e.secuencia} · ${e.accion}` }),
+        el('span', { class: 'ayuda', text: e.utc || '' }),
+        el('span', { class: 'ayuda', text: detalle.length > 500 ? `${detalle.slice(0, 500)}…` : detalle }),
+        el('code', { class: 'tr-hash', text: `hash ${e.hash || ''}` }));
+    }));
+  } catch (e) { $('trVerificacion').textContent = `No se pudo leer la bitácora: ${e.message}`; }
+  finally { boton.disabled = false; }
+}
+$('btnTransparencia').addEventListener('click', async () => {
+  pintarTransparenciaActual();
+  $('dlgTransparencia').showModal();
+  await cargarBitacora();
+});
+$('btnCerrarTransparencia').addEventListener('click', () => $('dlgTransparencia').close());
+$('btnActualizarBitacora').addEventListener('click', cargarBitacora);
 
 /* ------------------------------------------------------------ Tareas */
 const hoyISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
@@ -834,6 +1108,8 @@ function pintarSelectorProyecto() {
     ...estado.proyectos.map((p) => el('option', { value: p.id, text: `Foco: ${p.nombre}${p.carpeta_ok ? '' : ' (sin carpeta)'}` })),
   );
   sel.value = estado.proyectos.some((p) => p.id === activo) ? activo : '';
+  sel.disabled = !!estado.info?.flujo?.activo;
+  sel.title = sel.disabled ? 'No se puede cambiar el foco mientras el flujo seguro está activo' : 'Fijar contexto de programación en un proyecto';
   sel.classList.toggle('activo', !!sel.value);
 }
 $('selProyectoActivo').addEventListener('change', () => fijarProyecto($('selProyectoActivo').value));
@@ -940,15 +1216,22 @@ $('btnGuardarExperto').addEventListener('click', async () => {
   }
 });
 
-function abrirProyecto(p) {
+async function abrirProyecto(p) {
   proyectoEnEdicion = p || null;
   $('tituloProyecto').textContent = p ? 'Editar proyecto' : 'Agregar proyecto';
   $('prNombre').value = p?.nombre || '';
   $('prRuta').value = p?.ruta || '';
   $('prDesc').value = p?.descripcion || '';
   $('prError').textContent = '';
+  $('prMemoriaEstado').textContent = '';
+  $('prMemoria').value = '';
+  $('prMemoriaCaja').hidden = !p;
   $('btnBorrarProyecto').hidden = !p;
   $('dlgProyecto').showModal();
+  if (p) {
+    try { $('prMemoria').value = (await api(`/api/proyecto/memoria?id=${encodeURIComponent(p.id)}`)).texto || ''; }
+    catch (err) { $('prMemoriaEstado').textContent = err.message; }
+  }
 }
 $('btnProyecto').addEventListener('click', () => abrirProyecto(null));
 $('btnCerrarProyecto').addEventListener('click', () => $('dlgProyecto').close());
@@ -960,6 +1243,17 @@ $('formProyecto').addEventListener('submit', async (e) => {
     cargarProyectos();
   } catch (err) { $('prError').textContent = err.message; }
 });
+$('btnGuardarMemoria').addEventListener('click', async () => {
+  if (!proyectoEnEdicion?.id) return;
+  const b = $('btnGuardarMemoria');
+  b.disabled = true;
+  $('prMemoriaEstado').textContent = 'Guardando memoria…';
+  try {
+    await api('/api/proyecto/memoria', { proyecto_id: proyectoEnEdicion.id, texto: $('prMemoria').value });
+    $('prMemoriaEstado').textContent = 'Guardado. Kori la consultará en próximas conversaciones de este proyecto.';
+  } catch (err) { $('prMemoriaEstado').textContent = err.message; }
+  finally { b.disabled = false; }
+});
 $('btnBorrarProyecto').addEventListener('click', async () => {
   const b = $('btnBorrarProyecto');
   if (b.dataset.seguro !== '1') { b.dataset.seguro = '1'; b.textContent = `Confirmar: quitar "${proyectoEnEdicion.nombre}"`; return; }
@@ -968,6 +1262,525 @@ $('btnBorrarProyecto').addEventListener('click', async () => {
   cargarProyectos();
 });
 $('dlgProyecto').addEventListener('close', () => { const b = $('btnBorrarProyecto'); b.dataset.seguro = ''; b.textContent = 'Quitar proyecto'; });
+
+/* ------------------------------------------------------------ Flujo seguro de proyecto */
+function pintarSelectorFlujo() {
+  const select = $('flProyecto');
+  const disponibles = estado.proyectos.filter((p) => p.carpeta_ok);
+  select.replaceChildren(el('option', { value: '', text: 'Selecciona un proyecto con carpeta' }),
+    ...disponibles.map((p) => el('option', { value: p.id, text: p.nombre })));
+  select.value = estado.info?.proyecto_activo || disponibles[0]?.id || '';
+}
+
+function pintarFlujo(d) {
+  const sesion = d?.sesion;
+  const fase = sesion?.fase || '';
+  const activo = !!d?.activo;
+  const nombres = { plan: 'Plan pendiente de aprobación', implementacion: 'Implementación aprobada',
+    pruebas: 'Pruebas', completo: 'Completado con prueba verificada',
+    completo_sin_pruebas: 'Cerrado sin prueba verificada', revertido: 'Revertido', reversion_parcial: 'Reversión parcial' };
+  $('flEstado').textContent = sesion
+    ? `${nombres[fase] || fase} · ${sesion.proyecto} · ${sesion.objetivo}` : 'No hay un flujo activo.';
+  const cambios = sesion?.archivos || [];
+  const pruebas = sesion?.pruebas || [];
+  const listaCambios = el('ul', {}, ...cambios.map((f) => el('li', { text: `${f.modificado ? (f.creado ? 'Nuevo' : 'Editado') : 'Sin cambio'}: ${f.ruta}${f.respaldo ? ' · respaldo guardado' : ''}` })));
+  if (!cambios.length) listaCambios.append(el('li', { text: 'Aún no hay archivos registrados.' }));
+  const listaPruebas = el('ul', {}, ...pruebas.map((p) => el('li', { text: `${p.ok ? '✓' : '✗'} ${p.comando} · ${p.fecha}` })));
+  if (!pruebas.length) listaPruebas.append(el('li', { text: 'Aún no hay comandos de prueba reconocidos.' }));
+  const resumenAnterior = sesion?.resumen ? el('p', { class: 'ayuda', text: `Resumen: ${sesion.resumen}` }) : null;
+  $('flDetalle').replaceChildren(el('div', { class: 'fl-ficha' },
+    el('strong', { text: 'Archivos del flujo' }), listaCambios,
+    el('strong', { text: 'Pruebas ejecutadas con aprobación' }), listaPruebas,
+    sesion ? el('p', { class: 'ayuda', text: sesion.pruebas_validas ? 'La última prueba reconocida pasó y no hay cambios posteriores registrados.' : 'Pruebas aún no verificadas para el estado actual.' }) : null,
+    resumenAnterior));
+  $('btnFlujoIniciar').hidden = activo;
+  $('btnFlujoAprobar').hidden = !activo || fase !== 'plan';
+  $('btnFlujoPruebas').hidden = !activo || fase !== 'implementacion';
+  $('btnFlujoEditar').hidden = !activo || fase !== 'pruebas';
+  $('btnFlujoFinalizar').hidden = !activo || fase !== 'pruebas' || !sesion?.pruebas_validas;
+  $('btnFlujoSinPruebas').hidden = !activo || fase !== 'pruebas';
+  $('btnFlujoRevertir').hidden = !activo || !cambios.length;
+  $('btnFlujoRevertir').dataset.confirmar = '';
+  $('btnFlujoRevertir').textContent = 'Revertir los cambios del flujo';
+}
+
+async function actualizarFlujo() {
+  try {
+    estado.flujo = await api('/api/flujo');
+    pintarFlujo(estado.flujo);
+  } catch (e) { $('flError').textContent = e.message; }
+}
+
+function abrirFlujo() {
+  $('flError').textContent = '';
+  pintarSelectorFlujo();
+  if (!$('dlgFlujo').open) $('dlgFlujo').showModal();
+  actualizarFlujo();
+}
+$('btnFlujo').addEventListener('click', abrirFlujo);
+$('btnCerrarFlujo').addEventListener('click', () => $('dlgFlujo').close());
+$('btnFlujoIniciar').addEventListener('click', async () => {
+  try {
+    if (estado.ocupado) throw new Error('Espera a que termine la respuesta actual antes de iniciar el flujo.');
+    const objetivo = $('flObjetivo').value.trim();
+    await api('/api/flujo', { accion: 'iniciar', proyecto_id: $('flProyecto').value, objetivo });
+    await refrescarEstado(); await cargarProyectos(); await actualizarFlujo();
+    $('dlgFlujo').close();
+    window.dispatchEvent(new CustomEvent('kori:enviar', { detail: `Prepara únicamente el plan para este cambio: ${objetivo}. Inspecciona primero el proyecto enfocado. Enumera archivos, pasos, riesgos y pruebas propuestas. No edites ni ejecutes comandos hasta que yo revise y apruebe el plan en el panel Flujo seguro.` }));
+  } catch (e) { $('flError').textContent = e.message; }
+});
+$('btnFlujoAprobar').addEventListener('click', async () => {
+  try { await api('/api/flujo', { accion: 'aprobar_plan' }); await actualizarFlujo(); }
+  catch (e) { $('flError').textContent = e.message; }
+});
+$('btnFlujoPruebas').addEventListener('click', async () => {
+  try {
+    await api('/api/flujo', { accion: 'iniciar_pruebas' }); await actualizarFlujo();
+    $('dlgFlujo').close();
+    window.dispatchEvent(new CustomEvent('kori:enviar', { detail: 'Revisa los scripts de prueba reales de este proyecto y propón el comando mínimo apropiado. En esta fase no edites. Solicita ejecutar solo el comando de prueba; esperaré la aprobación de Kori antes de que corra.' }));
+  } catch (e) { $('flError').textContent = e.message; }
+});
+$('btnFlujoEditar').addEventListener('click', async () => {
+  try { await api('/api/flujo', { accion: 'volver_a_edicion' }); await actualizarFlujo(); }
+  catch (e) { $('flError').textContent = e.message; }
+});
+async function cerrarFlujo(conPruebas) {
+  try {
+    await api('/api/flujo', { accion: conPruebas ? 'finalizar' : 'finalizar_sin_pruebas', resumen: $('flResumen').value, con_pruebas: conPruebas });
+    await actualizarFlujo();
+  } catch (e) { $('flError').textContent = e.message; }
+}
+$('btnFlujoFinalizar').addEventListener('click', () => cerrarFlujo(true));
+$('btnFlujoSinPruebas').addEventListener('click', () => cerrarFlujo(false));
+$('btnFlujoRevertir').addEventListener('click', async () => {
+  const b = $('btnFlujoRevertir');
+  if (b.dataset.confirmar !== '1') {
+    b.dataset.confirmar = '1'; b.textContent = 'Confirmar reversión'; return;
+  }
+  b.disabled = true;
+  try { await api('/api/flujo', { accion: 'revertir', confirmar: true }); await refrescarEstado(); await actualizarFlujo(); }
+  catch (e) { $('flError').textContent = e.message; }
+  finally { b.disabled = false; b.dataset.confirmar = ''; }
+});
+
+/* ------------------------------------------------------------ Cowork: agentes secuenciales y registro local */
+const coUI = { data: null, activeId: '', lastRunId: '', selectedId: '', enCurso: false, iniciando: false, sondeo: null, vistas: new Map() };
+const coEtiquetaProveedor = (p) => p === 'anthropic' ? 'Anthropic API' : 'Ollama local';
+const coNombreEstado = (s) => ({
+  preparando: 'Preparando', ejecutando: 'En curso', pendiente: 'Pendiente', completado: 'Completado',
+  cancelado: 'Detenido', interrumpido: 'Interrumpido', error: 'Error',
+}[s] || s || 'Sin estado');
+const coHashCorto = (h) => h ? `${String(h).slice(0, 18)}…` : 'sin hash';
+
+function coIdNuevo() {
+  return `agente-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`.slice(0, 32);
+}
+
+function coModelOptions(proveedor, seleccionado) {
+  const d = coUI.data || {};
+  const local = proveedor === 'local';
+  const global = local ? d.modelo_local_global : d.modelo_nube_global;
+  const disponibles = local ? (d.modelos_locales || []) : (d.modelos_nube || []);
+  const opciones = [el('option', { value: '', text: `Modelo global · ${global || 'sin configurar'}` })];
+  const nombres = [...new Set(disponibles.map(String))];
+  if (seleccionado && !nombres.includes(seleccionado)) nombres.push(seleccionado);
+  for (const nombre of nombres) {
+    const etiqueta = local && !(d.modelos_locales || []).includes(nombre)
+      ? `${nombre} · no aparece en Ollama` : nombre;
+    opciones.push(el('option', { value: nombre, text: etiqueta }));
+  }
+  return opciones;
+}
+
+function coLeerEquipo() {
+  return [...$('coEquipo').querySelectorAll('.co-agente')].map((tarjeta) => ({
+    id: tarjeta.dataset.id,
+    nombre: tarjeta.querySelector('.co-nombre').value.trim(),
+    rol: tarjeta.querySelector('.co-rol').value,
+    proveedor: tarjeta.querySelector('.co-proveedor').value,
+    modelo: tarjeta.querySelector('.co-modelo').value,
+    enfoque: tarjeta.querySelector('.co-enfoque').value.trim(),
+  }));
+}
+
+function coActualizarNube() {
+  const equipo = $('coEquipo');
+  const usaNube = [...equipo.querySelectorAll('.co-proveedor')].some((s) => s.value === 'anthropic');
+  $('coNubeCaja').hidden = !usaNube;
+  if (!usaNube) $('coConfirmarNube').checked = false;
+  if (usaNube && coUI.data && !coUI.data.nube_configurada) {
+    $('coEstado').textContent = 'Hay agentes Anthropic, pero falta configurar la API key en Ajustes.';
+  }
+}
+
+function coInvalidarConsentimientoNube() {
+  $('coConfirmarNube').checked = false;
+}
+$('coObjetivo').addEventListener('input', coInvalidarConsentimientoNube);
+$('coEquipo').addEventListener('input', coInvalidarConsentimientoNube);
+$('coEquipo').addEventListener('change', coInvalidarConsentimientoNube);
+
+function coPintarEquipo(agentes = []) {
+  const caja = $('coEquipo');
+  coInvalidarConsentimientoNube();
+  caja.replaceChildren();
+  for (const [i, agente] of agentes.entries()) {
+    const n = i + 1;
+    const tarjeta = el('article', { class: 'co-agente', 'data-id': agente.id });
+    const nombre = el('input', { class: 'co-nombre', id: `coNombre${n}`, type: 'text', maxlength: '40', value: agente.nombre || '' });
+    const rol = el('select', { class: 'co-rol', id: `coRol${n}` },
+      ...(coUI.data?.roles || []).map((r) => el('option', { value: r.id, text: r.nombre })));
+    rol.value = agente.rol || 'especialista';
+    const descRol = el('p', { class: 'ayuda co-rol-desc' });
+    const pintarDesc = () => { descRol.textContent = coUI.data?.roles?.find((r) => r.id === rol.value)?.descripcion || ''; };
+    pintarDesc();
+    rol.addEventListener('change', pintarDesc);
+
+    const proveedor = el('select', { class: 'co-proveedor', id: `coProveedor${n}` },
+      el('option', { value: 'local', text: 'Ollama local' }),
+      el('option', { value: 'anthropic', text: 'Anthropic API' }));
+    proveedor.value = agente.proveedor || 'local';
+    const modelo = el('select', { class: 'co-modelo', id: `coModelo${n}` },
+      ...coModelOptions(proveedor.value, agente.modelo || ''));
+    modelo.value = agente.modelo || '';
+    proveedor.addEventListener('change', () => {
+      const previo = modelo.value;
+      modelo.replaceChildren(...coModelOptions(proveedor.value, ''));
+      modelo.value = proveedor.value === agente.proveedor ? previo : '';
+      coActualizarNube();
+    });
+    const enfoque = el('textarea', { class: 'co-enfoque', id: `coEnfoque${n}`, rows: '2', maxlength: '600',
+      placeholder: 'Enfoque adicional (opcional, máximo 600 caracteres)' });
+    enfoque.value = agente.enfoque || '';
+    const quitar = el('button', { class: 'btn fantasma peligro co-quitar', type: 'button', text: 'Quitar agente',
+      title: 'El equipo debe conservar al menos dos agentes' });
+    quitar.disabled = agentes.length <= 2;
+    quitar.addEventListener('click', () => {
+      if (coUI.activeId || coUI.iniciando || coUI.enCurso) return;
+      const equipo = coLeerEquipo();
+      if (equipo.length <= 2) return;
+      equipo.splice(i, 1);
+      coPintarEquipo(equipo);
+    });
+    tarjeta.append(
+      el('header', { class: 'co-agente-cabeza' }, el('strong', { text: `Agente ${n}` }), quitar),
+      el('label', { for: nombre.id, text: 'Nombre visible' }), nombre,
+      el('label', { for: rol.id, text: 'Rol de trabajo' }), rol, descRol,
+      el('label', { for: proveedor.id, text: 'Proveedor IA' }), proveedor,
+      el('label', { for: modelo.id, text: 'Modelo (vacío = modelo global configurado)' }), modelo,
+      el('label', { for: enfoque.id, text: 'Enfoque adicional' }), enfoque,
+    );
+    caja.append(tarjeta);
+  }
+  $('btnCoworkAgregar').disabled = agentes.length >= 4 || !!coUI.activeId;
+  $('btnCoworkGuardar').disabled = !!coUI.activeId;
+  coActualizarNube();
+}
+
+function coPintarHistorial(sesiones = []) {
+  const lista = $('coHistorial');
+  lista.replaceChildren();
+  if (!sesiones.length) {
+    lista.append(el('li', { class: 'ayuda', text: 'Todavía no hay sesiones guardadas.' }));
+    return;
+  }
+  for (const s of sesiones) {
+    const fecha = s.creado ? new Date(s.creado).toLocaleString('es-CL') : 'Fecha no disponible';
+    const boton = el('button', { class: `co-sesion${s.id === coUI.selectedId ? ' activa' : ''}`, type: 'button' },
+      el('strong', { text: `${coNombreEstado(s.estado)} · ${fecha}` }),
+      el('span', { text: String(s.objetivo || '').slice(0, 220) }));
+    boton.addEventListener('click', () => coCargarDetalle(s.id));
+    lista.append(el('li', {}, boton));
+  }
+}
+
+function coTarjetaPaso(paso, indice) {
+  const articulo = el('article', { class: `co-paso co-${paso.estado || 'pendiente'}`, 'data-step-id': paso.id });
+  const estadoPaso = el('span', { class: 'co-paso-estado', text: coNombreEstado(paso.estado) });
+  const modeloTxt = `${coEtiquetaProveedor(paso.proveedor)} · ${paso.modelo || 'modelo no informado'}`;
+  const tiempo = paso.duracion_s == null ? '' : ` · ${Number(paso.duracion_s).toFixed(1)} s`;
+  const meta = el('p', { class: 'ayuda co-paso-meta', text: `${modeloTxt}${tiempo}` });
+  const metricas = paso.metricas || {};
+  const tokens = metricas.entrada_tokens || metricas.salida_tokens
+    ? ` · ${metricas.entrada_tokens || 0} tokens de entrada / ${metricas.salida_tokens || 0} de salida` : '';
+  meta.textContent += tokens;
+  const sistema = el('pre', { class: 'co-pre', text: paso.sistema || 'Aún no se preparan las instrucciones.' });
+  const entrada = el('pre', { class: 'co-pre', text: paso.entrada || 'Aún no se prepara el contexto.' });
+  const salida = el('pre', { class: 'co-salida co-pre', text: paso.salida || (paso.estado === 'ejecutando' ? 'Generando…' : 'Sin salida.') });
+  const contexto = el('details', { class: 'co-contexto' },
+    el('summary', { text: `Contexto exacto enviado · ${paso.entrada_caracteres || 0} caracteres · ${coHashCorto(paso.entrada_sha256)}` }),
+    el('strong', { text: 'Instrucción de sistema' }), sistema,
+    el('strong', { text: 'Entrada del agente' }), entrada);
+  const resultado = el('details', { class: 'co-resultado' }, el('summary', { text: `Salida del agente · ${paso.salida_caracteres || 0} caracteres · ${coHashCorto(paso.salida_sha256)}` }), salida);
+  if (paso.estado === 'ejecutando') resultado.open = true;
+  const resumenSalida = resultado.querySelector('summary');
+  const error = paso.error ? el('p', { class: 'error', text: paso.error }) : null;
+  articulo.append(el('header', { class: 'co-paso-cabeza' },
+      el('strong', { text: `${indice + 1}. ${paso.nombre || 'Agente'} · ${paso.rol_nombre || paso.rol || ''}` }), estadoPaso),
+    meta, contexto, resultado, error);
+  return { articulo, estadoPaso, meta, salida, resumenSalida };
+}
+
+function coPintarFlujo(sesion) {
+  coUI.vistas.clear();
+  $('coPasos').replaceChildren();
+  if (!sesion) return;
+  $('coEstado').textContent = `${coNombreEstado(sesion.estado)} · ${sesion.pasos?.length || 0} agentes · ${sesion.objetivo || ''}`;
+  for (const [i, paso] of (sesion.pasos || []).entries()) {
+    const vista = coTarjetaPaso(paso, i);
+    $('coPasos').append(vista.articulo);
+    coUI.vistas.set(paso.id, vista);
+  }
+}
+
+function coPintarRegistro(sesion) {
+  coUI.selectedId = sesion.id;
+  $('btnCoworkEliminar').hidden = sesion.id === coUI.activeId;
+  $('btnCoworkEliminar').dataset.confirmar = '';
+  $('btnCoworkEliminar').textContent = 'Eliminar registro seleccionado';
+  const pasos = (sesion.pasos || []).map((p, i) => coTarjetaPaso(p, i));
+  const resumenHash = sesion.resultado_sha256
+    ? el('p', { class: 'ayuda', text: `Hash del resultado final: ${sesion.resultado_sha256}` }) : null;
+  $('coRegistroDetalle').replaceChildren(
+    el('div', { class: 'co-resumen' },
+      el('strong', { text: `${coNombreEstado(sesion.estado)} · ${sesion.creado || ''}` }),
+      el('p', { text: sesion.objetivo || '' }),
+      sesion.error ? el('p', { class: 'error', text: sesion.error }) : null,
+      resumenHash),
+    ...pasos.map((p) => p.articulo));
+  coPintarHistorial(coUI.data?.sesiones || []);
+}
+
+async function coCargarDetalle(id) {
+  try {
+    const sesion = await api(`/api/cowork?id=${encodeURIComponent(id)}`);
+    coPintarRegistro(sesion);
+  } catch (e) { $('coError').textContent = e.message; }
+}
+
+function coActualizarControles() {
+  const activo = !!coUI.activeId;
+  const bloqueado = activo || coUI.enCurso || coUI.iniciando;
+  const equipo = $('coEquipo');
+  const cantidad = equipo.querySelectorAll('.co-agente').length;
+  $('btnCoworkIniciar').disabled = bloqueado || !coUI.data;
+  $('btnCoworkDetener').hidden = !activo && !coUI.iniciando;
+  $('btnCoworkEliminar').disabled = bloqueado;
+  $('coObjetivo').disabled = bloqueado;
+  $('coConfirmarNube').disabled = bloqueado;
+  $('btnCoworkAgregar').disabled = bloqueado || cantidad >= 4;
+  $('btnCoworkGuardar').disabled = bloqueado;
+  for (const campo of equipo.querySelectorAll('input,select,textarea')) campo.disabled = bloqueado;
+  for (const boton of equipo.querySelectorAll('button')) {
+    boton.disabled = bloqueado || (boton.classList.contains('co-quitar') && cantidad <= 2);
+  }
+}
+
+async function coCargarEstado() {
+  const datos = await api('/api/cowork');
+  coUI.data = datos;
+  $('coRutaRegistro').textContent = datos.registro || 'data/cowork.json';
+  if (!coUI.enCurso) {
+    coPintarEquipo(datos.agentes || []);
+    coPintarHistorial(datos.sesiones || []);
+  }
+  const activoAnterior = coUI.activeId;
+  coUI.activeId = datos.sesion_activa || '';
+  coUI.iniciando = !!datos.iniciando && !coUI.activeId;
+  if (coUI.activeId) coUI.lastRunId = coUI.activeId;
+  if (coUI.activeId) {
+    if (coUI.activeId !== activoAnterior || !coUI.enCurso) {
+      const sesion = await api(`/api/cowork?id=${encodeURIComponent(coUI.activeId)}`);
+      if (!coUI.enCurso) coPintarFlujo(sesion);
+    }
+    if (!coUI.enCurso) $('coEstado').textContent = 'Hay un flujo Cowork en ejecución. Puedes revisar el progreso o solicitar su detención.';
+  } else if (coUI.iniciando && !coUI.enCurso) {
+    $('coEstado').textContent = 'Validando el equipo antes de iniciar; todavía no se han enviado instrucciones a los modelos.';
+  }
+  coActualizarControles();
+}
+
+function coIniciarSondeo() {
+  clearInterval(coUI.sondeo);
+  coUI.sondeo = setInterval(async () => {
+    if (coUI.enCurso || (!coUI.activeId && !coUI.iniciando)) return;
+    try {
+      const d = await api('/api/cowork');
+      coUI.data = d;
+      const activo = d.sesion_activa || '';
+      coUI.iniciando = !!d.iniciando && !activo;
+      if (activo) {
+        const sesion = await api(`/api/cowork?id=${encodeURIComponent(activo)}`);
+        coUI.activeId = activo; coUI.lastRunId = activo;
+        coPintarFlujo(sesion);
+      } else if (coUI.iniciando) {
+        coUI.activeId = '';
+        $('coEstado').textContent = 'Validando el equipo antes de iniciar; todavía no se han enviado instrucciones a los modelos.';
+        coActualizarControles();
+      } else {
+        coUI.activeId = '';
+        clearInterval(coUI.sondeo); coUI.sondeo = null;
+        coPintarHistorial(d.sesiones || []);
+        if (coUI.lastRunId) await coCargarDetalle(coUI.lastRunId);
+        coActualizarControles();
+      }
+    } catch { /* el siguiente sondeo puede recuperar la conexión */ }
+  }, 2500);
+}
+
+async function abrirCowork() {
+  $('coError').textContent = '';
+  $('coEquipoEstado').textContent = '';
+  if (!$('dlgCowork').open) $('dlgCowork').showModal();
+  try {
+    await coCargarEstado();
+    if (coUI.activeId || coUI.iniciando) coIniciarSondeo();
+  } catch (e) { $('coError').textContent = e.message; }
+}
+$('btnCowork').addEventListener('click', abrirCowork);
+$('btnCerrarCowork').addEventListener('click', () => $('dlgCowork').close());
+$('btnCoworkAgregar').addEventListener('click', () => {
+  const agentes = coLeerEquipo();
+  if (agentes.length >= 4 || coUI.activeId || coUI.iniciando || coUI.enCurso) return;
+  agentes.push({ id: coIdNuevo(), nombre: `Agente ${agentes.length + 1}`, rol: 'especialista',
+    proveedor: 'local', modelo: '', enfoque: '' });
+  coPintarEquipo(agentes);
+});
+$('btnCoworkGuardar').addEventListener('click', async () => {
+  const boton = $('btnCoworkGuardar');
+  boton.disabled = true; $('coEquipoEstado').textContent = 'Guardando configuración…';
+  try {
+    const d = await api('/api/cowork', { accion: 'guardar_agentes', agentes: coLeerEquipo() });
+    coUI.data.agentes = d.agentes;
+    coPintarEquipo(d.agentes);
+    $('coEquipoEstado').textContent = 'Equipo guardado en el equipo local.';
+  } catch (e) { $('coEquipoEstado').textContent = e.message; }
+  finally { coActualizarControles(); }
+});
+
+function coEvento(evento) {
+  if (evento.t === 'cowork_inicio') {
+    coUI.activeId = evento.sesion_id;
+    coUI.iniciando = false;
+    coUI.lastRunId = evento.sesion_id;
+    coUI.vistas.clear(); $('coPasos').replaceChildren();
+    $('coEstado').textContent = `Iniciando flujo · ${evento.total} agentes en secuencia.`;
+    coActualizarControles();
+  } else if (evento.t === 'cowork_agente_inicio') {
+    const paso = { id: evento.paso_id, nombre: evento.nombre, rol_nombre: evento.rol,
+      proveedor: evento.proveedor, modelo: evento.modelo, estado: 'ejecutando',
+      sistema: evento.sistema, entrada: evento.entrada, entrada_caracteres: evento.entrada_caracteres,
+      entrada_sha256: evento.entrada_sha256, salida: '', salida_caracteres: 0 };
+    const vista = coTarjetaPaso(paso, evento.numero - 1);
+    $('coPasos').append(vista.articulo);
+    coUI.vistas.set(evento.paso_id, vista);
+    $('coEstado').textContent = `Agente ${evento.numero}/${evento.total}: ${evento.nombre} · ${coEtiquetaProveedor(evento.proveedor)} · ${evento.modelo}`;
+  } else if (evento.t === 'cowork_token') {
+    const vista = coUI.vistas.get(evento.paso_id);
+    if (vista) vista.salida.textContent = (vista.salida.textContent === 'Generando…' ? '' : vista.salida.textContent) + (evento.v || '');
+  } else if (evento.t === 'cowork_salida_reemplazada') {
+    const vista = coUI.vistas.get(evento.paso_id);
+    if (vista) vista.salida.textContent = evento.v || '';
+  } else if (evento.t === 'cowork_metricas') {
+    const vista = coUI.vistas.get(evento.paso_id);
+    if (vista) vista.meta.textContent += ` · ${evento.metricas?.entrada_tokens || 0} tokens entrada / ${evento.metricas?.salida_tokens || 0} salida`;
+  } else if (evento.t === 'cowork_aviso') {
+    $('coEstado').textContent = evento.v || 'Aviso del agente.';
+  } else if (evento.t === 'cowork_agente_fin') {
+    const vista = coUI.vistas.get(evento.paso_id);
+    if (vista) {
+      vista.estadoPaso.textContent = coNombreEstado(evento.estado);
+      vista.articulo.className = `co-paso co-${evento.estado}`;
+      vista.salida.textContent = evento.salida || 'Sin salida.';
+      vista.resumenSalida.textContent = `Salida del agente · ${evento.salida_caracteres || 0} caracteres · ${coHashCorto(evento.salida_sha256)}`;
+      if (evento.error) vista.articulo.append(el('p', { class: 'error', text: evento.error }));
+    }
+  } else if (evento.t === 'cowork_fin') {
+    coUI.activeId = '';
+    coUI.iniciando = false;
+    $('coEstado').textContent = `Flujo ${coNombreEstado(evento.estado).toLowerCase()}.${evento.error ? ` ${evento.error}` : ''}`;
+    coActualizarControles();
+  } else if (evento.t === 'cowork_error') {
+    $('coError').textContent = evento.error || 'Falló el flujo Cowork.';
+  }
+}
+
+$('btnCoworkIniciar').addEventListener('click', async () => {
+  const objetivo = $('coObjetivo').value.trim();
+  const equipo = coLeerEquipo();
+  $('coError').textContent = '';
+  if (coUI.activeId || coUI.iniciando || coUI.enCurso) { $('coError').textContent = 'Ya hay un flujo en preparación o ejecución.'; return; }
+  if (!coUI.data || JSON.stringify(equipo) !== JSON.stringify(coUI.data.agentes)) {
+    $('coError').textContent = 'Guarda los cambios del equipo antes de iniciar el flujo.'; return;
+  }
+  const necesitaNube = equipo.some((a) => a.proveedor === 'anthropic');
+  const confirmarNube = $('coConfirmarNube').checked;
+  if (necesitaNube && !confirmarNube) {
+    $('coError').textContent = 'Confirma el envío a Anthropic o cambia esos agentes a Ollama local.'; return;
+  }
+  const boton = $('btnCoworkIniciar');
+  coUI.enCurso = true; coUI.iniciando = true;
+  $('coEstado').textContent = 'Conectando con los agentes…';
+  coInvalidarConsentimientoNube();
+  coActualizarControles(); boton.disabled = true;
+  try {
+    const r = await fetch('/api/cowork', { method: 'POST',
+      headers: { 'X-Kori-Token': TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accion: 'iniciar', objetivo, confirmar_nube: confirmarNube }) });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 403) recargarUnaVez();
+      throw new Error(d.error || `Error ${r.status}`);
+    }
+    const lector = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { done, value } = await lector.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const linea = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (linea) { try { coEvento(JSON.parse(linea)); } catch { /* evento mal formado: continúa el flujo */ } }
+      }
+    }
+  } catch (e) {
+    $('coError').textContent = e.message;
+  } finally {
+    coUI.enCurso = false;
+    coUI.iniciando = false;
+    try {
+      await coCargarEstado();
+      if (!coUI.activeId && coUI.lastRunId) await coCargarDetalle(coUI.lastRunId);
+    } catch (e) { $('coError').textContent ||= e.message; }
+    if (coUI.activeId || coUI.iniciando) coIniciarSondeo();
+    coActualizarControles();
+  }
+});
+
+$('btnCoworkDetener').addEventListener('click', async () => {
+  $('btnCoworkDetener').disabled = true;
+  try {
+    const d = await api('/api/cowork', { accion: 'detener' });
+    $('coEstado').textContent = d.mensaje || 'Detención solicitada.';
+    if (d.aviso) $('coError').textContent = d.aviso;
+  } catch (e) { $('coError').textContent = e.message; }
+  finally { $('btnCoworkDetener').disabled = false; }
+});
+
+$('btnCoworkEliminar').addEventListener('click', async () => {
+  const b = $('btnCoworkEliminar');
+  if (!coUI.selectedId) return;
+  if (b.dataset.confirmar !== '1') {
+    b.dataset.confirmar = '1'; b.textContent = 'Confirmar eliminación local'; return;
+  }
+  b.disabled = true;
+  try {
+    await api('/api/cowork', { accion: 'eliminar_sesion', id: coUI.selectedId });
+    coUI.selectedId = ''; $('coRegistroDetalle').replaceChildren();
+    await coCargarEstado();
+  } catch (e) { $('coError').textContent = e.message; }
+  finally { b.disabled = false; b.dataset.confirmar = ''; b.textContent = 'Eliminar registro seleccionado'; }
+});
 
 /* ------------------------------------------------------------ Ajustes */
 const aj = { datos: null, sel: null, sondeoCarga: null, sondeoDescarga: null };
@@ -985,12 +1798,55 @@ async function abrirAjustes(foco) {
   $('ajPerfilEstado').textContent = '';
   api('/api/perfil').then((p) => { $('ajPerfil').value = p.texto; }).catch(() => {});
   cargarSkills();
+  cargarObsidian();
   await cargarModelos(true);
   if (foco) $(foco)?.focus();
 }
 $('btnAjustes').addEventListener('click', () => abrirAjustes());
 $('btnCerrarAjustes').addEventListener('click', () => $('dlgAjustes').close());
 $('dlgAjustes').addEventListener('close', () => { clearInterval(aj.sondeoDescarga); aj.sondeoDescarga = null; });
+
+function pintarEstadoObsidian(d) {
+  const estadoObsidian = $('ajObsidianEstado');
+  if (d.conectado) {
+    estadoObsidian.className = 'aj-carga ok';
+    estadoObsidian.textContent = 'Conectado. Kori puede buscar y leer notas .md de este vault.';
+  } else if (d.mensaje) {
+    estadoObsidian.className = 'aj-carga mal';
+    estadoObsidian.textContent = d.mensaje;
+  } else {
+    estadoObsidian.className = 'aj-carga';
+    estadoObsidian.textContent = 'Sin conectar. No se accede a ninguna carpeta hasta que guardes una ruta.';
+  }
+}
+
+async function cargarObsidian() {
+  try {
+    const d = await api('/api/obsidian');
+    $('ajObsidianRuta').value = d.ruta || '';
+    pintarEstadoObsidian(d);
+  } catch (e) {
+    $('ajObsidianEstado').className = 'aj-carga mal';
+    $('ajObsidianEstado').textContent = `No pude consultar Obsidian: ${e.message}`;
+  }
+}
+
+async function guardarObsidian(ruta) {
+  const boton = $('btnGuardarObsidian');
+  boton.disabled = true;
+  try {
+    const d = await api('/api/obsidian', { ruta });
+    $('ajObsidianRuta').value = d.ruta || '';
+    pintarEstadoObsidian(d);
+  } catch (e) {
+    $('ajObsidianEstado').className = 'aj-carga mal';
+    $('ajObsidianEstado').textContent = e.message;
+  } finally {
+    boton.disabled = false;
+  }
+}
+$('btnGuardarObsidian').addEventListener('click', () => guardarObsidian($('ajObsidianRuta').value));
+$('btnDesconectarObsidian').addEventListener('click', () => guardarObsidian(''));
 
 async function cargarModelos(reiniciar) {
   try {
