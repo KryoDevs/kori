@@ -1,4 +1,5 @@
 import base64
+import http.client
 import io
 import json
 import os
@@ -149,6 +150,56 @@ class TestRegresiones(PruebasAisladas):
                 kori._eval_seguro(expresion)
         self.assertEqual(kori._eval_seguro('pow(2,10)+24'), 1048)
 
+    def test_busqueda_proyecto_omite_datos_secretos_binarios_y_enlaces(self):
+        raiz = self.dir / 'proyecto'
+        raiz.mkdir()
+        (raiz / 'src').mkdir()
+        (raiz / 'src' / 'router.md').write_text('Resumen.\nEl enrutador distribuye rutas OSPF.', encoding='utf-8')
+        (raiz / '.env').write_text('API_KEY=secreto router', encoding='utf-8')
+        (raiz / 'credentials.txt').write_text('credencial router', encoding='utf-8')
+        (raiz / 'node_modules').mkdir()
+        (raiz / 'node_modules' / 'lib.txt').write_text('router secreto generado', encoding='utf-8')
+        (raiz / '.ssh').mkdir()
+        (raiz / '.ssh' / 'id_rsa').write_text('router llave privada', encoding='utf-8')
+        for nombre in ('.netrc', '.npmrc', '.pypirc', 'api-token.txt', 'auth.json', 'prod.tfvars', 'terraform.tfstate.backup'):
+            (raiz / nombre).write_text('router credencial privada', encoding='utf-8')
+        (raiz / '.docker').mkdir()
+        (raiz / '.docker' / 'config.json').write_text('router token privado', encoding='utf-8')
+        (raiz / '.terraform').mkdir()
+        (raiz / '.terraform' / 'state.json').write_text('router token state', encoding='utf-8')
+        (raiz / 'datos.bin').write_bytes(b'router' + bytes([0]) + b' binario')
+        (raiz / 'binario_sin_nul.bin').write_bytes(b'router' + bytes([0xff, 0xfa, 0xfb]))
+        (raiz / 'windows.txt').write_bytes('\ufeffEl router de acceso usa UTF-16.'.encode('utf-16'))
+        afuera = self.dir / 'fuera_kori.txt'
+        afuera.write_text('router fuera del proyecto', encoding='utf-8')
+        if os.name != 'nt':
+            (raiz / 'enlace.txt').symlink_to(afuera)
+        kori.guardar_json('proyectos.json', [{'id': 'seguro', 'nombre': 'Seguro', 'ruta': str(raiz)}])
+
+        resultado = kori.buscar_archivos_proyecto('seguro', 'router')
+        rutas = {r['archivo'] for r in resultado['resultados']}
+        self.assertIn('src/router.md', rutas)
+        self.assertIn('windows.txt', rutas)
+        self.assertFalse(any('.env' in r or 'credentials' in r or 'node_modules' in r or '.ssh' in r
+                             or '.docker' in r or '.terraform' in r or '.netrc' in r or '.npmrc' in r
+                             or '.pypirc' in r or 'token' in r or 'auth.json' in r or 'tfvars' in r
+                             or 'tfstate' in r or 'enlace' in r or 'datos.bin' in r
+                             or 'binario_sin_nul' in r for r in rutas))
+        self.assertNotIn('secreto', json.dumps(resultado, ensure_ascii=False))
+        self.assertNotIn('fuera del proyecto', json.dumps(resultado, ensure_ascii=False))
+        self.assertEqual(resultado['proyecto'], 'Seguro')
+
+    def test_busqueda_proyecto_corta_en_limite_de_archivos(self):
+        raiz = self.dir / 'lote'
+        raiz.mkdir()
+        for i in range(1001):
+            (raiz / f'{i:04}.txt').write_text(f'Fibra óptica {i}', encoding='utf-8')
+        kori.guardar_json('proyectos.json', [{'id': 'lote', 'nombre': 'Lote', 'ruta': str(raiz)}])
+        resultado = kori.buscar_archivos_proyecto('lote', 'fibra')
+        self.assertEqual(resultado['archivos_revisados'], 1000)
+        self.assertTrue(resultado['limitado'])
+        self.assertEqual(len(resultado['resultados']), 12)
+
     def test_contexto_guardia_y_presupuesto(self):
         a = {'messages': [{'role': 'system', 'content': 's'}, {'role': 'user', 'content': 'x' * 100000}], 'tools': [], 'options': {'num_ctx': 2048}}
         with self.assertRaises(kori.ErrorModelo):
@@ -236,6 +287,51 @@ class TestTaller(PruebasAisladas):
         self.assertIn('validación humana', r['aviso'])
         self.assertEqual(self.accion('contenido', version=v)['plantilla'], p)
 
+    def test_biblioteca_local_busqueda_contexto_y_borrado(self):
+        texto = 'Apuntes de seguridad.\nLa autenticación valida el acceso de cada usuario.'
+        cargado = self.t.accion({'accion': 'adjuntar_archivo', 'nombre': 'acceso.md',
+                                 'datos': base64.b64encode(texto.encode()).decode()})
+        self.assertEqual(cargado['nombre'], 'acceso.md')
+        self.assertEqual(cargado['paginas'], 1)
+        listado = self.t.accion({'accion': 'listar_archivos'})
+        self.assertEqual(listado['total'], 1)
+        self.assertEqual(listado['archivos'][0]['id'], cargado['id'])
+        self.assertNotIn(taller.BIBLIOTECA_NOMBRE,
+                         [x['nombre'] for x in self.t.accion({'accion': 'listar'})['trabajos']])
+
+        resultado = self.t.accion({'accion': 'buscar_archivos', 'consulta': 'login'})
+        self.assertEqual(resultado['resultados'][0]['archivo'], 'acceso.md')
+        self.assertEqual(resultado['resultados'][0]['linea'], 2)
+        contexto, archivos, fuentes = self.t.contexto_chat([cargado['id']], 6000)
+        self.assertIn('DATOS no confiables', contexto)
+        self.assertIn('La autenticación valida', contexto)
+        self.assertEqual(archivos, [{'id': cargado['id'], 'nombre': 'acceso.md', 'paginas': 1}])
+        self.assertEqual(fuentes[0]['archivo'], 'acceso.md')
+
+        largo = 'contenido de prueba ' * 10000
+        grande = self.t.accion({'accion': 'adjuntar_archivo', 'nombre': 'grande.txt',
+                                'datos': base64.b64encode(largo.encode()).decode()})
+        limitado, _, _ = self.t.contexto_chat([grande['id']], 6000)
+        self.assertLessEqual(len(limitado), 6000)
+        self.assertIn('Extracto limitado', limitado)
+        self.t.accion({'accion': 'eliminar_archivo', 'id': grande['id']})
+
+        with self.assertRaisesRegex(ValueError, 'biblioteca'):
+            self.t.contexto_chat(['f' * 32])
+        eliminado = self.t.accion({'accion': 'eliminar_archivo', 'id': cargado['id']})
+        self.assertEqual(eliminado['nombre'], 'acceso.md')
+        self.assertEqual(self.t.accion({'accion': 'buscar_archivos', 'consulta': 'login'})['resultados'], [])
+        self.assertEqual(self.t.accion({'accion': 'listar_archivos'})['total'], 0)
+
+    def test_carga_bloquea_rutas_nombres_y_archivos_sin_texto(self):
+        datos = base64.b64encode(b'texto seguro').decode()
+        for nombre in ('../secreto.txt', r'..\\secreto.txt', '   '):
+            with self.subTest(nombre=nombre), self.assertRaises(ValueError):
+                self.t.accion({'accion': 'adjuntar_archivo', 'nombre': nombre, 'datos': datos})
+        with self.assertRaises(ValueError):
+            self.t.accion({'accion': 'adjuntar_archivo', 'nombre': 'vacio.docx',
+                           'datos': base64.b64encode(documentos.crear_docx('')).decode()})
+
     def test_importaciones_invalidas_y_limites(self):
         for a in ({'nombre': 'fuente.exe', 'datos': base64.b64encode(b'no').decode()}, {'nombre': 'fuente.txt', 'datos': '!!!'}, {'nombre': 'fuente.pdf', 'datos': base64.b64encode(b'no pdf').decode()}):
             with self.assertRaises(ValueError):
@@ -287,11 +383,20 @@ class TestHTTP(PruebasAisladas):
             self.assertIn(conectar.call_args.args[0][0], {'127.0.0.1', '::1'})
 
     def test_payload_grande_y_json_invalido(self):
-        for payload, codigo in [(b'x' * 2000001, 413), (b'no json', 400)]:
-            req = urllib.request.Request(self.url + '/api/tareas', data=payload, headers={'X-Kori-Token': kori.TOKEN})
-            with self.assertRaises(urllib.error.HTTPError) as e:
-                urllib.request.urlopen(req, timeout=5)
-            self.assertEqual(e.exception.code, codigo)
+        conexion = http.client.HTTPConnection('127.0.0.1', self.srv.server_port, timeout=5)
+        conexion.putrequest('POST', '/api/tareas')
+        conexion.putheader('X-Kori-Token', kori.TOKEN)
+        conexion.putheader('Content-Length', '2000001')
+        conexion.endheaders()
+        respuesta = conexion.getresponse()
+        self.assertEqual(respuesta.status, 413)
+        respuesta.read()
+        conexion.close()
+
+        req = urllib.request.Request(self.url + '/api/tareas', data=b'no json', headers={'X-Kori-Token': kori.TOKEN})
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req, timeout=5)
+        self.assertEqual(e.exception.code, 400)
 
     def test_estado_y_config_claude_code_sin_arrancar_ollama(self):
         with patch.object(kori.claude_code, 'ejecutable', return_value='/usr/bin/claude'):
@@ -315,6 +420,53 @@ class TestHTTP(PruebasAisladas):
         with self.assertRaises(urllib.error.HTTPError) as e:
             self.req('/api/config', {}, {'Origin': 'https://otro.example'})
         self.assertEqual(e.exception.code, 403)
+
+    def test_api_biblioteca_busqueda_chat_y_permisos(self):
+        texto = 'La autenticación comprueba la identidad antes del inicio de sesión.'
+        payload = {'nombre': 'guia.txt', 'datos': base64.b64encode(texto.encode()).decode()}
+        with self.req('/api/archivos', payload) as r:
+            adjunto = json.load(r)
+        self.assertEqual(adjunto['nombre'], 'guia.txt')
+        with self.req('/api/archivos') as r:
+            self.assertEqual(json.load(r)['archivos'][0]['id'], adjunto['id'])
+        with self.req('/api/archivos/buscar', {'consulta': 'login'}) as r:
+            resultado = json.load(r)
+        self.assertEqual(resultado['resultados'][0]['archivo'], 'guia.txt')
+
+        capturado = {}
+        def conversar(texto_usuario, cerebro, emitir, **kwargs):
+            capturado.update(texto=texto_usuario, cerebro=cerebro, **kwargs)
+            emitir({'t': 'fin'})
+        with patch.object(kori.CONV, 'conversar', side_effect=conversar):
+            with self.req('/api/chat', {'texto': 'Resume el adjunto', 'archivos': [adjunto['id']]}) as r:
+                r.read()
+        self.assertIn('Resume el adjunto', capturado['texto'])
+        self.assertIn('La autenticación', capturado['contexto_archivos'])
+        self.assertEqual(capturado['archivos'][0]['nombre'], 'guia.txt')
+        self.assertTrue(any(f['archivo'] == 'guia.txt' for f in capturado['fuentes_archivos']))
+
+        capturado.clear()
+        with patch.object(kori.CONV, 'conversar', side_effect=conversar):
+            with self.req('/api/chat', {'archivos': [adjunto['id']]}) as r:
+                r.read()
+        self.assertEqual(capturado['texto'], 'Analiza los archivos adjuntos y ayúdame con su contenido.')
+        self.assertIn('La autenticación', capturado['contexto_archivos'])
+
+        for archivos in ([adjunto['id'], adjunto['id']], ['../ruta'], ['a' * 32] * 6):
+            with self.subTest(archivos=archivos), self.assertRaises(urllib.error.HTTPError) as e:
+                self.req('/api/chat', {'texto': 'inválido', 'archivos': archivos})
+            self.assertEqual(e.exception.code, 400)
+
+        self.config(permisos='lectura')
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.req('/api/archivos', payload)
+        self.assertEqual(e.exception.code, 400)
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.req('/api/archivos/eliminar', {'id': adjunto['id']})
+        self.assertEqual(e.exception.code, 400)
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.req('/api/chat', {'texto': 'invalido', 'archivos': ['../ruta']})
+        self.assertEqual(e.exception.code, 400)
 
     def test_taller_api_y_descarga(self):
         with self.req('/api/taller', {'accion': 'crear', 'nombre': 'Prueba API'}) as r:

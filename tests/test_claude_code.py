@@ -336,6 +336,42 @@ class TestPoliticaKori(unittest.TestCase):
         with self.assertRaises(kori.ErrorHerramienta):
             kori.validar_herramienta_claude("Bash", {"command": "npm test"}, self.proyecto)
 
+    def test_bloquea_bash_de_claude_code_durante_flujo_seguro(self):
+        kori.guardar_json("flujo_proyecto.json", {"actual": {
+            "id": "flujo-1", "proyecto_id": "p1", "proyecto": "Proyecto",
+            "raiz": str(self.proyecto), "fase": "pruebas", "archivos": {},
+        }, "historial": []})
+        with self.assertRaisesRegex(kori.ErrorHerramienta, "desde el chat de Kori"):
+            kori.validar_herramienta_claude("Bash", {"command": "pytest -q"}, self.proyecto)
+
+    def test_reversion_externa_de_claude_code_se_registra_aunque_falle_el_cli(self):
+        archivo = self.proyecto / "app.py"
+        original = "valor = 1\n"
+        archivo.write_text(original, encoding="utf-8")
+        kori.guardar_json("proyectos.json", [{"id": "p1", "nombre": "Proyecto", "ruta": str(self.proyecto)}])
+        self.cfg["proyecto_activo"] = "p1"
+        kori.iniciar_flujo("p1", "Cambiar valor")
+        kori._fase_flujo("implementacion", "aprobar_plan")
+
+        def responder_falso(_prompt, cwd, emitir, _cancelado, _confirmar, validar):
+            entrada = {"file_path": "app.py", "content": "valor = 2\n"}
+            detalle = validar("Write", entrada, cwd)
+            emitir({"t": "herr", "id": "claude-perm-1", "nombre": "claude_code_action",
+                    "args": {"tool_name": "Write", "input": entrada}, "confirmar": True,
+                    "detalle": detalle})
+            emitir({"t": "herr_fin", "id": "claude-perm-1", "ok": True, "salida": "Aprobado"})
+            archivo.write_text("valor = 2\n", encoding="utf-8")
+            raise claude_code.ClaudeCodeError("fallo simulado después de la escritura")
+
+        eventos = []
+        with patch.object(kori.claude_code, "responder", side_effect=responder_falso):
+            kori.Conversacion().conversar("Cambia valor a 2", "claude_code", eventos.append)
+        registro = kori._datos_flujo()["actual"]["archivos"][str(archivo.resolve())]
+        self.assertEqual(registro["esperado_sha256"], kori._hash_archivo(archivo))
+        estado_f = kori.revertir_flujo(True)
+        self.assertEqual(estado_f["sesion"]["fase"], "revertido")
+        self.assertEqual(archivo.read_text(encoding="utf-8"), original)
+
     def test_conversacion_se_enruta_al_cli_y_guarda_respuesta(self):
         path_datos = kori.DATA
         path_datos.mkdir(parents=True)

@@ -1,8 +1,9 @@
-"""Búsqueda léxica local y trazable para las fuentes del taller.
+"""Búsqueda léxica local y trazable para fuentes y archivos del usuario.
 
-No hace llamadas de red ni requiere embeddings. La consulta usa FTS5 si SQLite
-lo ofrece y conserva un camino léxico cuando la extensión no está disponible.
+Usa FTS5 cuando SQLite lo ofrece, con fallback acotado; no hace llamadas de red
+ni requiere embeddings. La expansión es explícita y heurística, nunca certifica hechos.
 """
+import heapq
 import re
 import sqlite3
 
@@ -15,6 +16,38 @@ _STOP = frozenset({
     "fue", "ha", "hay", "la", "las", "lo", "los", "me", "mi", "o", "para", "pero", "por",
     "que", "se", "sin", "su", "sus", "te", "tu", "tus", "un", "una", "uno", "y", "ya",
 })
+
+# Expansión técnica pequeña, local y auditable. Las relaciones se acumulan: un
+# concepto que aparece en dos grupos no pierde sinónimos del grupo anterior.
+_CONCEPTOS = (
+    ("seguridad", "proteccion", "ciberseguridad", "security"),
+    ("autenticacion", "login", "identificacion", "inicio-sesion"),
+    ("contrasena", "clave", "password"),
+    ("router", "enrutador"),
+    ("switch", "conmutador"),
+    ("fibra", "optica", "fibra-optica"),
+    ("rendimiento", "performance", "desempeno"),
+    ("error", "falla", "fallo", "problema", "incidencia"),
+    ("actualizar", "modificar", "cambiar", "editar"),
+    ("guardar", "almacenar", "persistir"),
+    ("buscar", "encontrar", "localizar", "recuperar"),
+    ("ruta", "camino", "trayecto", "route"),
+    ("enviar", "transmitir", "transportar"),
+    ("base", "datos", "database", "bd"),
+    ("velocidad", "tasa", "throughput", "rendimiento"),
+)
+_expansion = {}
+for _grupo in _CONCEPTOS:
+    _palabras = {palabra for frase in _grupo for palabra in frase.split("-")}
+    for _palabra in _palabras:
+        _expansion.setdefault(_palabra, set()).update(_palabras - {_palabra})
+_EXPANSION = {palabra: tuple(sorted(variantes)) for palabra, variantes in _expansion.items()}
+
+_METODO_FRAGMENTOS = "Híbrida local: coincidencia léxica + expansión de conceptos + similitud de n-gramas."
+_METODO_FUENTES = "Híbrida local: FTS5/BM25 + coincidencia léxica + expansión de conceptos técnicos + similitud de n-gramas."
+_AVISO = ("La búsqueda se ejecuta localmente y no hace llamadas de red; los resultados pueden enviarse al modelo "
+          "elegido cuando Kori los usa. La expansión es heurística, no embeddings. Las coincidencias orientan, "
+          "no verifican hechos: cita archivo/página/línea y comprueba el contexto.")
 
 
 def terminos(consulta, limite=8):
@@ -35,20 +68,79 @@ def terminos(consulta, limite=8):
     return tuple(salida)
 
 
+def _expandir(palabras, limite=32):
+    salida = list(palabras)
+    vistos = set(salida)
+    for palabra in palabras:
+        for variante in _EXPANSION.get(palabra, ()):
+            if variante not in vistos:
+                salida.append(variante)
+                vistos.add(variante)
+                if len(salida) >= limite:
+                    return tuple(salida)
+    return tuple(salida)
+
+
+def _trigramas(texto):
+    limpio = " " + " ".join(_TOKEN.findall(documentos.normalizar(texto))) + " "
+    return {limpio[i:i + 3] for i in range(len(limpio) - 2)}
+
+
+def _similitud_con(trigramas_consulta, texto):
+    if not trigramas_consulta:
+        return 0.0
+    trigramas_texto = _trigramas(texto)
+    return len(trigramas_consulta & trigramas_texto) / len(trigramas_consulta)
+
+
+def _similitud_local(a, b):
+    """Compatibilidad interna: cobertura de trigramas de la consulta en el texto."""
+    return _similitud_con(_trigramas(a), b)
+
+
+def _limite_resultados(limite):
+    try:
+        return max(1, min(int(limite), 50))
+    except (TypeError, ValueError):
+        return 12
+
+
+def _ofrecer(heap, maximo, calidad, orden, resultado, secuencia):
+    """Mantiene solo los mejores N resultados; evita retener cada línea del corpus."""
+    entrada = (calidad, -secuencia, orden, resultado)
+    if len(heap) < maximo:
+        heapq.heappush(heap, entrada)
+    elif (calidad, -secuencia) > (heap[0][0], heap[0][1]):
+        heapq.heapreplace(heap, entrada)
+
+
+def _frase(tokens, palabras):
+    """Indica si la secuencia de términos aparece contigua y en el mismo orden."""
+    n = len(palabras)
+    if not n or n > len(tokens):
+        return False
+    frase = tuple(palabras)
+    return any(tuple(tokens[i:i + n]) == frase for i in range(len(tokens) - n + 1))
+
+
 def _candidatas(conexion, trabajo, palabras):
     expresion = " OR ".join('"' + p.replace('"', '""') + '"' for p in palabras)
     try:
-        return conexion.execute(
+        filas = conexion.execute(
             "SELECT f.*, bm25(fuentes_fts) AS ranking_fts "
             "FROM fuentes f JOIN fuentes_fts ON fuentes_fts.rowid=f.rowid "
             "WHERE fuentes_fts MATCH ? AND f.trabajo=? "
             "ORDER BY ranking_fts LIMIT 100",
             (expresion, trabajo),
         ).fetchall()
+        if filas:
+            return filas
+        # Sin coincidencias FTS, habilitar una pasada acotada de similitud local.
+        return conexion.execute("SELECT * FROM fuentes WHERE trabajo=? ORDER BY rowid LIMIT 500", (trabajo,)).fetchall()
     except sqlite3.OperationalError:
         # SQLite sin FTS5: mantener disponibilidad con el mismo aislamiento por expediente.
         return conexion.execute(
-            "SELECT * FROM fuentes WHERE trabajo=? ORDER BY rowid", (trabajo,)
+            "SELECT * FROM fuentes WHERE trabajo=? ORDER BY rowid LIMIT 500", (trabajo,)
         ).fetchall()
 
 
@@ -62,34 +154,80 @@ def _ranking_fts(fila):
         return 0.0
 
 
-def buscar(conexion, trabajo, consulta):
-    """Devuelve líneas con procedencia, ordenadas por coincidencia y ranking FTS."""
+def buscar_fragmentos(fragmentos, consulta, limite=12):
+    """Busca en textos locales de archivos y devuelve ruta/línea como procedencia."""
     palabras = terminos(consulta)
     if not palabras:
         raise ValueError("Escribe al menos un término útil para buscar.")
+    maximo = _limite_resultados(limite)
+    expandidas = _expandir(palabras)
+    alternativas = set(expandidas) - set(palabras)
+    trigramas_consulta = _trigramas(" ".join(palabras))
+    heap, secuencia = [], 0
 
-    resultados = []
-    for fuente in _candidatas(conexion, trabajo, palabras):
+    for fragmento in fragmentos:
+        if not isinstance(fragmento, dict):
+            continue
+        archivo = str(fragmento.get("archivo") or "")
+        texto = str(fragmento.get("texto") or "")
+        for linea, parrafo in enumerate(texto.splitlines(), 1):
+            tokens = _TOKEN.findall(documentos.normalizar(parrafo))
+            presentes = set(tokens)
+            coincidencias = sum(p in presentes for p in palabras)
+            expansion = sum(p in presentes for p in alternativas)
+            similitud = _similitud_con(trigramas_consulta, parrafo)
+            if not coincidencias and not expansion and similitud < 0.18:
+                continue
+            frase = _frase(tokens, palabras)
+            resultado = {"archivo": archivo, "linea": linea, "extracto": parrafo[:1000],
+                         "coincidencias": coincidencias,
+                         "cobertura": round(min(1.0, (coincidencias + .45 * expansion) / len(palabras)), 3),
+                         "similitud_local": round(similitud, 3), "terminos_expandido": expansion}
+            orden = (-coincidencias, -expansion, -int(frase), -similitud, archivo.casefold(), linea)
+            _ofrecer(heap, maximo, (coincidencias, expansion, int(frase), similitud), orden, resultado, secuencia)
+            secuencia += 1
+
+    mejores = sorted(heap, key=lambda x: x[2])
+    return {"resultados": [x[3] for x in mejores], "metodo": _METODO_FRAGMENTOS}
+
+
+def buscar(conexion, trabajo, consulta):
+    """Recuperación híbrida local: FTS5, términos, expansión técnica y n-gramas."""
+    palabras = terminos(consulta)
+    if not palabras:
+        raise ValueError("Escribe al menos un término útil para buscar.")
+    expandidas = _expandir(palabras)
+    alternativas = set(expandidas) - set(palabras)
+    trigramas_consulta = _trigramas(" ".join(palabras))
+    heap, secuencia = [], 0
+
+    for fuente in _candidatas(conexion, trabajo, expandidas):
         ranking = _ranking_fts(fuente)
-        for linea, parrafo in enumerate(fuente["texto"].splitlines(), 1):
+        for linea, parrafo in enumerate(str(fuente["texto"] or "").splitlines(), 1):
             tokens = _TOKEN.findall(documentos.normalizar(parrafo))
             presentes = set(tokens)
             coincidencias = sum(palabra in presentes for palabra in palabras)
-            if not coincidencias:
+            expansion = sum(palabra in presentes for palabra in alternativas)
+            similitud = _similitud_con(trigramas_consulta, parrafo)
+            if not coincidencias and not expansion and similitud < 0.18:
                 continue
-            frase = any(tokens[i:i + len(palabras)] == list(palabras)
-                        for i in range(max(0, len(tokens) - len(palabras) + 1)))
+            frase = _frase(tokens, palabras)
+            cobertura = min(1.0, (coincidencias + .45 * expansion) / len(palabras))
             resultado = {
                 "fuente": fuente["id"], "archivo": fuente["nombre"], "pagina": fuente["pagina"],
                 "linea": linea, "extracto": parrafo[:1600], "coincidencias": coincidencias,
-                "cobertura": round(coincidencias / len(palabras), 3),
+                "cobertura": round(cobertura, 3), "similitud_local": round(similitud, 3),
+                "terminos_expandido": expansion,
             }
-            resultados.append((coincidencias, frase, ranking, resultado))
+            orden = (-coincidencias, -expansion, -int(frase), -similitud, ranking,
+                     resultado["archivo"].casefold(), resultado["pagina"] or 0, linea)
+            calidad = (coincidencias, expansion, int(frase), similitud, -ranking)
+            _ofrecer(heap, 12, calidad, orden, resultado, secuencia)
+            secuencia += 1
 
-    resultados.sort(key=lambda x: (
-        -x[0], -int(x[1]), x[2], x[3]["archivo"].casefold(), x[3]["pagina"] or 0, x[3]["linea"],
-    ))
+    mejores = sorted(heap, key=lambda x: x[2])
     return {
-        "resultados": [r[3] for r in resultados[:12]],
-        "aviso": "Coincidencias léxicas, no verificación de hechos. Cita archivo/página/línea y no inventes lo que no aparece.",
+        "resultados": [x[3] for x in mejores],
+        "metodo": _METODO_FUENTES,
+        "aviso": _AVISO,
     }

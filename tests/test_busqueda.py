@@ -57,6 +57,41 @@ class TestBusqueda(unittest.TestCase):
         self.assertEqual(resultado["linea"], 2)
         self.assertEqual(resultado["coincidencias"], 3)
 
+    def test_busqueda_hibrida_expande_sinonimos_y_cita_origen(self):
+        self.importar("acceso.txt", "La autenticación de usuarios valida sus credenciales antes de iniciar una sesión.")
+        resultado = self.buscar("login")
+        self.assertEqual(resultado[0]["archivo"], "acceso.txt")
+        self.assertGreater(resultado[0]["terminos_expandido"], 0)
+        self.assertIn("Híbrida local", taller.Taller(self.temporal.name).accion(
+            {"accion": "buscar", "trabajo": self.trabajo, "consulta": "login"})["metodo"])
+
+    def test_busqueda_hibrida_de_fragmentos_locales_devuelve_linea(self):
+        resultado = busqueda.buscar_fragmentos([
+            {"archivo": "auth.py", "texto": "def validar():\n    autenticacion(usuario)"}], "login")
+        self.assertEqual(resultado["resultados"][0]["archivo"], "auth.py")
+        self.assertEqual(resultado["resultados"][0]["linea"], 2)
+        self.assertIn("conceptos", resultado["metodo"])
+
+    def test_frase_exacta_detecta_orden_y_mejora_el_ranking(self):
+        consulta = ("cobre", "plata")
+        self.assertTrue(busqueda._frase(["cobre", "plata"], consulta))
+        self.assertTrue(busqueda._frase(["antes", "cobre", "plata", "después"], consulta))
+        self.assertFalse(busqueda._frase(["plata", "cobre"], consulta))
+        self.assertFalse(busqueda._frase(["cobre"], consulta))
+        resultado = busqueda.buscar_fragmentos([
+            {"archivo": "inverso.txt", "texto": "plata cobre"},
+            {"archivo": "exacto.txt", "texto": "cobre plata"},
+        ], "cobre plata")
+        self.assertEqual(resultado["resultados"][0]["archivo"], "exacto.txt")
+
+    def test_expansion_acumula_conceptos_compartidos_y_limita_top_k(self):
+        expandidas = set(busqueda._expandir(("rendimiento",)))
+        self.assertTrue({"performance", "desempeno", "velocidad", "throughput", "tasa"} <= expandidas)
+        texto = "\n".join(f"Fibra óptica medida en el tramo {i}." for i in range(1200))
+        resultado = busqueda.buscar_fragmentos([{"archivo": "mediciones.txt", "texto": texto}], "fibra", 7)
+        self.assertEqual(len(resultado["resultados"]), 7)
+        self.assertEqual([r["linea"] for r in resultado["resultados"]], list(range(1, 8)))
+
     def test_fallback_lexico_cuando_no_hay_fts5(self):
         class Cursor:
             def fetchall(self):
