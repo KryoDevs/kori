@@ -32,10 +32,13 @@ def main() -> int:
     )
     sys.stdout.write(resultado.stdout)
     if resultado.returncode:
-        lineas = [linea for linea in resultado.stdout.splitlines() if linea.strip()][-40:]
-        for linea in lineas:
-            segura = linea.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-            print(f"::error title=unittest failure::{segura}")
+        lineas = resultado.stdout.splitlines()
+        inicio = next(
+            (indice for indice, linea in enumerate(lineas) if linea.startswith("=")), max(0, len(lineas) - 40)
+        )
+        detalle = "\n".join(lineas[inicio:])[-12_000:]
+        segura = detalle.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error title=unittest diagnostics::{segura}")
     return resultado.returncode
 
 
