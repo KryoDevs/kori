@@ -26,9 +26,17 @@ let agentes = [
   { id: 'revisor', nombre: 'Revisor crítico', rol: 'revisor', proveedor: 'local', modelo: '', enfoque: '' },
 ];
 const sessionId = 'a'.repeat(32);
+const interruptedId = 'b'.repeat(32);
+const interruptedStepIds = ['c'.repeat(32), 'd'.repeat(32), 'e'.repeat(32)];
 let sesiones = [];
 let detalle = null;
 const requests = [];
+const confirmacionesUsuario = [];
+let respuestasConfirmacion = [];
+w.confirm = (mensaje) => {
+  confirmacionesUsuario.push(mensaje);
+  return respuestasConfirmacion.length ? respuestasConfirmacion.shift() : true;
+};
 const stateCowork = () => ({
   agentes, roles, sesiones, sesion_activa: '', modelos_locales: ['qwen3:4b-instruct', 'qwen2.5-coder:7b'],
   modelo_local_global: 'qwen3:4b-instruct', modelos_nube: ['claude-haiku-5-5', 'claude-sonnet-5-5'],
@@ -53,7 +61,10 @@ w.fetch = async (url, opts = {}) => {
   if (url === '/api/tareas') return respuesta([]);
   if (url === '/api/historial') return respuesta([]);
   if (url === '/api/cowork' && (opts.method || 'GET') === 'GET') return respuesta(stateCowork());
-  if (url === `/api/cowork?id=${sessionId}`) return respuesta(detalle || { error: 'missing' });
+  if (url.startsWith('/api/cowork?id=')) {
+    const id = decodeURIComponent(url.split('=')[1] || '');
+    return respuesta(detalle?.id === id ? detalle : { error: 'missing' });
+  }
   if (url === '/api/cowork' && body.accion === 'guardar_agentes') {
     agentes = body.agentes;
     return respuesta({ ok: true, agentes });
@@ -62,6 +73,43 @@ w.fetch = async (url, opts = {}) => {
   if (url === '/api/cowork' && body.accion === 'eliminar_sesion') {
     sesiones = sesiones.filter((s) => s.id !== body.id); detalle = null;
     return respuesta({ ok: true });
+  }
+  if (url === '/api/cowork' && body.accion === 'reanudar') {
+    const pasosAnteriores = detalle.pasos;
+    const ambiguo = pasosAnteriores[1];
+    const pendiente = pasosAnteriores[2];
+    const intentosPrevios = [{ estado: 'interrumpido', salida: ambiguo.salida, error: ambiguo.error || '' }];
+    const eventos = [
+      { t: 'cowork_inicio', sesion_id: interruptedId, total: 3, reanudada: true },
+      { t: 'cowork_agente_inicio', sesion_id: interruptedId, paso_id: ambiguo.id, numero: 2, total: 3,
+        nombre: ambiguo.nombre, rol: ambiguo.rol_nombre, proveedor: ambiguo.proveedor, modelo: ambiguo.modelo,
+        sistema: 'Sistema reanudado.', entrada: 'Contexto reanudado.', entrada_caracteres: 20,
+        entrada_sha256: '4'.repeat(64), intentos: 2, intentos_previos: intentosPrevios },
+      { t: 'cowork_token', paso_id: ambiguo.id, v: 'Respuesta cloud nueva' },
+      { t: 'cowork_agente_fin', sesion_id: interruptedId, paso_id: ambiguo.id, estado: 'completado',
+        salida: 'Respuesta cloud nueva', salida_caracteres: 21, salida_sha256: '5'.repeat(64) },
+      { t: 'cowork_agente_inicio', sesion_id: interruptedId, paso_id: pendiente.id, numero: 3, total: 3,
+        nombre: pendiente.nombre, rol: pendiente.rol_nombre, proveedor: pendiente.proveedor, modelo: pendiente.modelo,
+        sistema: 'Sistema local.', entrada: 'Aportes previos.', entrada_caracteres: 17,
+        entrada_sha256: '6'.repeat(64), intentos: 1, intentos_previos: [] },
+      { t: 'cowork_token', paso_id: pendiente.id, v: 'Respuesta local nueva' },
+      { t: 'cowork_agente_fin', sesion_id: interruptedId, paso_id: pendiente.id, estado: 'completado',
+        salida: 'Respuesta local nueva', salida_caracteres: 21, salida_sha256: '7'.repeat(64) },
+      { t: 'cowork_fin', sesion_id: interruptedId, estado: 'completado', resultado_sha256: '8'.repeat(64) },
+      { t: 'fin' },
+    ];
+    detalle = { ...detalle, estado: 'completado', error: '', pasos: [
+      { ...pasosAnteriores[0] },
+      { ...ambiguo, estado: 'completado', intentos: 2, intentos_previos: intentosPrevios,
+        salida: 'Respuesta cloud nueva', salida_caracteres: 21, salida_sha256: '5'.repeat(64) },
+      { ...pendiente, estado: 'completado', intentos: 1, intentos_previos: [],
+        salida: 'Respuesta local nueva', salida_caracteres: 21, salida_sha256: '7'.repeat(64) },
+    ] };
+    sesiones = [{ id: interruptedId, creado: detalle.creado, estado: 'completado', objetivo: detalle.objetivo,
+      pasos: detalle.pasos.map(({ sistema, entrada, salida, ...p }) => p) }];
+    let i = 0;
+    return { ok: true, body: { getReader: () => ({ read: async () => i >= eventos.length
+      ? { done: true } : { done: false, value: new TextEncoder().encode(`${JSON.stringify(eventos[i++])}\n`) } }) } };
   }
   if (url === '/api/cowork' && body.accion === 'iniciar') {
     const pasos = agentes.map((a, i) => ({
@@ -103,6 +151,7 @@ w.fetch = async (url, opts = {}) => {
   return respuesta({ ok: true });
 };
 w.eval(fs.readFileSync(path.join(root, 'static/voz.js'), 'utf8'));
+w.eval(fs.readFileSync(path.join(root, 'static/cowork-ui.js'), 'utf8'));
 w.eval(fs.readFileSync(path.join(root, 'static/app.js'), 'utf8'));
 const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
 
@@ -165,6 +214,46 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
   $('btnCoworkEliminar').click(); await tick(); await tick();
   assert(requests.some(([url, body]) => url === '/api/cowork' && body.accion === 'eliminar_sesion'));
 
-  console.log('OK: Cowork administra agentes, exige consentimiento Anthropic, transmite pasos y conserva/elimina el registro local.');
+  const pasosInterrumpidos = [
+    { id: interruptedStepIds[0], nombre: 'Analista', rol: 'analista', rol_nombre: roles[0].nombre,
+      proveedor: 'local', modelo: 'qwen3:4b-instruct', estado: 'completado', intentos: 1, intentos_previos: [],
+      salida: 'Resultado completado que no se repite', salida_caracteres: 36, salida_sha256: 'a'.repeat(64),
+      sistema: 'Sistema analista.', entrada: 'Objetivo original.', entrada_caracteres: 18, entrada_sha256: '1'.repeat(64) },
+    { id: interruptedStepIds[1], nombre: 'Especialista', rol: 'especialista', rol_nombre: roles[1].nombre,
+      proveedor: 'anthropic', modelo: 'claude-haiku-5-5', estado: 'interrumpido', intentos: 1, intentos_previos: [],
+      salida: 'Fragmento ambiguo', salida_caracteres: 17, salida_sha256: 'b'.repeat(64),
+      sistema: 'Sistema especialista.', entrada: 'Aporte analista.', entrada_caracteres: 16, entrada_sha256: '2'.repeat(64) },
+    { id: interruptedStepIds[2], nombre: 'Revisor', rol: 'revisor', rol_nombre: roles[2].nombre,
+      proveedor: 'local', modelo: 'qwen3:4b-instruct', estado: 'pendiente', intentos: 0, intentos_previos: [],
+      salida: '', salida_caracteres: 0, salida_sha256: '', sistema: '', entrada: '',
+      entrada_caracteres: 0, entrada_sha256: '' },
+  ];
+  detalle = { id: interruptedId, creado: '2026-11-17T13:00:00Z', estado: 'interrumpido',
+    objetivo: 'Reanudar una sesión con seguridad.', pasos: pasosInterrumpidos, error: 'Se perdió la conexión.' };
+  sesiones = [{ id: interruptedId, creado: detalle.creado, estado: 'interrumpido', objetivo: detalle.objetivo }];
+  $('btnCowork').click(); await tick(); await tick();
+  const botonReanudar = () => $('coHistorial').querySelector('.co-reanudar');
+  assert(botonReanudar(), 'las sesiones interrumpidas ofrecen reanudar');
+  respuestasConfirmacion = [false];
+  botonReanudar().click(); await tick(); await tick();
+  assert(confirmacionesUsuario.at(-1).includes('quedó ambiguo'));
+  assert(!requests.some(([url, body]) => url === '/api/cowork' && body.accion === 'reanudar'),
+    'rechazar el reintento ambiguo no inicia la sesión');
+
+  respuestasConfirmacion = [true, true];
+  botonReanudar().click();
+  await tick(); await tick(); await tick(); await tick(); await tick(); await tick();
+  const peticionReanudacion = requests.find(([url, body]) => url === '/api/cowork' && body.accion === 'reanudar');
+  assert(peticionReanudacion);
+  assert.equal(peticionReanudacion[1].confirmar_reintento_interrumpido, true);
+  assert.equal(peticionReanudacion[1].confirmar_nube, true);
+  assert(confirmacionesUsuario.at(-2).includes('quedó ambiguo'));
+  assert(confirmacionesUsuario.at(-1).includes('Anthropic'));
+  assert($('coPasos').textContent.includes('Resultado completado que no se repite'));
+  assert($('coPasos').textContent.includes('Intentos anteriores conservados (1)'));
+  assert($('coRegistroDetalle').textContent.includes('Respuesta cloud nueva'));
+  assert.equal(sesiones[0].estado, 'completado');
+
+  console.log('OK: Cowork administra agentes, exige consentimiento Anthropic, conserva pasos y reanuda con confirmaciones.');
   w.close();
 })().catch((e) => { console.error(e); w.close(); process.exitCode = 1; });

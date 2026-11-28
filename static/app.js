@@ -42,7 +42,9 @@ const guardado = {
   poner(k, v) { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } },
 };
 
-const estado = { info: null, proyectos: [], tareas: [], cerebro: 'local', ocupado: false, abortar: null, voz: false };
+const estado = { info: null, proyectos: [], tareas: [], cerebro: 'local', ocupado: false, abortar: null, voz: false,
+  conversacionId: '', conversaciones: [], idsConversaciones: [], retencionConversaciones: 30, revisionBorrador: 0,
+  hidratando: true, subidasAdjuntos: 0, generacionConversacion: 0, historialMensajes: [], edicion: null };
 
 /* ------------------------------------------------------------ Markdown */
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -125,14 +127,65 @@ cajaMensajes.addEventListener('scroll', () => {
 
 function ocultarBienvenida() { $('bienvenida').hidden = true; }
 
-function burbujaUsuario(texto, archivos = []) {
+function burbujaUsuario(texto, archivos = [], mensajeId = '') {
   ocultarBienvenida();
   const burbuja = el('div', { class: 'burbuja' }, el('span', { text: texto }));
   if (archivos.length) {
     burbuja.append(el('div', { class: 'adjuntos-msg', 'aria-label': 'Archivos adjuntos' },
       ...archivos.map((a) => el('span', { text: `📎 ${a.nombre}` }))));
   }
-  cajaMensajes.append(el('div', { class: 'msj yo' }, burbuja));
+  const nodo = el('div', { class: 'msj yo' }, burbuja);
+  if (mensajeId) agregarBotonEditarMensaje(nodo, mensajeId);
+  cajaMensajes.append(nodo);
+  return nodo;
+}
+
+function agregarBotonEditarMensaje(nodo, mensajeId) {
+  if (!nodo || !mensajeId || nodo.querySelector('.editar-mensaje')) return;
+  nodo.append(el('button', { class: 'btn fantasma editar-mensaje', type: 'button',
+    text: 'Editar y reenviar', 'aria-label': 'Editar y reenviar este mensaje',
+    onclick: () => prepararEdicionMensaje(mensajeId) }));
+}
+
+function prepararEdicionMensaje(mensajeId) {
+  if (estado.ocupado || estado.hidratando || estado.subidasAdjuntos) return;
+  const indice = estado.historialMensajes.findIndex((m) => m.role === 'user' && m.id === mensajeId);
+  if (indice < 0) { $('notaPie').textContent = 'No encontré ese mensaje en la vista actual. Recarga el historial e inténtalo de nuevo.'; return; }
+  if (estado.edicion?.id === mensajeId) { cancelarEdicionMensaje(); return; }
+  const mensaje = estado.historialMensajes[indice];
+  const hayBorrador = entrada.value.trim() || adjuntosPendientes.length;
+  if (hayBorrador && !window.confirm('¿Reemplazar el borrador actual por una copia editable de este mensaje?')) return;
+  estado.edicion = {
+    id: mensajeId,
+    indice,
+    conversacionId: estado.conversacionId,
+    borradorPrevio: { texto: entrada.value, archivos: [...adjuntosPendientes] },
+  };
+  entrada.value = String(mensaje.content || '');
+  adjuntosPendientes = (mensaje.archivos || []).map((a) => ({
+    id: a.id, nombre: a.nombre || 'Archivo adjunto', paginas: Number(a.paginas) || 0,
+  }));
+  cambioBorrador();
+  ajustarAlto();
+  pintarAdjuntosPendientes();
+  $('notaPie').replaceChildren(document.createTextNode(
+    'Al reenviar se creará una rama desde este turno; las respuestas posteriores quedarán intactas en la conversación original. '
+  ), el('button', { class: 'btn fantasma', type: 'button', text: 'Cancelar edición', onclick: cancelarEdicionMensaje }));
+  actualizarBotonEnviar();
+  entrada.focus();
+}
+
+function cancelarEdicionMensaje() {
+  if (!estado.edicion) return;
+  const anterior = estado.edicion.borradorPrevio;
+  estado.edicion = null;
+  entrada.value = anterior?.texto || '';
+  adjuntosPendientes = anterior?.archivos || [];
+  cambioBorrador();
+  ajustarAlto();
+  pintarAdjuntosPendientes();
+  $('notaPie').textContent = '';
+  actualizarBotonEnviar();
 }
 
 function panelTransparencia(t) {
@@ -341,7 +394,7 @@ function tarjetaConfirmar(ev) {
 
   const responder = async (aprobado) => {
     tarjeta.querySelectorAll('button').forEach((b) => { b.disabled = true; });
-    try { await api('/api/confirmar', { id: ev.id, aprobado }); } catch { /* el flujo avisará */ }
+    try { await api('/api/confirmar', { id: ev.id, aprobado, conversacion_id: estado.conversacionId }); } catch { /* el flujo avisará */ }
     tarjeta.remove();
   };
   const tarjeta = el('div', { class: 'confirma', role: 'group', 'aria-label': titulos[ev.nombre] },
@@ -372,7 +425,7 @@ function pintarHistorial(mensajes) {
   let cuerpo = null;
   const fichas = {};
   for (const m of mensajes) {
-    if (m.role === 'user') { burbujaUsuario(m.content, m.archivos || []); cuerpo = null; skillDelTurno = m.skill || null; }
+    if (m.role === 'user') { burbujaUsuario(m.content, m.archivos || [], m.id || ''); cuerpo = null; skillDelTurno = m.skill || null; }
     else if (m.role === 'assistant') {
       if (!cuerpo) cuerpo = turnoKori(m.cerebro, skillDelTurno);
       if ((m.content || '').trim()) {
@@ -400,14 +453,140 @@ const EXT_ARCHIVOS = new Set(['docx', 'txt', 'md', 'bib', 'pdf', 'png', 'jpg', '
 const MAX_ADJUNTOS_POR_MENSAJE = 5;
 const MAX_ARCHIVO_BYTES = 1_000_000;
 let adjuntosPendientes = [];
+const BORRADOR_PREFIJO = 'kori-borrador-v1:';
+const RESERVA_BORRADOR_PREFIJO = 'kori-borrador-reserva-v1:';
+const CONVERSACION_TAB_KEY = 'kori-conversacion-v1';
+
+function claveBorrador(id = estado.conversacionId) { return `${BORRADOR_PREFIJO}${id || 'actual'}`; }
+function claveReservaBorrador(id = estado.conversacionId) { return `${RESERVA_BORRADOR_PREFIJO}${id || 'actual'}`; }
+function guardarConversacionTab(id) {
+  estado.conversacionId = id || '';
+  try {
+    if (estado.conversacionId) sessionStorage.setItem(CONVERSACION_TAB_KEY, estado.conversacionId);
+    else sessionStorage.removeItem(CONVERSACION_TAB_KEY);
+  } catch { /* almacenamiento de sesión opcional */ }
+}
+function leerConversacionTab() {
+  try { return sessionStorage.getItem(CONVERSACION_TAB_KEY) || ''; }
+  catch { return ''; }
+}
+function actualizarBotonEnviar() {
+  btnEnviar.disabled = estado.hidratando || estado.subidasAdjuntos > 0;
+  btnEnviar.textContent = estado.ocupado ? 'Detener' : estado.edicion ? 'Reenviar en una rama' : 'Enviar';
+  btnEnviar.classList.toggle('primario', !estado.ocupado);
+  btnEnviar.classList.toggle('linea', estado.ocupado);
+}
+function fijarHidratacion(activa) {
+  estado.hidratando = activa;
+  entrada.disabled = activa;
+  actualizarBotonEnviar();
+  actualizarPermisosArchivos();
+}
+function guardarBorradorEn(id, texto, archivos) {
+  try {
+    const borrador = { texto: String(texto || ''), archivos: archivos.map((a) => a.id).slice(0, MAX_ADJUNTOS_POR_MENSAJE) };
+    const clave = claveBorrador(id);
+    if (!borrador.texto && !borrador.archivos.length) sessionStorage.removeItem(clave);
+    else sessionStorage.setItem(clave, JSON.stringify(borrador));
+  } catch { /* almacenamiento de sesión opcional */ }
+}
+function guardarBorrador() { guardarBorradorEn(estado.conversacionId, entrada.value, adjuntosPendientes); }
+function guardarBorradorReserva(id, borrador) {
+  try {
+    const valor = { texto: borrador.texto || '', archivos: borrador.archivos.map((a) => a.id).slice(0, MAX_ADJUNTOS_POR_MENSAJE) };
+    sessionStorage.setItem(claveReservaBorrador(id), JSON.stringify(valor));
+  } catch { /* almacenamiento de sesión opcional */ }
+}
+function cambioBorrador() { estado.revisionBorrador += 1; guardarBorrador(); }
+
+function actualizarContadorHistorial() {
+  $('btnHistorial').textContent = estado.conversaciones.length ? `Historial (${estado.conversaciones.length})` : 'Historial';
+}
+
+function limpiarBorradoresObsoletos() {
+  try {
+    const conservados = new Set([estado.conversacionId, ...(estado.idsConversaciones || []), ...estado.conversaciones.map((c) => c.id)].filter(Boolean));
+    if (!estado.conversacionId) conservados.add('actual');
+    for (let i = sessionStorage.length - 1; i >= 0; i -= 1) {
+      const clave = sessionStorage.key(i);
+      const prefijo = clave?.startsWith(BORRADOR_PREFIJO) ? BORRADOR_PREFIJO
+        : clave?.startsWith(RESERVA_BORRADOR_PREFIJO) ? RESERVA_BORRADOR_PREFIJO : '';
+      if (prefijo && !conservados.has(clave.slice(prefijo.length))) sessionStorage.removeItem(clave);
+    }
+  } catch { /* almacenamiento de sesión opcional */ }
+}
+
+async function restaurarBorrador(id = estado.conversacionId) {
+  const generacion = estado.generacionConversacion;
+  const revision = estado.revisionBorrador;
+  let borrador;
+  try { borrador = JSON.parse(sessionStorage.getItem(claveBorrador(id)) || 'null'); } catch { borrador = null; }
+  const texto = borrador && typeof borrador.texto === 'string' ? borrador.texto.slice(0, 30_000) : '';
+  const ids = Array.isArray(borrador?.archivos)
+    ? borrador.archivos.filter((archivoId) => typeof archivoId === 'string').slice(0, MAX_ADJUNTOS_POR_MENSAJE) : [];
+  let archivosRestaurados = [];
+  if (ids.length) {
+    try {
+      const d = await api('/api/archivos');
+      const porId = new Map((d.archivos || []).map((a) => [a.id, a]));
+      archivosRestaurados = ids.map((archivoId) => porId.get(archivoId)).filter(Boolean)
+        .map((a) => ({ id: a.id, nombre: a.nombre, paginas: a.paginas }));
+    } catch { archivosRestaurados = []; }
+  }
+  if (generacion !== estado.generacionConversacion || id !== estado.conversacionId
+      || revision !== estado.revisionBorrador) return false;
+  entrada.value = texto;
+  adjuntosPendientes = archivosRestaurados;
+  ajustarAlto();
+  pintarAdjuntosPendientes();
+  if (ids.length > archivosRestaurados.length) {
+    $('notaPie').textContent = 'Algunos adjuntos del borrador ya no están en la biblioteca local; vuelve a adjuntarlos antes de enviar.';
+  } else if (texto || archivosRestaurados.length) {
+    $('notaPie').textContent = 'Restauré el borrador de esta pestaña. Revisa el destino de datos antes de enviarlo.';
+  }
+  return true;
+}
+
+async function restaurarBorradorReserva() {
+  if (estado.ocupado || estado.hidratando || estado.subidasAdjuntos) return;
+  const conversacion = estado.conversacionId;
+  const generacion = estado.generacionConversacion;
+  let borrador;
+  try { borrador = JSON.parse(sessionStorage.getItem(claveReservaBorrador(conversacion)) || 'null'); } catch { borrador = null; }
+  if (!borrador) return;
+  if ((entrada.value.trim() || adjuntosPendientes.length)
+      && !window.confirm('¿Reemplazar el borrador actual? El borrador que guardaste al enviar permanece en esta pestaña.')) return;
+  const revision = estado.revisionBorrador;
+  const ids = Array.isArray(borrador.archivos) ? borrador.archivos.slice(0, MAX_ADJUNTOS_POR_MENSAJE) : [];
+  let archivos = [];
+  if (ids.length) {
+    try {
+      const d = await api('/api/archivos');
+      const porId = new Map((d.archivos || []).map((a) => [a.id, a]));
+      archivos = ids.map((id) => porId.get(id)).filter(Boolean)
+        .map((a) => ({ id: a.id, nombre: a.nombre, paginas: a.paginas }));
+    } catch { /* conserva el texto aunque no se pueda consultar la biblioteca */ }
+  }
+  if (revision !== estado.revisionBorrador || conversacion !== estado.conversacionId
+      || generacion !== estado.generacionConversacion) return;
+  entrada.value = typeof borrador.texto === 'string' ? borrador.texto : '';
+  adjuntosPendientes = archivos;
+  try { sessionStorage.removeItem(claveReservaBorrador(conversacion)); } catch { /* almacenamiento opcional */ }
+  cambioBorrador();
+  ajustarAlto();
+  pintarAdjuntosPendientes();
+  entrada.focus();
+}
 
 function pintarAdjuntosPendientes() {
   const caja = $('adjuntosPendientes');
   caja.hidden = !adjuntosPendientes.length;
   caja.replaceChildren(...adjuntosPendientes.map((a) => el('span', { class: 'archivo-chip' },
-    el('span', { text: a.nombre, title: a.nombre }), el('small', { text: `${a.paginas} pág.` }),
+    el('span', { text: a.nombre, title: a.nombre }), Number(a.paginas) > 0 ? el('small', { text: `${a.paginas} pág.` }) : null,
     el('button', { type: 'button', 'aria-label': `Retirar ${a.nombre} de este mensaje`, title: 'Retirar del próximo mensaje',
-      text: '×', onclick: () => { adjuntosPendientes = adjuntosPendientes.filter((x) => x.id !== a.id); pintarAdjuntosPendientes(); } }))));
+      text: '×', onclick: () => { adjuntosPendientes = adjuntosPendientes.filter((x) => x.id !== a.id); estado.revisionBorrador += 1; pintarAdjuntosPendientes(); } }))));
+  guardarBorrador();
+  actualizarPrivacidadTurno();
 }
 
 async function datosArchivo(file) {
@@ -423,38 +602,63 @@ async function datosArchivo(file) {
 async function subirArchivos(files, adjuntarAlChat = false) {
   const seleccion = [...(files || [])];
   if (!seleccion.length) return;
+  if (adjuntarAlChat && estado.subidasAdjuntos) {
+    $('notaPie').textContent = 'Espera a que termine de procesar los adjuntos actuales.';
+    return;
+  }
   if (adjuntarAlChat && adjuntosPendientes.length + seleccion.length > MAX_ADJUNTOS_POR_MENSAJE) {
     $('notaPie').textContent = `Puedes adjuntar hasta ${MAX_ADJUNTOS_POR_MENSAJE} archivos por mensaje.`;
     return;
   }
+  const conversacionAlSubir = estado.conversacionId;
   const estadoCarga = adjuntarAlChat ? $('notaPie') : $('archivosCargaEstado');
   const subidos = [], errores = [];
-  for (let i = 0; i < seleccion.length; i++) {
-    const file = seleccion[i];
-    estadoCarga.textContent = `Procesando ${i + 1} de ${seleccion.length}: ${file.name}…`;
-    try {
-      const r = await api('/api/archivos', await datosArchivo(file));
-      const adjunto = { id: r.id, nombre: r.nombre, paginas: r.paginas };
-      subidos.push(adjunto);
-      if (adjuntarAlChat) adjuntosPendientes.push(adjunto);
-    } catch (e) { errores.push(`${file.name}: ${e.message}`); }
+  if (adjuntarAlChat) {
+    estado.subidasAdjuntos += 1;
+    actualizarPermisosArchivos();
+    actualizarBotonEnviar();
   }
-  if (adjuntarAlChat) pintarAdjuntosPendientes();
-  if (subidos.length) {
-    estadoCarga.textContent = `${subidos.length} archivo(s) procesado(s) localmente. ${adjuntarAlChat
-      ? 'Quedaron adjuntos al próximo mensaje; también puedes buscarlos en la biblioteca.'
-      : 'El texto extraído ya está en la biblioteca local.'}`;
+  try {
+    for (let i = 0; i < seleccion.length; i++) {
+      const file = seleccion[i];
+      estadoCarga.textContent = `Procesando ${i + 1} de ${seleccion.length}: ${file.name}…`;
+      try {
+        const r = await api('/api/archivos', await datosArchivo(file));
+        subidos.push({ id: r.id, nombre: r.nombre, paginas: r.paginas });
+      } catch (e) { errores.push(`${file.name}: ${e.message}`); }
+    }
+    if (adjuntarAlChat && conversacionAlSubir === estado.conversacionId) {
+      if (subidos.length) {
+        adjuntosPendientes.push(...subidos);
+        estado.revisionBorrador += 1;
+      }
+      pintarAdjuntosPendientes();
+    }
+    if (subidos.length) {
+      estadoCarga.textContent = `${subidos.length} archivo(s) procesado(s) localmente. ${adjuntarAlChat
+        ? 'Quedaron adjuntos al próximo mensaje; también puedes buscarlos en la biblioteca.'
+        : 'El texto extraído ya está en la biblioteca local.'}`;
+    }
+    if (errores.length) estadoCarga.textContent += `${subidos.length ? ' ' : ''}${errores.join(' · ')}`;
+    if (!subidos.length && !errores.length) estadoCarga.textContent = '';
+    if (!adjuntarAlChat && $('dlgArchivos').open) {
+      await listarArchivosBiblioteca().catch((e) => { estadoCarga.textContent = e.message; });
+    }
+  } finally {
+    if (adjuntarAlChat) {
+      estado.subidasAdjuntos = Math.max(0, estado.subidasAdjuntos - 1);
+      actualizarPermisosArchivos();
+      actualizarBotonEnviar();
+    }
   }
-  if (errores.length) estadoCarga.textContent += `${subidos.length ? ' ' : ''}${errores.join(' · ')}`;
-  if (!subidos.length && !errores.length) estadoCarga.textContent = '';
-  if (!adjuntarAlChat && $('dlgArchivos').open) await listarArchivosBiblioteca().catch((e) => { estadoCarga.textContent = e.message; });
 }
 
 function actualizarPermisosArchivos() {
   const soloLectura = estado.info?.permisos === 'lectura';
-  $('btnAdjuntar').disabled = soloLectura;
-  $('archivoChat').disabled = soloLectura;
-  $('archivosSubir').disabled = soloLectura;
+  const bloqueado = soloLectura || estado.hidratando;
+  $('btnAdjuntar').disabled = bloqueado || estado.subidasAdjuntos > 0;
+  $('archivoChat').disabled = bloqueado || estado.subidasAdjuntos > 0;
+  $('archivosSubir').disabled = bloqueado;
 }
 
 async function listarArchivosBiblioteca() {
@@ -548,35 +752,53 @@ function ajustarAlto() {
 
 function ponerOcupado(si) {
   estado.ocupado = si;
-  btnEnviar.textContent = si ? 'Detener' : 'Enviar';
-  btnEnviar.classList.toggle('primario', !si);
-  btnEnviar.classList.toggle('linea', si);
+  actualizarBotonEnviar();
 }
 
 async function enviar(texto) {
+  const textoIndependiente = texto != null && String(texto).trim() !== entrada.value.trim();
+  const preservarBorrador = textoIndependiente && !!(entrada.value.trim() || adjuntosPendientes.length);
   texto = (texto ?? entrada.value).trim();
-  const archivosTurno = [...adjuntosPendientes];
+  const archivosTurno = preservarBorrador ? [] : [...adjuntosPendientes];
+  if (estado.hidratando) { $('notaPie').textContent = 'Espera a que se restaure el borrador y sus adjuntos.'; return; }
+  if (estado.subidasAdjuntos) { $('notaPie').textContent = 'Espera a que termine de procesar los adjuntos antes de enviar.'; return; }
   if ((!texto && !archivosTurno.length) || estado.ocupado) return;
+  if (!estado.conversacionId) { $('notaPie').textContent = 'No se pudo identificar la conversación actual; vuelve a cargar el historial.'; return; }
+  const edicionTurno = estado.edicion?.conversacionId === estado.conversacionId ? estado.edicion : null;
+  if (edicionTurno && preservarBorrador) {
+    $('notaPie').textContent = 'Termina o cancela la edición del mensaje antes de enviar una sugerencia rápida.';
+    return;
+  }
+  if (estado.edicion && !edicionTurno) { estado.edicion = null; actualizarBotonEnviar(); }
   if (!texto) texto = 'Revisa los archivos adjuntos y ayúdame con su contenido.';
   if (estado.cerebro === 'nube' && estado.info?.sin_internet) { ponerCerebro('local'); }
   if (estado.cerebro === 'nube' && !estado.info?.nube.configurada) { abrirAjustes(); return; }
   if (estado.cerebro === 'claude_code') {
     if (estado.info?.sin_internet) { $('notaPie').textContent = 'Claude Code necesita internet; desactiva Sin internet para usarlo.'; return; }
-    if (!estado.info?.claude_code?.instalado) { $('notaPie').textContent = 'Instala Claude Code CLI y ejecuta claude en una terminal para iniciar sesión.'; return; }
+    if (!estado.info?.claude_code?.instalado) { $('notaPie').textContent = 'Instala Claude Code CLI. Kori no comprueba la autenticación hasta que intentes enviar un mensaje.'; return; }
     const proyecto = estado.proyectos.find((p) => p.id === estado.info?.proyecto_activo);
     if (!proyecto?.carpeta_ok) { $('notaPie').textContent = 'Fija un proyecto con carpeta existente en el selector Proyecto.'; $('selProyectoActivo').focus(); return; }
   }
+  const revisionAlEnviar = estado.revisionBorrador;
+  const conversacionAlEnviar = estado.conversacionId;
+  const textoRecuperable = texto;
   hablar.callar();
-  entrada.value = '';
-  ajustarAlto();
-  burbujaUsuario(texto, archivosTurno);
-  const cuerpo = turnoKori(estado.cerebro);
+  if (!preservarBorrador) {
+    entrada.value = '';
+    adjuntosPendientes = [];
+    estado.edicion = null;
+    ajustarAlto();
+    pintarAdjuntosPendientes();
+  }
+  actualizarBotonEnviar();
   // Indicador de espera: aparece cada vez que el modelo está trabajando, con un contador.
+  let nodoUsuario = null;
+  let cuerpo = null;
   let pensando = null;
   let reloj = null;
   const ocultarPensando = () => { clearInterval(reloj); reloj = null; pensando?.remove(); pensando = null; };
   const mostrarPensando = () => {
-    if (pensando) return;
+    if (pensando || !cuerpo) return;
     const t0 = Date.now();
     pensando = el('p', { class: 'pensando', role: 'status', text: 'Pensando…' });
     cuerpo.append(pensando);
@@ -587,8 +809,15 @@ async function enviar(texto) {
         : `Pensando… ${s} s` + (estado.cerebro === 'local' && s >= 8 ? ' · el modelo local está armando la respuesta' : '');
     }, 1000);
   };
-  mostrarPensando();
-  alFinal();
+  const crearVistaTurno = () => {
+    if (cuerpo) return;
+    nodoUsuario = burbujaUsuario(texto, archivosTurno);
+    cuerpo = turnoKori(estado.cerebro);
+    mostrarPensando();
+    alFinal();
+  };
+  if (!edicionTurno) crearVistaTurno();
+  else $('notaPie').textContent = 'Preparando una rama desde el mensaje editado; la conversación original no se modificará.';
   ponerOcupado(true);
 
   let trozo = null;      // div.texto en curso
@@ -604,6 +833,25 @@ async function enviar(texto) {
   const cerrarTrozo = () => { if (trozo) { pintar(); trozo.classList.remove('escribiendo'); trozo = null; crudo = ''; } };
 
   const manejar = (ev) => {
+    if (ev.t === 'rama') {
+      const prefijo = estado.historialMensajes.slice(0, Math.max(0, Number(ev.corte) || 0));
+      estado.generacionConversacion += 1;
+      guardarConversacionTab(ev.conversacion_id);
+      estado.edicion = null;
+      reemplazarVistaConversacion(prefijo);
+      crearVistaTurno();
+      $('notaPie').textContent = 'Rama nueva: las respuestas posteriores permanecen en la conversación original.';
+      return;
+    }
+    if (ev.t === 'mensaje_usuario') {
+      if (!cuerpo) crearVistaTurno();
+      agregarBotonEditarMensaje(nodoUsuario, ev.id);
+      if (!estado.historialMensajes.some((m) => m.id === ev.id)) {
+        estado.historialMensajes.push({ role: 'user', id: ev.id, content: texto,
+          archivos: archivosTurno.map((a) => ({ id: a.id, nombre: a.nombre })) });
+      }
+      return;
+    }
     if (ev.t === 'latido') return;
     if (ev.t === 'fin') { completado = true; return; }
     if (ev.t === 'error') falloTurno = true;
@@ -659,7 +907,8 @@ async function enviar(texto) {
     const r = await fetch('/api/chat', {
       method: 'POST', signal: control.signal,
       headers: { 'X-Kori-Token': TOKEN, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texto, cerebro: estado.cerebro, archivos: archivosTurno.map((a) => a.id) }),
+      body: JSON.stringify({ texto, cerebro: estado.cerebro, archivos: archivosTurno.map((a) => a.id),
+        conversacion_id: conversacionAlEnviar, editar_mensaje_id: edicionTurno?.id || '' }),
     });
     if (!r.ok) {
       const d = await r.json().catch(() => ({}));
@@ -683,32 +932,83 @@ async function enviar(texto) {
       }
     }
   } catch (e) {
+    falloTurno = true;
     ocultarPensando();
-    if (e.name === 'AbortError') alerta(cuerpo, 'Detenido.', true);
-    else if (e.delServidor) alerta(cuerpo, e.message);
-    else alerta(cuerpo, `Se cortó la conexión con Kori. ¿Se apagó? Vuelve a abrirlo con Ctrl+Alt+K o el ícono del Escritorio.\n(${e.message})`);
+    if (cuerpo) {
+      if (e.name === 'AbortError') alerta(cuerpo, 'Detenido.', true);
+      else if (e.delServidor) alerta(cuerpo, e.message);
+      else alerta(cuerpo, `Se cortó la conexión con Kori. ¿Se apagó? Vuelve a abrirlo con Ctrl+Alt+K o el ícono del Escritorio.\n(${e.message})`);
+    } else $('notaPie').textContent = e.message;
   } finally {
     ocultarPensando();
     cerrarTrozo();
-    Object.values(fichas).forEach((f) => { f.tarjeta?.remove(); if (f.classList.contains('corre')) f.terminar(false, 'Interrumpido.', true); });
-    if (archivosTurno.length && completado && !falloTurno) {
-      const usados = new Set(archivosTurno.map((a) => a.id));
-      adjuntosPendientes = adjuntosPendientes.filter((a) => !usados.has(a.id));
+    if (cuerpo) Object.values(fichas).forEach((f) => { f.tarjeta?.remove(); if (f.classList.contains('corre')) f.terminar(false, 'Interrumpido.', true); });
+    const fallo = !completado || falloTurno;
+    if (fallo && !preservarBorrador && estado.revisionBorrador === revisionAlEnviar) {
+      entrada.value = textoRecuperable;
+      adjuntosPendientes = archivosTurno.slice(0, MAX_ADJUNTOS_POR_MENSAJE);
+      if (edicionTurno && estado.conversacionId === edicionTurno.conversacionId) estado.edicion = edicionTurno;
+      estado.revisionBorrador += 1;
+      ajustarAlto();
       pintarAdjuntosPendientes();
-      $('notaPie').textContent = 'Kori terminó de procesar los archivos adjuntos. Siguen disponibles en tu biblioteca local.';
+      $('notaPie').textContent = 'El mensaje realmente enviado y sus adjuntos quedaron restaurados para que revises o reintentes.';
+    } else if (fallo) {
+      const recuperar = el('button', { class: 'btn linea', type: 'button',
+        text: 'Recuperar el mensaje enviado', onclick: () => {
+          if (estado.ocupado || estado.hidratando) return;
+          const borradorActual = { texto: entrada.value, archivos: [...adjuntosPendientes] };
+          if (borradorActual.texto.trim() || borradorActual.archivos.length) {
+            guardarBorradorReserva(estado.conversacionId, borradorActual);
+          }
+          entrada.value = textoRecuperable;
+          adjuntosPendientes = archivosTurno.slice(0, MAX_ADJUNTOS_POR_MENSAJE);
+          if (edicionTurno && estado.conversacionId === edicionTurno.conversacionId) estado.edicion = edicionTurno;
+          estado.revisionBorrador += 1;
+          ajustarAlto();
+          pintarAdjuntosPendientes();
+          entrada.focus();
+          $('notaPie').replaceChildren(document.createTextNode('Recuperé el texto y los adjuntos del turno enviado. '),
+            (borradorActual.texto.trim() || borradorActual.archivos.length)
+              ? el('button', { class: 'btn fantasma', type: 'button', text: 'Restaurar el borrador guardado', onclick: restaurarBorradorReserva }) : null);
+          actualizarBotonEnviar();
+        } });
+      const aviso = el('div', { class: 'alerta suave', role: 'status' },
+        el('span', { text: preservarBorrador
+          ? 'El borrador actual se mantuvo intacto. Puedes recuperar aparte el mensaje que se envió.'
+          : 'El borrador escrito durante el turno se conservó. También puedes recuperar el mensaje que se envió.' }), recuperar);
+      if (cuerpo) cuerpo.append(aviso);
+      else $('notaPie').replaceChildren(aviso);
+      if (!preservarBorrador) $('notaPie').textContent = 'No se completó la respuesta; el borrador actual sigue intacto.';
     } else if (archivosTurno.length) {
-      $('notaPie').textContent = 'No se confirmó una respuesta completa; conservé los archivos en el borrador para que puedas reintentar o retirarlos.';
+      $('notaPie').textContent = 'Kori terminó de procesar los adjuntos. Siguen disponibles en tu biblioteca local.';
     }
     estado.abortar = null;
     ponerOcupado(false);
+    const idHistorialFinal = estado.conversacionId;
+    const generacionFinal = estado.generacionConversacion;
+    try {
+      const mensajesFinales = await api(`/api/historial?id=${encodeURIComponent(idHistorialFinal)}`);
+      if (idHistorialFinal === estado.conversacionId && generacionFinal === estado.generacionConversacion) {
+        estado.historialMensajes = mensajesFinales;
+      }
+    } catch { /* la vista actual sigue mostrando el turno; se actualizará al reabrirla */ }
+    cargarConversaciones().catch(() => {});
     if (estado.voz && dicho.trim()) hablar.decir(dicho);
     entrada.focus();
   }
 }
 
 async function detener() {
-  try { await api('/api/detener', {}); } catch { /* nada */ }
+  if (estado.conversacionId) {
+    try { await api('/api/detener', { conversacion_id: estado.conversacionId }); } catch { /* el turno puede haberse cerrado */ }
+  }
   estado.abortar?.abort();
+}
+
+async function esperarFinTurno(timeoutMs = 8000) {
+  const limite = Date.now() + timeoutMs;
+  while (estado.ocupado && Date.now() < limite) await new Promise((resolve) => setTimeout(resolve, 40));
+  if (estado.ocupado) throw new Error('El turno sigue cerrándose. Espera un momento y vuelve a intentarlo.');
 }
 
 const COMANDOS_RAPIDOS = [
@@ -748,6 +1048,7 @@ function aplicarCmd(c) {
   paletaCmd.hidden = true;
   cmdFiltrados = [];
   ajustarAlto();
+  cambioBorrador();
   entrada.focus();
 }
 
@@ -767,11 +1068,143 @@ entrada.addEventListener('keydown', (e) => {
       : 'Kori todavía está respondiendo. Espera o presiona Detener.';
   }
 });
-entrada.addEventListener('input', () => { ajustarAlto(); actualizarPaletaCmd(); });
+entrada.addEventListener('input', () => { ajustarAlto(); actualizarPaletaCmd(); cambioBorrador(); });
+
+function pintarListaConversaciones() {
+  const lista = $('listaConversaciones');
+  const q = $('buscarConversaciones').value.trim().toLocaleLowerCase();
+  const items = estado.conversaciones.filter((c) => !q || c.titulo.toLocaleLowerCase().includes(q));
+  $('estadoHistorial').textContent = `${items.length} de ${estado.conversaciones.length} conversación(es) local(es).`;
+  if (!items.length) {
+    lista.replaceChildren(el('li', { class: 'vacio-historial', text: q ? 'No encontré títulos coincidentes.' : 'Aún no hay conversaciones guardadas. Empieza un chat y aparecerá aquí.' }));
+    return;
+  }
+  lista.replaceChildren(...items.map((c) => {
+    const fecha = c.actualizada ? new Date(c.actualizada).toLocaleString() : '';
+    const abrir = el('button', { class: 'conversacion-abrir', type: 'button',
+      'aria-label': `${c.activa ? 'Conversación actual' : 'Abrir'}: ${c.titulo}`,
+      onclick: () => abrirConversacion(c.id) },
+      el('strong', { text: `${c.activa ? '● ' : ''}${c.titulo}` }),
+      el('span', { text: `${c.cantidad} mensajes${fecha ? ` · ${fecha}` : ''}` }));
+    const renombrar = el('button', { class: 'btn fantasma', type: 'button', text: 'Renombrar',
+      'aria-label': `Renombrar ${c.titulo}`, onclick: () => renombrarConversacion(c) });
+    const eliminar = el('button', { class: 'btn fantasma peligro', type: 'button', text: 'Eliminar',
+      disabled: c.activa, 'aria-label': `Eliminar ${c.titulo}`, onclick: () => eliminarConversacion(c) });
+    return el('li', { class: `conversacion-registro${c.activa ? ' activa' : ''}` }, abrir, renombrar, eliminar);
+  }));
+}
+
+async function cargarConversaciones() {
+  const conversacionAlCargar = estado.conversacionId;
+  const generacion = estado.generacionConversacion;
+  const preferida = conversacionAlCargar || leerConversacionTab();
+  const query = preferida ? `?activa=${encodeURIComponent(preferida)}` : '';
+  const d = await api(`/api/conversaciones${query}`);
+  if (generacion !== estado.generacionConversacion || conversacionAlCargar !== estado.conversacionId) return d;
+  const id = d.seleccion_valida && preferida ? preferida : d.activa || '';
+  guardarConversacionTab(id);
+  estado.conversaciones = d.conversaciones || [];
+  estado.idsConversaciones = d.ids || estado.conversaciones.map((c) => c.id);
+  estado.retencionConversaciones = Number(d.retencion) || 30;
+  actualizarContadorHistorial();
+  limpiarBorradoresObsoletos();
+  if ($('dlgConversaciones').open) pintarListaConversaciones();
+  return d;
+}
+
+function reemplazarVistaConversacion(mensajes) {
+  estado.historialMensajes = [...mensajes];
+  cajaMensajes.querySelectorAll('.msj').forEach((n) => n.remove());
+  $('bienvenida').hidden = false;
+  pintarBienvenida();
+  if (mensajes.length) {
+    $('bienvenida').hidden = true;
+    pintarHistorial(mensajes);
+  }
+  alFinal();
+}
+
+async function abrirConversacion(id) {
+  if (estado.ocupado) { $('estadoHistorial').textContent = 'Detén la respuesta actual antes de cambiar de conversación.'; return; }
+  if (estado.hidratando || estado.subidasAdjuntos) { $('estadoHistorial').textContent = 'Espera a que termine la carga actual antes de cambiar de conversación.'; return; }
+  const anterior = estado.conversacionId;
+  guardarBorrador();
+  estado.generacionConversacion += 1;
+  const generacion = estado.generacionConversacion;
+  fijarHidratacion(true);
+  try {
+    const d = await api('/api/conversaciones', { accion: 'abrir', id, conversacion_id: anterior });
+    const seleccionada = d.activa || id;
+    const mensajes = await api(`/api/historial?id=${encodeURIComponent(seleccionada)}`);
+    if (generacion !== estado.generacionConversacion) return;
+    guardarConversacionTab(seleccionada);
+    estado.conversaciones = d.conversaciones || [];
+    estado.idsConversaciones = d.ids || estado.conversaciones.map((c) => c.id);
+    estado.revisionBorrador = 0;
+    estado.edicion = null;
+    entrada.value = '';
+    adjuntosPendientes = [];
+    reemplazarVistaConversacion(mensajes);
+    await restaurarBorrador(seleccionada);
+    actualizarContadorHistorial();
+    limpiarBorradoresObsoletos();
+    pintarListaConversaciones();
+    $('dlgConversaciones').close();
+    entrada.focus();
+  } catch (e) { $('estadoHistorial').textContent = e.message; }
+  finally { if (generacion === estado.generacionConversacion) fijarHidratacion(false); }
+}
+
+async function renombrarConversacion(c) {
+  const titulo = window.prompt('Nombre de esta conversación:', c.titulo);
+  if (titulo == null) return;
+  const conversacion = estado.conversacionId;
+  const generacion = estado.generacionConversacion;
+  try {
+    const d = await api('/api/conversaciones', { accion: 'renombrar', id: c.id, titulo, conversacion_id: conversacion });
+    if (generacion !== estado.generacionConversacion || conversacion !== estado.conversacionId) {
+      await cargarConversaciones();
+      return;
+    }
+    estado.conversaciones = d.conversaciones || [];
+    estado.idsConversaciones = d.ids || estado.conversaciones.map((item) => item.id);
+    actualizarContadorHistorial();
+    limpiarBorradoresObsoletos();
+    pintarListaConversaciones();
+  } catch (e) { $('estadoHistorial').textContent = e.message; }
+}
+
+async function eliminarConversacion(c) {
+  if (!window.confirm(`¿Eliminar definitivamente “${c.titulo}” de este equipo?`)) return;
+  const conversacion = estado.conversacionId;
+  const generacion = estado.generacionConversacion;
+  try {
+    const d = await api('/api/conversaciones', { accion: 'eliminar', id: c.id, conversacion_id: conversacion });
+    if (generacion !== estado.generacionConversacion || conversacion !== estado.conversacionId) {
+      await cargarConversaciones();
+      return;
+    }
+    estado.conversaciones = d.conversaciones || [];
+    estado.idsConversaciones = d.ids || estado.conversaciones.map((item) => item.id);
+    actualizarContadorHistorial();
+    limpiarBorradoresObsoletos();
+    pintarListaConversaciones();
+  } catch (e) { $('estadoHistorial').textContent = e.message; }
+}
+
+$('btnHistorial').addEventListener('click', async () => {
+  guardarBorrador();
+  $('dlgConversaciones').showModal();
+  $('estadoHistorial').textContent = 'Cargando historial local…';
+  try { await cargarConversaciones(); } catch (e) { $('estadoHistorial').textContent = e.message; }
+  $('buscarConversaciones').focus();
+});
+$('btnCerrarHistorial').addEventListener('click', () => $('dlgConversaciones').close());
+$('buscarConversaciones').addEventListener('input', pintarListaConversaciones);
 
 $('btnExportar').addEventListener('click', async () => {
   try {
-    const d = await api('/api/exportar');
+    const d = await api(`/api/exportar?id=${encodeURIComponent(estado.conversacionId)}`);
     const blob = new Blob([d.markdown], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = el('a', { href: url, download: d.archivo || 'kori-chat.md' });
@@ -791,12 +1224,48 @@ cajaMensajes.addEventListener('click', (e) => {
 });
 
 $('btnNueva').addEventListener('click', async () => {
-  if (estado.ocupado) await detener();
-  await api('/api/nueva', {});
-  cajaMensajes.querySelectorAll('.msj').forEach((n) => n.remove());
-  $('bienvenida').hidden = false;
-  pintarBienvenida();
-  entrada.focus();
+  if (estado.hidratando || estado.subidasAdjuntos) {
+    $('notaPie').textContent = 'Espera a que termine la carga antes de crear otra conversación.';
+    return;
+  }
+  const anterior = estado.conversacionId;
+  const borrador = { texto: entrada.value, archivos: [...adjuntosPendientes] };
+  guardarBorrador();
+  const tieneBorrador = borrador.texto.trim() || borrador.archivos.length;
+  const moverBorrador = !!tieneBorrador && window.confirm(
+    '¿Llevar el borrador y sus adjuntos a la conversación nueva? Si eliges No, permanecerá guardado en la conversación actual.'
+  );
+  estado.generacionConversacion += 1;
+  const generacion = estado.generacionConversacion;
+  fijarHidratacion(true);
+  try {
+    if (estado.ocupado) { await detener(); await esperarFinTurno(); }
+    const d = await api('/api/conversaciones', { accion: 'nueva', conversacion_id: anterior });
+    const nuevaId = d.activa || '';
+    if (!nuevaId) throw new Error('Kori no devolvió el ID de la conversación nueva.');
+    if (moverBorrador) {
+      guardarBorradorEn(nuevaId, borrador.texto, borrador.archivos);
+      try { sessionStorage.removeItem(claveBorrador(anterior)); } catch { /* almacenamiento opcional */ }
+    } else {
+      try { sessionStorage.removeItem(claveBorrador(nuevaId)); } catch { /* almacenamiento opcional */ }
+    }
+    guardarConversacionTab(nuevaId);
+    estado.conversaciones = d.conversaciones || [];
+    estado.idsConversaciones = d.ids || estado.conversaciones.map((item) => item.id);
+    estado.revisionBorrador = 0;
+    estado.edicion = null;
+    entrada.value = '';
+    adjuntosPendientes = [];
+    ajustarAlto();
+    const mensajes = await api(`/api/historial?id=${encodeURIComponent(nuevaId)}`);
+    if (generacion !== estado.generacionConversacion) return;
+    reemplazarVistaConversacion(mensajes);
+    await restaurarBorrador(nuevaId);
+    actualizarContadorHistorial();
+    limpiarBorradoresObsoletos();
+    entrada.focus();
+  } catch (e) { $('notaPie').textContent = e.message; }
+  finally { if (generacion === estado.generacionConversacion) fijarHidratacion(false); }
 });
 
 /* ------------------------------------------------------------ Voz */
@@ -895,7 +1364,7 @@ $('cerNube').addEventListener('click', () => {
 $('cerClaudeCode').addEventListener('click', () => {
   if (estado.info?.sin_internet) { $('notaPie').textContent = 'Claude Code necesita conexión a internet; está bloqueado en modo Sin internet.'; return; }
   if (!estado.info?.claude_code?.instalado) {
-    $('notaPie').textContent = 'No encontré Claude Code CLI. Instálalo con npm install -g @anthropic-ai/claude-code y ejecuta claude en una terminal para iniciar sesión.';
+    $('notaPie').textContent = 'No encontré Claude Code CLI. Instálalo con npm install -g @anthropic-ai/claude-code; Kori comprobará la autenticación al intentar enviar.';
     return;
   }
   const p = estado.proyectos.find((x) => x.id === estado.info?.proyecto_activo);
@@ -923,13 +1392,13 @@ function pintarEstado() {
     const proyecto = estado.proyectos.find((p) => p.id === i.proyecto_activo);
     if (!cc.instalado) {
       texto = 'Falta Claude Code CLI'; ok = false;
-      nota.textContent = 'Instala Claude Code CLI (Node.js 22+) con npm install -g @anthropic-ai/claude-code; luego ejecuta claude en una terminal para iniciar sesión.';
+      nota.textContent = 'Instala Claude Code CLI (Node.js 22+) con npm install -g @anthropic-ai/claude-code. Kori no comprueba la autenticación hasta que intentes enviar.';
     } else if (!proyecto || !proyecto.carpeta_ok) {
       texto = 'Elige un proyecto para Claude Code'; ok = false;
       nota.textContent = 'Fija un proyecto con carpeta existente en el selector Proyecto de la barra. Claude Code trabajará dentro de esa carpeta.';
     } else {
-      texto = `Despierto · Claude Code en ${proyecto.nombre}`;
-      nota.textContent = 'Claude Code usa tu sesión y configuración del CLI. Los permisos de Bash, edición y escritura pasan por confirmación en Kori; tus mensajes y archivos leídos se envían a Anthropic.';
+      texto = `CLI detectado · Claude Code en ${proyecto.nombre}`;
+      nota.textContent = 'Kori solo comprobó que el CLI está instalado y que el proyecto existe; no valida la autenticación. El CLI la comprobará al enviar. Los mensajes y archivos leídos se envían a Anthropic.';
     }
   } else {
     if (!i.local.ok) { texto = 'Dormido · Ollama no responde'; ok = false; nota.textContent = 'Abre Ollama (menú Inicio → Ollama) y Kori despierta solo.'; }
@@ -950,6 +1419,31 @@ function pintarEstado() {
   $('btnCowork').classList.toggle('enfocado', !!estado.info?.cowork?.activo);
   $('estadoTexto').textContent = texto;
   $('koriGrande').src = ok ? 'img/kori.webp' : 'img/kori-dormido.webp';
+  actualizarPrivacidadTurno();
+  if ($('dlgDiagnostico').open) pintarDiagnostico();
+}
+
+function actualizarPrivacidadTurno() {
+  const caja = $('privacidadTurno');
+  const texto = $('privacidadTexto');
+  if (!caja || !texto) return;
+  const i = estado.info;
+  if (!i) {
+    caja.dataset.destino = 'desconocido';
+    texto.textContent = 'Destino de datos desconocido: el servidor Kori no respondió; no se pudo consultar el modo ni confirmar si un turno llegaría a procesarse.';
+    return;
+  }
+  const archivos = adjuntosPendientes?.length ? ` · ${adjuntosPendientes.length} archivo(s) preparado(s)` : '';
+  if (estado.cerebro === 'nube') {
+    caja.dataset.destino = 'nube';
+    texto.textContent = `Anthropic API: el mensaje, contexto y archivos elegidos pueden salir de este PC; puede haber cargos${archivos}.`;
+  } else if (estado.cerebro === 'claude_code') {
+    caja.dataset.destino = 'nube';
+    texto.textContent = `Claude Code/Anthropic: el mensaje y archivos del proyecto que se lean pueden salir de este PC${archivos}.`;
+  } else {
+    caja.dataset.destino = 'local';
+    texto.textContent = `Ollama en este PC: el contenido no se envía a Anthropic${i.sin_internet ? ' · modo sin internet activo' : ' · herramientas de red tienen controles propios'}${archivos}.`;
+  }
 }
 
 async function refrescarEstado() {
@@ -965,8 +1459,11 @@ async function refrescarEstado() {
     try { sessionStorage.removeItem('kori-recarga'); } catch { /* nada */ }
     pintarEstado();
   } catch {
+    estado.info = null;
     $('estado').className = 'estado mal';
-    $('estadoTexto').textContent = 'Servidor apagado';
+    $('estadoTexto').textContent = 'Servidor Kori no responde';
+    actualizarPrivacidadTurno();
+    if ($('dlgDiagnostico').open) pintarDiagnostico();
   }
 }
 
@@ -1011,6 +1508,92 @@ function pintarTransparenciaActual() {
   $('trModelo').textContent = modelo;
   $('trDatos').replaceChildren(...datos.map((x) => el('li', { text: x })));
 }
+
+function pintarDiagnostico() {
+  const i = estado.info;
+  const filas = [];
+  const poner = (tipo, titulo, detalle) => filas.push(el('li', { class: `diagnostico-item ${tipo}` },
+    el('span', { class: 'diag-icono', 'aria-hidden': 'true', text: tipo === 'ok' ? '✓' : tipo === 'error' ? '!' : '·' }),
+    el('div', {}, el('strong', { text: titulo }), el('span', { text: detalle }))));
+
+  if (!i) {
+    poner('error', 'Servidor Kori', 'No responde a la consulta de estado desde esta pestaña.');
+    poner('aviso', 'Ollama local', 'Sin datos: al no responder Kori, no se comprobó Ollama ni su modelo.');
+    poner('aviso', 'Anthropic API', 'Sin datos: no se comprobó si hay una clave configurada ni si el servicio está disponible.');
+    poner('aviso', 'Claude Code', 'Sin datos: no se comprobó el CLI, el proyecto ni la autenticación.');
+    poner('error', 'Destino de datos', 'Desconocido: no se pudo consultar el modo seleccionado. No envíes contenido hasta recuperar la conexión y revisar la privacidad.');
+    $('listaDiagnostico').replaceChildren(...filas);
+    $('diagSiguiente').textContent = 'Reconecta con Kori. Hasta que responda /api/estado, no se puede determinar si un turno se procesaría localmente o mediante un proveedor externo.';
+    return;
+  }
+
+  poner('ok', 'Servidor Kori', 'Responde en este navegador.');
+  const local = i.local || {};
+  const localOk = !!local.ok && !!local.modelo_presente;
+  poner(localOk ? 'ok' : estado.cerebro === 'local' ? 'error' : 'aviso', 'Ollama local',
+    !local.ok ? 'La comprobación de Ollama falló desde Kori. Revisa el proceso y la dirección local configurada; esto no significa que el servidor Kori esté apagado.'
+      : !local.modelo_presente ? `Falta el modelo ${local.modelo || 'configurado'}; descarga uno o elige uno disponible en Ajustes.`
+        : `Disponible · ${local.modelo || 'modelo local configurado'}.`);
+
+  const nube = i.nube || {};
+  poner(nube.configurada ? 'ok' : estado.cerebro === 'nube' ? 'error' : 'aviso', 'Anthropic API',
+    nube.configurada ? 'Hay una clave configurada; este diagnóstico no valida si es aceptada, si el proveedor responde ni estima costos.'
+      : 'No hay clave configurada. Es opcional y solo hace falta para el modo Nube o agentes Anthropic.');
+
+  const cc = i.claude_code || {};
+  const proyecto = estado.proyectos.find((p) => p.id === i.proyecto_activo);
+  const cliProyecto = !!cc.instalado && !!proyecto?.carpeta_ok;
+  const estadoCode = !cc.instalado ? (estado.cerebro === 'claude_code' ? 'error' : 'aviso')
+    : !proyecto?.carpeta_ok ? (estado.cerebro === 'claude_code' ? 'error' : 'aviso') : 'aviso';
+  poner(estadoCode, 'Claude Code', !cc.instalado ? 'CLI no detectado; es opcional.'
+    : !proyecto?.carpeta_ok ? 'CLI detectado, pero falta fijar un proyecto con carpeta existente.'
+      : `CLI y carpeta del proyecto ${proyecto.nombre} detectados. No se comprobó la autenticación; se validará al enviar.`);
+  poner(i.sin_internet ? 'ok' : 'aviso', 'Red y permisos',
+    `${i.sin_internet ? 'Modo Sin internet activo' : 'La red no está bloqueada globalmente'} · perfil ${i.permisos || 'no informado'}.`);
+  poner('ok', 'Datos locales', `Conversaciones en este equipo: ${estado.conversaciones.length}. El historial conserva hasta ${estado.retencionConversaciones} registros.`);
+
+  let destino;
+  if (estado.cerebro === 'nube') destino = `Modo seleccionado: Anthropic API${nube.configurada ? '' : ', pero no hay clave configurada'}. La configuración de la clave no garantiza disponibilidad.`;
+  else if (estado.cerebro === 'claude_code') destino = `Modo seleccionado: Claude Code CLI/Anthropic${cliProyecto ? '' : ', con requisitos aún pendientes'}. La autenticación no se consulta en este diagnóstico.`;
+  else destino = localOk ? `Destino previsto: Ollama local en este equipo (${local.modelo || 'modelo configurado'}).`
+    : 'Modo seleccionado: local, pero Ollama/modelo no está disponible; no se puede confirmar que el turno llegue a procesarse.';
+  poner(estado.cerebro === 'local' && !localOk ? 'error' : 'aviso', 'Destino de datos', destino);
+
+  $('listaDiagnostico').replaceChildren(...filas);
+  let siguiente = 'El servidor respondió. El indicador de destino describe el modo seleccionado, no garantiza que el siguiente turno vaya a completarse.';
+  if (estado.cerebro === 'local' && !local.ok) siguiente = 'Kori no pudo conectar con Ollama. Comprueba el proceso Ollama y la dirección configurada en Ajustes; no se concluye que Kori esté apagado.';
+  else if (estado.cerebro === 'local' && !local.modelo_presente) siguiente = 'Abre Ajustes → Modelos y descarga el modelo configurado o selecciona uno instalado.';
+  else if (estado.cerebro === 'nube' && !nube.configurada) siguiente = 'Abre Ajustes → Nube para configurar una API key si quieres usar ese modo.';
+  else if (estado.cerebro === 'claude_code' && !cc.instalado) siguiente = 'Instala Claude Code CLI; Kori comprobará la autenticación al intentar el primer mensaje, no durante este diagnóstico.';
+  else if (estado.cerebro === 'claude_code' && !proyecto?.carpeta_ok) siguiente = 'Fija un proyecto con carpeta existente en el selector Proyecto.';
+  else if (estado.cerebro === 'claude_code') siguiente = 'CLI y proyecto detectados. La sesión de Claude Code no se ha comprobado; envía un mensaje de prueba para validar el acceso.';
+  $('diagSiguiente').textContent = siguiente;
+}
+
+$('estado').addEventListener('click', () => { pintarDiagnostico(); $('dlgDiagnostico').showModal(); });
+$('btnCerrarDiagnostico').addEventListener('click', () => $('dlgDiagnostico').close());
+$('btnDiagnosticoAjustes').addEventListener('click', () => { $('dlgDiagnostico').close(); abrirAjustes(); });
+$('btnCopiarDiagnostico').addEventListener('click', async () => {
+  const i = estado.info || {};
+  const diagnostico = {
+    producto: 'Kori', servidor_responde: !!estado.info,
+    modo: estado.info ? estado.cerebro : 'desconocido', sistema: i.sistema || 'desconocido',
+    destino_datos: !estado.info ? 'desconocido' : estado.cerebro === 'nube' ? 'Anthropic API'
+      : estado.cerebro === 'claude_code' ? 'Claude Code/Anthropic' : 'Ollama local previsto',
+    sin_internet: !!i.sin_internet, permisos: i.permisos || 'desconocido',
+    ollama: { disponible: !!i.local?.ok, modelo: i.local?.modelo || '', instalado: !!i.local?.modelo_presente },
+    anthropic: { clave_configurada: !!i.nube?.configurada, modelo: i.nube?.modelo || '' },
+    claude_code: { instalado: !!i.claude_code?.instalado, autenticacion_verificada: false,
+      proyecto_fijado: !!estado.proyectos.find((p) => p.id === i.proyecto_activo && p.carpeta_ok) },
+    conversaciones: estado.conversaciones.length,
+  };
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('El portapapeles no está disponible en este navegador.');
+    await navigator.clipboard.writeText(JSON.stringify(diagnostico, null, 2));
+    $('diagCopiado').textContent = 'Diagnóstico copiado. No incluye mensajes, archivos, rutas ni claves.';
+  } catch (e) { $('diagCopiado').textContent = e.message; }
+});
+$('btnVerDatos').addEventListener('click', () => $('btnTransparencia').click());
 
 async function cargarBitacora() {
   const boton = $('btnActualizarBitacora');
@@ -1363,424 +1946,8 @@ $('btnFlujoRevertir').addEventListener('click', async () => {
   finally { b.disabled = false; b.dataset.confirmar = ''; }
 });
 
-/* ------------------------------------------------------------ Cowork: agentes secuenciales y registro local */
-const coUI = { data: null, activeId: '', lastRunId: '', selectedId: '', enCurso: false, iniciando: false, sondeo: null, vistas: new Map() };
-const coEtiquetaProveedor = (p) => p === 'anthropic' ? 'Anthropic API' : 'Ollama local';
-const coNombreEstado = (s) => ({
-  preparando: 'Preparando', ejecutando: 'En curso', pendiente: 'Pendiente', completado: 'Completado',
-  cancelado: 'Detenido', interrumpido: 'Interrumpido', error: 'Error',
-}[s] || s || 'Sin estado');
-const coHashCorto = (h) => h ? `${String(h).slice(0, 18)}…` : 'sin hash';
-
-function coIdNuevo() {
-  return `agente-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`.slice(0, 32);
-}
-
-function coModelOptions(proveedor, seleccionado) {
-  const d = coUI.data || {};
-  const local = proveedor === 'local';
-  const global = local ? d.modelo_local_global : d.modelo_nube_global;
-  const disponibles = local ? (d.modelos_locales || []) : (d.modelos_nube || []);
-  const opciones = [el('option', { value: '', text: `Modelo global · ${global || 'sin configurar'}` })];
-  const nombres = [...new Set(disponibles.map(String))];
-  if (seleccionado && !nombres.includes(seleccionado)) nombres.push(seleccionado);
-  for (const nombre of nombres) {
-    const etiqueta = local && !(d.modelos_locales || []).includes(nombre)
-      ? `${nombre} · no aparece en Ollama` : nombre;
-    opciones.push(el('option', { value: nombre, text: etiqueta }));
-  }
-  return opciones;
-}
-
-function coLeerEquipo() {
-  return [...$('coEquipo').querySelectorAll('.co-agente')].map((tarjeta) => ({
-    id: tarjeta.dataset.id,
-    nombre: tarjeta.querySelector('.co-nombre').value.trim(),
-    rol: tarjeta.querySelector('.co-rol').value,
-    proveedor: tarjeta.querySelector('.co-proveedor').value,
-    modelo: tarjeta.querySelector('.co-modelo').value,
-    enfoque: tarjeta.querySelector('.co-enfoque').value.trim(),
-  }));
-}
-
-function coActualizarNube() {
-  const equipo = $('coEquipo');
-  const usaNube = [...equipo.querySelectorAll('.co-proveedor')].some((s) => s.value === 'anthropic');
-  $('coNubeCaja').hidden = !usaNube;
-  if (!usaNube) $('coConfirmarNube').checked = false;
-  if (usaNube && coUI.data && !coUI.data.nube_configurada) {
-    $('coEstado').textContent = 'Hay agentes Anthropic, pero falta configurar la API key en Ajustes.';
-  }
-}
-
-function coInvalidarConsentimientoNube() {
-  $('coConfirmarNube').checked = false;
-}
-$('coObjetivo').addEventListener('input', coInvalidarConsentimientoNube);
-$('coEquipo').addEventListener('input', coInvalidarConsentimientoNube);
-$('coEquipo').addEventListener('change', coInvalidarConsentimientoNube);
-
-function coPintarEquipo(agentes = []) {
-  const caja = $('coEquipo');
-  coInvalidarConsentimientoNube();
-  caja.replaceChildren();
-  for (const [i, agente] of agentes.entries()) {
-    const n = i + 1;
-    const tarjeta = el('article', { class: 'co-agente', 'data-id': agente.id });
-    const nombre = el('input', { class: 'co-nombre', id: `coNombre${n}`, type: 'text', maxlength: '40', value: agente.nombre || '' });
-    const rol = el('select', { class: 'co-rol', id: `coRol${n}` },
-      ...(coUI.data?.roles || []).map((r) => el('option', { value: r.id, text: r.nombre })));
-    rol.value = agente.rol || 'especialista';
-    const descRol = el('p', { class: 'ayuda co-rol-desc' });
-    const pintarDesc = () => { descRol.textContent = coUI.data?.roles?.find((r) => r.id === rol.value)?.descripcion || ''; };
-    pintarDesc();
-    rol.addEventListener('change', pintarDesc);
-
-    const proveedor = el('select', { class: 'co-proveedor', id: `coProveedor${n}` },
-      el('option', { value: 'local', text: 'Ollama local' }),
-      el('option', { value: 'anthropic', text: 'Anthropic API' }));
-    proveedor.value = agente.proveedor || 'local';
-    const modelo = el('select', { class: 'co-modelo', id: `coModelo${n}` },
-      ...coModelOptions(proveedor.value, agente.modelo || ''));
-    modelo.value = agente.modelo || '';
-    proveedor.addEventListener('change', () => {
-      const previo = modelo.value;
-      modelo.replaceChildren(...coModelOptions(proveedor.value, ''));
-      modelo.value = proveedor.value === agente.proveedor ? previo : '';
-      coActualizarNube();
-    });
-    const enfoque = el('textarea', { class: 'co-enfoque', id: `coEnfoque${n}`, rows: '2', maxlength: '600',
-      placeholder: 'Enfoque adicional (opcional, máximo 600 caracteres)' });
-    enfoque.value = agente.enfoque || '';
-    const quitar = el('button', { class: 'btn fantasma peligro co-quitar', type: 'button', text: 'Quitar agente',
-      title: 'El equipo debe conservar al menos dos agentes' });
-    quitar.disabled = agentes.length <= 2;
-    quitar.addEventListener('click', () => {
-      if (coUI.activeId || coUI.iniciando || coUI.enCurso) return;
-      const equipo = coLeerEquipo();
-      if (equipo.length <= 2) return;
-      equipo.splice(i, 1);
-      coPintarEquipo(equipo);
-    });
-    tarjeta.append(
-      el('header', { class: 'co-agente-cabeza' }, el('strong', { text: `Agente ${n}` }), quitar),
-      el('label', { for: nombre.id, text: 'Nombre visible' }), nombre,
-      el('label', { for: rol.id, text: 'Rol de trabajo' }), rol, descRol,
-      el('label', { for: proveedor.id, text: 'Proveedor IA' }), proveedor,
-      el('label', { for: modelo.id, text: 'Modelo (vacío = modelo global configurado)' }), modelo,
-      el('label', { for: enfoque.id, text: 'Enfoque adicional' }), enfoque,
-    );
-    caja.append(tarjeta);
-  }
-  $('btnCoworkAgregar').disabled = agentes.length >= 4 || !!coUI.activeId;
-  $('btnCoworkGuardar').disabled = !!coUI.activeId;
-  coActualizarNube();
-}
-
-function coPintarHistorial(sesiones = []) {
-  const lista = $('coHistorial');
-  lista.replaceChildren();
-  if (!sesiones.length) {
-    lista.append(el('li', { class: 'ayuda', text: 'Todavía no hay sesiones guardadas.' }));
-    return;
-  }
-  for (const s of sesiones) {
-    const fecha = s.creado ? new Date(s.creado).toLocaleString('es-CL') : 'Fecha no disponible';
-    const boton = el('button', { class: `co-sesion${s.id === coUI.selectedId ? ' activa' : ''}`, type: 'button' },
-      el('strong', { text: `${coNombreEstado(s.estado)} · ${fecha}` }),
-      el('span', { text: String(s.objetivo || '').slice(0, 220) }));
-    boton.addEventListener('click', () => coCargarDetalle(s.id));
-    lista.append(el('li', {}, boton));
-  }
-}
-
-function coTarjetaPaso(paso, indice) {
-  const articulo = el('article', { class: `co-paso co-${paso.estado || 'pendiente'}`, 'data-step-id': paso.id });
-  const estadoPaso = el('span', { class: 'co-paso-estado', text: coNombreEstado(paso.estado) });
-  const modeloTxt = `${coEtiquetaProveedor(paso.proveedor)} · ${paso.modelo || 'modelo no informado'}`;
-  const tiempo = paso.duracion_s == null ? '' : ` · ${Number(paso.duracion_s).toFixed(1)} s`;
-  const meta = el('p', { class: 'ayuda co-paso-meta', text: `${modeloTxt}${tiempo}` });
-  const metricas = paso.metricas || {};
-  const tokens = metricas.entrada_tokens || metricas.salida_tokens
-    ? ` · ${metricas.entrada_tokens || 0} tokens de entrada / ${metricas.salida_tokens || 0} de salida` : '';
-  meta.textContent += tokens;
-  const sistema = el('pre', { class: 'co-pre', text: paso.sistema || 'Aún no se preparan las instrucciones.' });
-  const entrada = el('pre', { class: 'co-pre', text: paso.entrada || 'Aún no se prepara el contexto.' });
-  const salida = el('pre', { class: 'co-salida co-pre', text: paso.salida || (paso.estado === 'ejecutando' ? 'Generando…' : 'Sin salida.') });
-  const contexto = el('details', { class: 'co-contexto' },
-    el('summary', { text: `Contexto exacto enviado · ${paso.entrada_caracteres || 0} caracteres · ${coHashCorto(paso.entrada_sha256)}` }),
-    el('strong', { text: 'Instrucción de sistema' }), sistema,
-    el('strong', { text: 'Entrada del agente' }), entrada);
-  const resultado = el('details', { class: 'co-resultado' }, el('summary', { text: `Salida del agente · ${paso.salida_caracteres || 0} caracteres · ${coHashCorto(paso.salida_sha256)}` }), salida);
-  if (paso.estado === 'ejecutando') resultado.open = true;
-  const resumenSalida = resultado.querySelector('summary');
-  const error = paso.error ? el('p', { class: 'error', text: paso.error }) : null;
-  articulo.append(el('header', { class: 'co-paso-cabeza' },
-      el('strong', { text: `${indice + 1}. ${paso.nombre || 'Agente'} · ${paso.rol_nombre || paso.rol || ''}` }), estadoPaso),
-    meta, contexto, resultado, error);
-  return { articulo, estadoPaso, meta, salida, resumenSalida };
-}
-
-function coPintarFlujo(sesion) {
-  coUI.vistas.clear();
-  $('coPasos').replaceChildren();
-  if (!sesion) return;
-  $('coEstado').textContent = `${coNombreEstado(sesion.estado)} · ${sesion.pasos?.length || 0} agentes · ${sesion.objetivo || ''}`;
-  for (const [i, paso] of (sesion.pasos || []).entries()) {
-    const vista = coTarjetaPaso(paso, i);
-    $('coPasos').append(vista.articulo);
-    coUI.vistas.set(paso.id, vista);
-  }
-}
-
-function coPintarRegistro(sesion) {
-  coUI.selectedId = sesion.id;
-  $('btnCoworkEliminar').hidden = sesion.id === coUI.activeId;
-  $('btnCoworkEliminar').dataset.confirmar = '';
-  $('btnCoworkEliminar').textContent = 'Eliminar registro seleccionado';
-  const pasos = (sesion.pasos || []).map((p, i) => coTarjetaPaso(p, i));
-  const resumenHash = sesion.resultado_sha256
-    ? el('p', { class: 'ayuda', text: `Hash del resultado final: ${sesion.resultado_sha256}` }) : null;
-  $('coRegistroDetalle').replaceChildren(
-    el('div', { class: 'co-resumen' },
-      el('strong', { text: `${coNombreEstado(sesion.estado)} · ${sesion.creado || ''}` }),
-      el('p', { text: sesion.objetivo || '' }),
-      sesion.error ? el('p', { class: 'error', text: sesion.error }) : null,
-      resumenHash),
-    ...pasos.map((p) => p.articulo));
-  coPintarHistorial(coUI.data?.sesiones || []);
-}
-
-async function coCargarDetalle(id) {
-  try {
-    const sesion = await api(`/api/cowork?id=${encodeURIComponent(id)}`);
-    coPintarRegistro(sesion);
-  } catch (e) { $('coError').textContent = e.message; }
-}
-
-function coActualizarControles() {
-  const activo = !!coUI.activeId;
-  const bloqueado = activo || coUI.enCurso || coUI.iniciando;
-  const equipo = $('coEquipo');
-  const cantidad = equipo.querySelectorAll('.co-agente').length;
-  $('btnCoworkIniciar').disabled = bloqueado || !coUI.data;
-  $('btnCoworkDetener').hidden = !activo && !coUI.iniciando;
-  $('btnCoworkEliminar').disabled = bloqueado;
-  $('coObjetivo').disabled = bloqueado;
-  $('coConfirmarNube').disabled = bloqueado;
-  $('btnCoworkAgregar').disabled = bloqueado || cantidad >= 4;
-  $('btnCoworkGuardar').disabled = bloqueado;
-  for (const campo of equipo.querySelectorAll('input,select,textarea')) campo.disabled = bloqueado;
-  for (const boton of equipo.querySelectorAll('button')) {
-    boton.disabled = bloqueado || (boton.classList.contains('co-quitar') && cantidad <= 2);
-  }
-}
-
-async function coCargarEstado() {
-  const datos = await api('/api/cowork');
-  coUI.data = datos;
-  $('coRutaRegistro').textContent = datos.registro || 'data/cowork.json';
-  if (!coUI.enCurso) {
-    coPintarEquipo(datos.agentes || []);
-    coPintarHistorial(datos.sesiones || []);
-  }
-  const activoAnterior = coUI.activeId;
-  coUI.activeId = datos.sesion_activa || '';
-  coUI.iniciando = !!datos.iniciando && !coUI.activeId;
-  if (coUI.activeId) coUI.lastRunId = coUI.activeId;
-  if (coUI.activeId) {
-    if (coUI.activeId !== activoAnterior || !coUI.enCurso) {
-      const sesion = await api(`/api/cowork?id=${encodeURIComponent(coUI.activeId)}`);
-      if (!coUI.enCurso) coPintarFlujo(sesion);
-    }
-    if (!coUI.enCurso) $('coEstado').textContent = 'Hay un flujo Cowork en ejecución. Puedes revisar el progreso o solicitar su detención.';
-  } else if (coUI.iniciando && !coUI.enCurso) {
-    $('coEstado').textContent = 'Validando el equipo antes de iniciar; todavía no se han enviado instrucciones a los modelos.';
-  }
-  coActualizarControles();
-}
-
-function coIniciarSondeo() {
-  clearInterval(coUI.sondeo);
-  coUI.sondeo = setInterval(async () => {
-    if (coUI.enCurso || (!coUI.activeId && !coUI.iniciando)) return;
-    try {
-      const d = await api('/api/cowork');
-      coUI.data = d;
-      const activo = d.sesion_activa || '';
-      coUI.iniciando = !!d.iniciando && !activo;
-      if (activo) {
-        const sesion = await api(`/api/cowork?id=${encodeURIComponent(activo)}`);
-        coUI.activeId = activo; coUI.lastRunId = activo;
-        coPintarFlujo(sesion);
-      } else if (coUI.iniciando) {
-        coUI.activeId = '';
-        $('coEstado').textContent = 'Validando el equipo antes de iniciar; todavía no se han enviado instrucciones a los modelos.';
-        coActualizarControles();
-      } else {
-        coUI.activeId = '';
-        clearInterval(coUI.sondeo); coUI.sondeo = null;
-        coPintarHistorial(d.sesiones || []);
-        if (coUI.lastRunId) await coCargarDetalle(coUI.lastRunId);
-        coActualizarControles();
-      }
-    } catch { /* el siguiente sondeo puede recuperar la conexión */ }
-  }, 2500);
-}
-
-async function abrirCowork() {
-  $('coError').textContent = '';
-  $('coEquipoEstado').textContent = '';
-  if (!$('dlgCowork').open) $('dlgCowork').showModal();
-  try {
-    await coCargarEstado();
-    if (coUI.activeId || coUI.iniciando) coIniciarSondeo();
-  } catch (e) { $('coError').textContent = e.message; }
-}
-$('btnCowork').addEventListener('click', abrirCowork);
-$('btnCerrarCowork').addEventListener('click', () => $('dlgCowork').close());
-$('btnCoworkAgregar').addEventListener('click', () => {
-  const agentes = coLeerEquipo();
-  if (agentes.length >= 4 || coUI.activeId || coUI.iniciando || coUI.enCurso) return;
-  agentes.push({ id: coIdNuevo(), nombre: `Agente ${agentes.length + 1}`, rol: 'especialista',
-    proveedor: 'local', modelo: '', enfoque: '' });
-  coPintarEquipo(agentes);
-});
-$('btnCoworkGuardar').addEventListener('click', async () => {
-  const boton = $('btnCoworkGuardar');
-  boton.disabled = true; $('coEquipoEstado').textContent = 'Guardando configuración…';
-  try {
-    const d = await api('/api/cowork', { accion: 'guardar_agentes', agentes: coLeerEquipo() });
-    coUI.data.agentes = d.agentes;
-    coPintarEquipo(d.agentes);
-    $('coEquipoEstado').textContent = 'Equipo guardado en el equipo local.';
-  } catch (e) { $('coEquipoEstado').textContent = e.message; }
-  finally { coActualizarControles(); }
-});
-
-function coEvento(evento) {
-  if (evento.t === 'cowork_inicio') {
-    coUI.activeId = evento.sesion_id;
-    coUI.iniciando = false;
-    coUI.lastRunId = evento.sesion_id;
-    coUI.vistas.clear(); $('coPasos').replaceChildren();
-    $('coEstado').textContent = `Iniciando flujo · ${evento.total} agentes en secuencia.`;
-    coActualizarControles();
-  } else if (evento.t === 'cowork_agente_inicio') {
-    const paso = { id: evento.paso_id, nombre: evento.nombre, rol_nombre: evento.rol,
-      proveedor: evento.proveedor, modelo: evento.modelo, estado: 'ejecutando',
-      sistema: evento.sistema, entrada: evento.entrada, entrada_caracteres: evento.entrada_caracteres,
-      entrada_sha256: evento.entrada_sha256, salida: '', salida_caracteres: 0 };
-    const vista = coTarjetaPaso(paso, evento.numero - 1);
-    $('coPasos').append(vista.articulo);
-    coUI.vistas.set(evento.paso_id, vista);
-    $('coEstado').textContent = `Agente ${evento.numero}/${evento.total}: ${evento.nombre} · ${coEtiquetaProveedor(evento.proveedor)} · ${evento.modelo}`;
-  } else if (evento.t === 'cowork_token') {
-    const vista = coUI.vistas.get(evento.paso_id);
-    if (vista) vista.salida.textContent = (vista.salida.textContent === 'Generando…' ? '' : vista.salida.textContent) + (evento.v || '');
-  } else if (evento.t === 'cowork_salida_reemplazada') {
-    const vista = coUI.vistas.get(evento.paso_id);
-    if (vista) vista.salida.textContent = evento.v || '';
-  } else if (evento.t === 'cowork_metricas') {
-    const vista = coUI.vistas.get(evento.paso_id);
-    if (vista) vista.meta.textContent += ` · ${evento.metricas?.entrada_tokens || 0} tokens entrada / ${evento.metricas?.salida_tokens || 0} salida`;
-  } else if (evento.t === 'cowork_aviso') {
-    $('coEstado').textContent = evento.v || 'Aviso del agente.';
-  } else if (evento.t === 'cowork_agente_fin') {
-    const vista = coUI.vistas.get(evento.paso_id);
-    if (vista) {
-      vista.estadoPaso.textContent = coNombreEstado(evento.estado);
-      vista.articulo.className = `co-paso co-${evento.estado}`;
-      vista.salida.textContent = evento.salida || 'Sin salida.';
-      vista.resumenSalida.textContent = `Salida del agente · ${evento.salida_caracteres || 0} caracteres · ${coHashCorto(evento.salida_sha256)}`;
-      if (evento.error) vista.articulo.append(el('p', { class: 'error', text: evento.error }));
-    }
-  } else if (evento.t === 'cowork_fin') {
-    coUI.activeId = '';
-    coUI.iniciando = false;
-    $('coEstado').textContent = `Flujo ${coNombreEstado(evento.estado).toLowerCase()}.${evento.error ? ` ${evento.error}` : ''}`;
-    coActualizarControles();
-  } else if (evento.t === 'cowork_error') {
-    $('coError').textContent = evento.error || 'Falló el flujo Cowork.';
-  }
-}
-
-$('btnCoworkIniciar').addEventListener('click', async () => {
-  const objetivo = $('coObjetivo').value.trim();
-  const equipo = coLeerEquipo();
-  $('coError').textContent = '';
-  if (coUI.activeId || coUI.iniciando || coUI.enCurso) { $('coError').textContent = 'Ya hay un flujo en preparación o ejecución.'; return; }
-  if (!coUI.data || JSON.stringify(equipo) !== JSON.stringify(coUI.data.agentes)) {
-    $('coError').textContent = 'Guarda los cambios del equipo antes de iniciar el flujo.'; return;
-  }
-  const necesitaNube = equipo.some((a) => a.proveedor === 'anthropic');
-  const confirmarNube = $('coConfirmarNube').checked;
-  if (necesitaNube && !confirmarNube) {
-    $('coError').textContent = 'Confirma el envío a Anthropic o cambia esos agentes a Ollama local.'; return;
-  }
-  const boton = $('btnCoworkIniciar');
-  coUI.enCurso = true; coUI.iniciando = true;
-  $('coEstado').textContent = 'Conectando con los agentes…';
-  coInvalidarConsentimientoNube();
-  coActualizarControles(); boton.disabled = true;
-  try {
-    const r = await fetch('/api/cowork', { method: 'POST',
-      headers: { 'X-Kori-Token': TOKEN, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accion: 'iniciar', objetivo, confirmar_nube: confirmarNube }) });
-    if (!r.ok) {
-      const d = await r.json().catch(() => ({}));
-      if (r.status === 403) recargarUnaVez();
-      throw new Error(d.error || `Error ${r.status}`);
-    }
-    const lector = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
-    for (;;) {
-      const { done, value } = await lector.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const linea = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-        if (linea) { try { coEvento(JSON.parse(linea)); } catch { /* evento mal formado: continúa el flujo */ } }
-      }
-    }
-  } catch (e) {
-    $('coError').textContent = e.message;
-  } finally {
-    coUI.enCurso = false;
-    coUI.iniciando = false;
-    try {
-      await coCargarEstado();
-      if (!coUI.activeId && coUI.lastRunId) await coCargarDetalle(coUI.lastRunId);
-    } catch (e) { $('coError').textContent ||= e.message; }
-    if (coUI.activeId || coUI.iniciando) coIniciarSondeo();
-    coActualizarControles();
-  }
-});
-
-$('btnCoworkDetener').addEventListener('click', async () => {
-  $('btnCoworkDetener').disabled = true;
-  try {
-    const d = await api('/api/cowork', { accion: 'detener' });
-    $('coEstado').textContent = d.mensaje || 'Detención solicitada.';
-    if (d.aviso) $('coError').textContent = d.aviso;
-  } catch (e) { $('coError').textContent = e.message; }
-  finally { $('btnCoworkDetener').disabled = false; }
-});
-
-$('btnCoworkEliminar').addEventListener('click', async () => {
-  const b = $('btnCoworkEliminar');
-  if (!coUI.selectedId) return;
-  if (b.dataset.confirmar !== '1') {
-    b.dataset.confirmar = '1'; b.textContent = 'Confirmar eliminación local'; return;
-  }
-  b.disabled = true;
-  try {
-    await api('/api/cowork', { accion: 'eliminar_sesion', id: coUI.selectedId });
-    coUI.selectedId = ''; $('coRegistroDetalle').replaceChildren();
-    await coCargarEstado();
-  } catch (e) { $('coError').textContent = e.message; }
-  finally { b.disabled = false; b.dataset.confirmar = ''; b.textContent = 'Eliminar registro seleccionado'; }
-});
+/* ------------------------------------------------------------ Cowork UI (módulo local) */
+if (window.KoriCoworkUI) window.KoriCoworkUI({ api, $, el, TOKEN, recargarUnaVez });
 
 /* ------------------------------------------------------------ Ajustes */
 const aj = { datos: null, sel: null, sondeoCarga: null, sondeoDescarga: null };
@@ -2183,7 +2350,7 @@ function pintarClaudeCodeInicio() {
   const elegir = () => {
     if (!disponible) {
       $('inicioEstado').className = 'aj-carga mal';
-      $('inicioEstado').textContent = 'Instala con npm install -g @anthropic-ai/claude-code y ejecuta claude en una terminal para iniciar sesión.';
+      $('inicioEstado').textContent = 'Instala con npm install -g @anthropic-ai/claude-code. La autenticación se comprobará al intentar enviar.';
       return;
     }
     ini.elegida = true;
@@ -2290,7 +2457,7 @@ $('btnEmpezar').addEventListener('click', async () => {
   try {
     if (s.tipo === 'claude_code') {
       if (!estado.info?.claude_code?.instalado) {
-        mostrar('Instala Claude Code CLI con npm install -g @anthropic-ai/claude-code y ejecuta claude en una terminal para iniciar sesión.', 'mal');
+        mostrar('Instala Claude Code CLI con npm install -g @anthropic-ai/claude-code. La autenticación se comprobará al intentar enviar.', 'mal');
         return;
       }
       if (estado.info?.sin_internet) { mostrar('Claude Code necesita internet y está bloqueado en modo Sin internet.', 'mal'); return; }
@@ -2458,20 +2625,27 @@ window.addEventListener('kori:privacidad', async () => {
 });
 /* ------------------------------------------------------------ Inicio */
 (async () => {
+  fijarHidratacion(true);
   ponerTema(guardado.leer('kori-tema', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   ponerVoz(guardado.leer('kori-voz', '0') === '1');
-  await refrescarEstado();
-  if (estado.info) ponerCerebro(estado.info.cerebro === 'claude_code'
-    ? 'claude_code' : estado.info.cerebro === 'nube' && estado.info.nube.configurada ? 'nube' : 'local', false);
-  await cargarProyectos().catch(() => {});
-  await cargarTareas().catch(() => {});
   try {
-    const hist = await api('/api/historial');
-    if (hist.length) pintarHistorial(hist);
-  } catch { /* sin historial */ }
-  pintarBienvenida();
-  estado.relojEstado = setInterval(refrescarEstado, 15000);
-  entrada.focus();
-  if (estado.info?.elegir_modelo) abrirInicio();
+    await refrescarEstado();
+    if (estado.info) ponerCerebro(estado.info.cerebro === 'claude_code'
+      ? 'claude_code' : estado.info.cerebro === 'nube' && estado.info.nube.configurada ? 'nube' : 'local', false);
+    await cargarProyectos().catch(() => {});
+    await cargarTareas().catch(() => {});
+    await cargarConversaciones().catch(() => {});
+    await restaurarBorrador().catch(() => {});
+    try {
+      const hist = await api(`/api/historial?id=${encodeURIComponent(estado.conversacionId)}`);
+      reemplazarVistaConversacion(hist);
+    } catch { estado.historialMensajes = []; /* sin historial disponible */ }
+    pintarBienvenida();
+    estado.relojEstado = setInterval(refrescarEstado, 15000);
+    if (estado.info?.elegir_modelo) abrirInicio();
+  } finally {
+    fijarHidratacion(false);
+    entrada.focus();
+  }
 })();
 })();

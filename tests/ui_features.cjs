@@ -17,6 +17,7 @@ w.TextEncoder = TextEncoder;
 let modoTutor = false;
 let flujo = { activo: false, sesion: null, historial: [] };
 const requests = [];
+const conversacionId = 'a'.repeat(32);
 const proyecto = { id: 'p1', nombre: 'Demo local', ruta: '/tmp/demo', carpeta_ok: true, activo: true };
 const estadoServidor = () => ({
   sin_internet: false, modo_tutor: modoTutor, cerebro: 'local', usuario: 'Kryo', datos: '/tmp/kori-data',
@@ -32,7 +33,10 @@ w.fetch = async (url, opts = {}) => {
   if (url === '/api/estado') return { ok: true, json: async () => estadoServidor() };
   if (url === '/api/proyectos') return { ok: true, json: async () => [proyecto] };
   if (url === '/api/tareas') return { ok: true, json: async () => [] };
-  if (url === '/api/historial') return { ok: true, json: async () => [] };
+  if (url.startsWith('/api/conversaciones') && !opts.body) return { ok: true, json: async () => ({
+    activa: conversacionId, ids: [conversacionId], conversaciones: [], retencion: 30,
+  }) };
+  if (url.startsWith('/api/historial')) return { ok: true, json: async () => [] };
   if (url === '/api/proyecto/memoria?id=p1') return { ok: true, json: async () => ({ texto: 'Usa pytest y mantiene compatibilidad.' }) };
   if (url === '/api/proyecto/memoria') return { ok: true, json: async () => ({ ok: true }) };
   if (url === '/api/config') { if (typeof body.modo_tutor === 'boolean') modoTutor = body.modo_tutor; return { ok: true, json: async () => ({ ok: true }) }; }

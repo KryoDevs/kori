@@ -153,29 +153,33 @@ def nueva_sesion(objetivo, agentes):
     pasos = []
     for agente in agentes:
         rol = ROLES[agente["rol"]]
-        pasos.append({
-            "id": uuid.uuid4().hex,
-            "agente_id": agente["id"],
-            "nombre": agente["nombre"],
-            "rol": agente["rol"],
-            "rol_nombre": rol["nombre"],
-            "proveedor": agente["proveedor"],
-            "modelo": agente["modelo"],
-            "enfoque": agente.get("enfoque", ""),
-            "estado": "pendiente",
-            "inicio": "",
-            "fin": "",
-            "duracion_s": None,
-            "sistema": "",
-            "entrada": "",
-            "entrada_caracteres": 0,
-            "entrada_sha256": "",
-            "salida": "",
-            "salida_caracteres": 0,
-            "salida_sha256": "",
-            "metricas": {},
-            "error": "",
-        })
+        pasos.append(
+            {
+                "id": uuid.uuid4().hex,
+                "agente_id": agente["id"],
+                "nombre": agente["nombre"],
+                "rol": agente["rol"],
+                "rol_nombre": rol["nombre"],
+                "proveedor": agente["proveedor"],
+                "modelo": agente["modelo"],
+                "enfoque": agente.get("enfoque", ""),
+                "estado": "pendiente",
+                "intentos": 0,
+                "intentos_previos": [],
+                "inicio": "",
+                "fin": "",
+                "duracion_s": None,
+                "sistema": "",
+                "entrada": "",
+                "entrada_caracteres": 0,
+                "entrada_sha256": "",
+                "salida": "",
+                "salida_caracteres": 0,
+                "salida_sha256": "",
+                "metricas": {},
+                "error": "",
+            }
+        )
     return {"id": uuid.uuid4().hex, "creado": momento, "actualizado": momento, "finalizado": "",
             "estado": "preparando", "objetivo": objetivo, "pasos": pasos, "error": ""}
 
@@ -226,10 +230,31 @@ def resumen_sesion(sesion):
     for p in sesion.get("pasos", []) if isinstance(sesion.get("pasos"), list) else []:
         if not isinstance(p, dict):
             continue
-        pasos.append({k: p.get(k) for k in (
-            "id", "agente_id", "nombre", "rol", "rol_nombre", "proveedor", "modelo", "estado",
-            "inicio", "fin", "duracion_s", "entrada_caracteres", "entrada_sha256", "salida_caracteres",
-            "salida_sha256", "metricas", "error")})
+        pasos.append(
+            {
+                k: p.get(k)
+                for k in (
+                    "id",
+                    "agente_id",
+                    "nombre",
+                    "rol",
+                    "rol_nombre",
+                    "proveedor",
+                    "modelo",
+                    "estado",
+                    "inicio",
+                    "fin",
+                    "duracion_s",
+                    "intentos",
+                    "entrada_caracteres",
+                    "entrada_sha256",
+                    "salida_caracteres",
+                    "salida_sha256",
+                    "metricas",
+                    "error",
+                )
+            }
+        )
     return {k: sesion.get(k) for k in ("id", "creado", "actualizado", "finalizado", "estado", "objetivo", "error")} | {
         "pasos": pasos,
     }

@@ -17,6 +17,7 @@ w.TextEncoder = TextEncoder;
 
 const requests = [];
 const biblioteca = [];
+const conversacionId = 'a'.repeat(32);
 let chatBody;
 let modoStream = 'fin';
 const estado = {
@@ -34,7 +35,10 @@ w.fetch = async (url, opts = {}) => {
   if (url === '/api/estado') return { ok: true, json: async () => estado };
   if (url === '/api/proyectos') return { ok: true, json: async () => [proyecto] };
   if (url === '/api/tareas') return { ok: true, json: async () => [] };
-  if (url === '/api/historial') return { ok: true, json: async () => [] };
+  if (url.startsWith('/api/conversaciones') && !opts.body) return { ok: true, json: async () => ({
+    activa: conversacionId, ids: [conversacionId], conversaciones: [], retencion: 30,
+  }) };
+  if (url.startsWith('/api/historial')) return { ok: true, json: async () => [] };
   if (url === '/api/archivos' && opts.method !== 'POST') {
     return { ok: true, json: async () => ({ total: biblioteca.length, archivos: [...biblioteca] }) };
   }
@@ -131,7 +135,7 @@ const soltarArchivo = (file) => {
   $('formChat').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
   await tick(); await tick(); await tick();
   assert.equal($('adjuntosPendientes').children.length, 1, 'un corte sin evento fin conserva el adjunto');
-  assert($('notaPie').textContent.includes('conservé los archivos'));
+  assert($('notaPie').textContent.includes('El mensaje realmente enviado y sus adjuntos quedaron restaurados'));
 
   modoStream = 'error';
   $('formChat').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
