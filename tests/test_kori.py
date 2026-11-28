@@ -402,7 +402,7 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
         kori.validar_argumentos(args, esquema)
         self.assertTrue(kori.necesita_confirmacion("crear_nota_obsidian", args))
         detalle = kori.detalle_confirmacion("crear_nota_obsidian", args)
-        self.assertEqual(Path(detalle["destino"]), vault / "Notas" / "Plan.md")
+        self.assertEqual(Path(detalle["destino"]).resolve(), (vault / "Notas" / "Plan.md").resolve())
         self.assertIn("Crear con aprobación", detalle["vista_previa"])
         sello = kori.sello_aprobacion("crear_nota_obsidian", args)
         self.assertEqual(sello, kori.sello_aprobacion("crear_nota_obsidian", args))

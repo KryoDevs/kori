@@ -131,7 +131,7 @@ class TestProtocoloClaudeCode(unittest.TestCase):
         self.assertEqual(respuesta["response"]["response"]["behavior"], "allow")
         self.assertEqual(respuesta["response"]["response"]["updatedInput"], {"command": "npm test"})
         self.assertEqual(spawn.args[0][0], "claude-falso")
-        self.assertEqual(spawn.kwargs["cwd"], str(self.proyecto))
+        self.assertEqual(Path(spawn.kwargs["cwd"]).resolve(), self.proyecto.resolve())
         self.assertFalse(spawn.kwargs.get("shell", False))
         self.assertTrue(proc.stdin.cerrado)
 
