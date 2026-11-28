@@ -196,7 +196,10 @@ class TestHerramientasCodigo(unittest.TestCase):
             raiz = Path(tmp)
             (raiz / "build.gradle.kts").touch()
             (raiz / "gradlew").touch()
-            with patch.object(codigo.shutil, "which", return_value=None):
+            with (
+                patch.object(codigo, "os", SimpleNamespace(name="posix")),
+                patch.object(codigo.shutil, "which", return_value=None),
+            ):
                 unix = codigo.comandos_recomendados(raiz, ["Kotlin"])
             self.assertEqual(unix, ["./gradlew test"])
 
