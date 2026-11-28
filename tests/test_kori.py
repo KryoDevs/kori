@@ -108,6 +108,60 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
         self.assertIn("[PROYECTO EN FOCO ACTUAL]", ps)
         self.assertIn("TypeScript estricto", ps)
 
+    def test_estado_http_de_proyecto_es_verificado_seguro_y_respetuoso_de_modo_offline(self):
+        class Respuesta:
+            def __init__(self, codigo): self.codigo = codigo
+            def __enter__(self): return self
+            def __exit__(self, *_): pass
+            def getcode(self): return self.codigo
+
+        class Abridor:
+            def __init__(self, codigo): self.codigo = codigo; self.llamada = None
+            def open(self, solicitud, timeout):
+                self.llamada = (solicitud, timeout)
+                return Respuesta(self.codigo)
+
+        self.assertEqual(kori.normalizar_url_estado("  http://localhost:3000/health  "),
+                         "http://localhost:3000/health")
+        for invalida in ("file:///etc/passwd", "https://usuario:clave@example.com/health", "http://host/a#seccion"):
+            with self.subTest(url=invalida), self.assertRaises(kori.ErrorHerramienta):
+                kori.normalizar_url_estado(invalida)
+
+        proyecto = {"id": "p1", "url_estado": "http://localhost:3000/health"}
+        abridor = Abridor(204)
+        with patch.object(kori.seguridad, "abridor_seguro", return_value=abridor):
+            estado = kori.estado_servicio_proyecto(proyecto, puerto_kori=8765)
+        self.assertEqual(estado["estado"], "en_linea")
+        self.assertTrue(estado["conectado"])
+        self.assertTrue(estado["saludable"])
+        self.assertEqual(estado["codigo"], 204)
+        self.assertEqual(abridor.llamada[1], 2.5)
+        self.assertEqual(abridor.llamada[0].get_method(), "GET")
+
+        abridor_error = Abridor(503)
+        with patch.object(kori.seguridad, "abridor_seguro", return_value=abridor_error):
+            estado_error = kori.estado_servicio_proyecto(proyecto, puerto_kori=8765)
+        self.assertEqual(estado_error["estado"], "degradado")
+        self.assertTrue(estado_error["conectado"])
+        self.assertFalse(estado_error["saludable"])
+
+        with patch.object(kori.seguridad, "abridor_seguro") as crear_abridor:
+            sin_url = kori.estado_servicio_proyecto({"id": "p1"}, puerto_kori=8765)
+            self.assertEqual(sin_url["estado"], "sin_configurar")
+            crear_abridor.assert_not_called()
+
+        kori.guardar_json("config.json", {**kori.CONFIG_BASE, "sin_internet": True})
+        with patch.object(kori.seguridad, "abridor_seguro") as crear_abridor:
+            for url in ("https://example.com/health", "http://127.0.0.1:3000/health"):
+                pausado = kori.estado_servicio_proyecto({"id": "p1", "url_estado": url})
+                self.assertEqual(pausado["estado"], "pausado_sin_internet")
+            crear_abridor.assert_not_called()
+        kori.guardar_json("config.json", dict(kori.CONFIG_BASE))
+
+        bloqueado = kori.estado_servicio_proyecto(
+            {"id": "p1", "url_estado": "http://127.0.0.1:8765/"}, puerto_kori=8765)
+        self.assertEqual(bloqueado["estado"], "destino_bloqueado")
+
     def test_analizar_proyecto_reporta_parser_ausente_y_omite_enlaces_simbolicos(self):
         (self.proy_dir / "Programa.cs").write_text("class Programa {}\n", encoding="utf-8")
         try:
@@ -623,6 +677,27 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
                     headers={"X-Kori-Token": kori.TOKEN, "Content-Type": "application/json"}, method="POST")
                 with urllib.request.urlopen(solicitud, timeout=5) as respuesta:
                     return json.loads(respuesta.read().decode("utf-8"))
+
+            with self.assertRaises(urllib.error.HTTPError) as salud_sin_token:
+                urllib.request.urlopen(f"http://127.0.0.1:{puerto}/api/proyectos/salud?id=p1", timeout=5)
+            self.assertEqual(salud_sin_token.exception.code, 403)
+            req_salud = urllib.request.Request(f"http://127.0.0.1:{puerto}/api/proyectos/salud?id=p1",
+                                               headers={"X-Kori-Token": kori.TOKEN})
+            with urllib.request.urlopen(req_salud, timeout=5) as resp_salud:
+                self.assertEqual(json.loads(resp_salud.read().decode("utf-8"))["estado"], "sin_configurar")
+            with self.assertRaises(urllib.error.HTTPError) as url_insegura:
+                post("/api/proyectos", {"id": "p1", "nombre": "Memoria", "ruta": str(self.proy_dir),
+                                         "url_estado": "file:///etc/passwd"})
+            self.assertEqual(url_insegura.exception.code, 400)
+            post("/api/proyectos", {"id": "p1", "nombre": "Memoria", "ruta": str(self.proy_dir),
+                                    "url_estado": f"http://127.0.0.1:{puerto}/"})
+            req_proyectos = urllib.request.Request(f"http://127.0.0.1:{puerto}/api/proyectos",
+                                                   headers={"X-Kori-Token": kori.TOKEN})
+            with urllib.request.urlopen(req_proyectos, timeout=5) as resp_proyectos:
+                proyecto = json.loads(resp_proyectos.read().decode("utf-8"))[0]
+                self.assertEqual(proyecto["url_estado"], f"http://127.0.0.1:{puerto}/")
+            with urllib.request.urlopen(req_salud, timeout=5) as resp_salud:
+                self.assertEqual(json.loads(resp_salud.read().decode("utf-8"))["estado"], "destino_bloqueado")
 
             conv = kori.CONV
             conv.mensajes = [

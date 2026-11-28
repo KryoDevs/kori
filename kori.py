@@ -386,6 +386,77 @@ def proyectos():
     return leer_json("proyectos.json", [])
 
 
+def normalizar_url_estado(valor):
+    """Valida una URL HTTP(S) de salud sin resolver ni contactar el destino al guardarla."""
+    if valor is None:
+        return ""
+    if not isinstance(valor, str):
+        raise ErrorHerramienta("La URL de salud debe ser texto.")
+    url = valor.strip()
+    if not url:
+        return ""
+    if len(url) > 2048 or any(caracter.isspace() or ord(caracter) < 32 for caracter in url):
+        raise ErrorHerramienta("La URL de salud es demasiado larga o contiene espacios/caracteres de control.")
+    try:
+        partes = urllib.parse.urlsplit(url)
+        _ = partes.port
+    except ValueError as e:
+        raise ErrorHerramienta("La URL de salud no tiene un host o puerto válido.") from e
+    if partes.scheme.lower() not in {"http", "https"} or not partes.hostname or partes.username or partes.password:
+        raise ErrorHerramienta("La URL de salud debe ser HTTP(S), tener un host y no incluir credenciales.")
+    if partes.fragment:
+        raise ErrorHerramienta("La URL de salud no debe incluir un fragmento (#...).")
+    return url
+
+
+def estado_servicio_proyecto(proyecto, puerto_kori=None):
+    """Comprueba un endpoint elegido por el usuario con una única petición GET segura y acotada."""
+    url = proyecto.get("url_estado") or ""
+    base = {"proyecto_id": proyecto.get("id", ""), "url_configurada": bool(url), "conectado": None,
+            "saludable": None, "codigo": None, "host": "", "esquema": "", "puerto": None,
+            "comprobado": None, "detalle": ""}
+    if not url:
+        return {**base, "estado": "sin_configurar", "detalle": "No hay una URL de salud configurada."}
+    try:
+        url = normalizar_url_estado(url)
+        partes = urllib.parse.urlsplit(url)
+        host = partes.hostname or ""
+        puerto = partes.port or (443 if partes.scheme.lower() == "https" else 80)
+    except (ErrorHerramienta, ValueError):
+        return {**base, "estado": "url_invalida", "detalle": "La URL de salud guardada no es válida."}
+    base.update(host=host, esquema=partes.scheme.lower(), puerto=puerto)
+    cfg = config()
+    if cfg.get("sin_internet"):
+        return {**base, "estado": "pausado_sin_internet",
+                "detalle": "Comprobación pausada por el modo Sin internet."}
+    puerto_kori = puerto_kori or int(os.environ.get("KORI_PUERTO") or cfg.get("puerto") or 8765)
+    solicitud = urllib.request.Request(url, headers={"User-Agent": "Kori-Proyecto-Health/1.0", "Accept": "*/*"},
+                                      method="GET")
+    comprobado = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    try:
+        abridor = seguridad.abridor_seguro(permitir_local=True, puerto_kori=puerto_kori)
+        with abridor.open(solicitud, timeout=2.5) as respuesta:
+            codigo = respuesta.getcode()
+    except urllib.error.HTTPError as e:
+        codigo = e.code
+        e.close()
+    except ValueError:
+        return {**base, "estado": "destino_bloqueado", "comprobado": comprobado,
+                "detalle": "Destino bloqueado por la política de red segura de Kori."}
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException):
+        return {**base, "estado": "sin_respuesta", "comprobado": comprobado,
+                "detalle": "No hubo respuesta HTTP. Revisa la URL y que el servicio esté iniciado."}
+    saludable = 200 <= codigo < 400
+    if 200 <= codigo < 300:
+        estado_servicio, detalle = "en_linea", f"Respuesta HTTP {codigo}."
+    elif 300 <= codigo < 500:
+        estado_servicio, detalle = "responde", f"El host respondió HTTP {codigo}; revisa la ruta de salud."
+    else:
+        estado_servicio, detalle = "degradado", f"El host respondió HTTP {codigo}; el servicio reporta un error."
+    return {**base, "estado": estado_servicio, "conectado": True, "saludable": saludable,
+            "codigo": codigo, "comprobado": comprobado, "detalle": detalle}
+
+
 def tareas():
     return leer_json("tareas.json", [])
 
@@ -6611,6 +6682,7 @@ class Manejador(BaseHTTPRequestHandler):
             "nombre",
             "ruta",
             "descripcion",
+            "url_estado",
             "titulo",
             "proyecto",
             "proyecto_id",
@@ -6736,16 +6808,31 @@ class Manejador(BaseHTTPRequestHandler):
                 "total_herramientas": len(HERRAMIENTAS)})
         elif ruta == "/api/obsidian":
             self._json(200, estado_obsidian())
+        elif ruta == "/api/proyectos/salud":
+            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            ref = (qs.get("id") or [""])[0].strip()
+            if not ref:
+                self._json(400, {"error": "Se requiere el id del proyecto para comprobar su servicio."})
+                return
+            proyecto = next((p for p in proyectos() if str(p.get("id", "")) == ref), None)
+            if not proyecto:
+                self._json(404, {"error": "No existe ese proyecto."})
+                return
+            puerto = self.server.server_address[1]
+            self._json(200, estado_servicio_proyecto(proyecto, puerto))
         elif ruta == "/api/proyectos":
             lista = proyectos()
             fijo = proyecto_fijado()
             for p in lista:
                 p["carpeta_ok"] = bool(p.get("ruta")) and Path(p["ruta"]).is_dir()
+                p["repo_git"] = bool(p["carpeta_ok"] and (Path(p["ruta"]) / ".git").exists()
+                                      and not (Path(p["ruta"]) / ".git").is_symlink())
                 p["tiene_notas"] = (DATA / "notas" / f"{p['id']}.md").exists()
                 info_p = info_tecnica_proyecto(p["ruta"]) if p["carpeta_ok"] else {"stack": [], "rama": "", "reglas": ""}
                 p["stack"] = info_p["stack"]
                 p["rama"] = info_p["rama"]
                 p["reglas"] = info_p.get("reglas") or ""
+                p["url_estado"] = p.get("url_estado") or ""
                 p["activo"] = bool(fijo and fijo["id"] == p["id"])
             self._json(200, lista)
         elif ruta == "/api/archivos":
@@ -7230,6 +7317,7 @@ class Manejador(BaseHTTPRequestHandler):
             if not Path(ruta).is_dir():
                 raise ErrorHerramienta(f"No existe la carpeta: {ruta}")
             ruta = str(Path(ruta).resolve())
+        url_estado = normalizar_url_estado(d.get("url_estado"))
         with _lock_datos:
             lista = proyectos()
             existente = next((p for p in lista if p["id"] == d.get("id")), None)
@@ -7239,12 +7327,14 @@ class Manejador(BaseHTTPRequestHandler):
                 if ruta_nueva != flujo["raiz"]:
                     raise ErrorHerramienta("No cambies la carpeta del proyecto mientras su flujo seguro esté abierto.")
             if existente:
-                existente.update(nombre=nombre[:80], ruta=ruta, descripcion=(d.get("descripcion") or "")[:300])
+                existente.update(nombre=nombre[:80], ruta=ruta, descripcion=(d.get("descripcion") or "")[:300],
+                                 url_estado=url_estado)
             else:
                 lista.append({"id": uuid.uuid4().hex[:8], "nombre": nombre[:80], "ruta": ruta,
-                              "descripcion": (d.get("descripcion") or "")[:300]})
+                              "descripcion": (d.get("descripcion") or "")[:300], "url_estado": url_estado})
             auditar("proyecto_guardado", {"id": existente["id"] if existente else lista[-1]["id"],
-                                           "nombre": nombre[:80], "ruta": ruta})
+                                           "nombre": nombre[:80], "ruta": ruta,
+                                           "supervision_http": bool(url_estado)})
             guardar_json("proyectos.json", lista)
         self._json(200, {"ok": True})
 

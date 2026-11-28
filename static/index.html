@@ -23,6 +23,7 @@
     <div class="pestanas" role="tablist">
       <button role="tab" id="tabTareas" aria-selected="true" aria-controls="panelTareas">Tareas <span class="cuenta" id="cuentaTareas"></span></button>
       <button role="tab" id="tabProyectos" aria-selected="false" aria-controls="panelProyectos">Proyectos</button>
+      <button role="tab" id="tabMapa" aria-selected="false" aria-controls="panelMapa">Mapa vivo</button>
     </div>
 
     <section class="panel" id="panelTareas" role="tabpanel" aria-labelledby="tabTareas">
@@ -49,6 +50,17 @@
     <section class="panel" id="panelProyectos" role="tabpanel" aria-labelledby="tabProyectos" hidden>
       <ul class="proyectos" id="listaProyectos"></ul>
       <button class="btn linea ancho" id="btnProyecto" type="button">Agregar proyecto</button>
+    </section>
+
+    <section class="panel mapa-selector" id="panelMapa" role="tabpanel" aria-labelledby="tabMapa" hidden>
+      <div class="mapa-selector-intro">
+        <p class="sobrelinea">TOPOLOGÍA DE KORI</p>
+        <h2>Elige un proyecto</h2>
+        <p class="ayuda">Sigue sus conexiones y señales verificadas. La vista se actualiza mientras está abierta.</p>
+      </div>
+      <div class="mapa-lista-proyectos" id="listaMapaProyectos"></div>
+      <button class="btn linea ancho" id="btnMapaAgregar" type="button">Agregar proyecto</button>
+      <p class="mapa-nota-lateral">Sin URL de salud configurada, Kori mostrará el servicio como <strong>no verificado</strong>, nunca como desconectado.</p>
     </section>
 
     <footer class="pie">
@@ -82,6 +94,118 @@
       <button class="btn fantasma" id="btnExportar" type="button" title="Descargar esta conversación en Markdown (.md)">Exportar</button>
       <button class="btn linea" id="btnNueva" type="button">Nueva conversación</button>
     </header>
+
+    <section class="mapa-vivo" id="vistaMapa" aria-labelledby="mapaTitulo" hidden>
+      <div class="mapa-cabeza">
+        <div class="mapa-titulo">
+          <p class="sobrelinea">KORI · SEÑALES DEL PROYECTO</p>
+          <h2 id="mapaTitulo">Mapa de proyecto</h2>
+          <p id="mapaDescripcion" class="ayuda"></p>
+        </div>
+        <div class="mapa-acciones">
+          <span class="mapa-servicio-estado" id="mapaServicioEstado" data-estado="desconocido" role="status">Sin URL de salud</span>
+          <button class="btn linea" id="btnMapaRefrescar" type="button" title="Comprobar el servicio ahora">↻ Revisar</button>
+          <button class="btn linea" id="btnMapaEditar" type="button">Editar proyecto</button>
+        </div>
+      </div>
+
+      <div class="mapa-vacio" id="mapaSinProyecto" hidden>
+        <img src="img/kori-cabeza.webp" alt="" width="72" height="72">
+        <h3>Tu mapa parte con un proyecto</h3>
+        <p>Agrega uno para conectar su carpeta, Git, stack, memoria y el estado real de su servicio.</p>
+        <button class="btn primario" id="btnMapaCrearVacio" type="button">Agregar primer proyecto</button>
+      </div>
+
+      <div class="mapa-escenario" id="mapaEscenario">
+        <svg class="mapa-svg" id="mapaSvg" viewBox="0 0 1280 720" role="img" aria-label="Diagrama en vivo de las conexiones del proyecto">
+          <defs>
+            <pattern id="mapaCuadricula" width="28" height="28" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r="1" class="mapa-punto-fondo"></circle>
+            </pattern>
+            <filter id="mapaSombra" x="-20%" y="-20%" width="140%" height="150%">
+              <feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#111" flood-opacity=".12"></feDropShadow>
+            </filter>
+          </defs>
+          <rect class="mapa-fondo" x="0" y="0" width="1280" height="720" rx="24"></rect>
+          <rect class="mapa-malla" x="0" y="0" width="1280" height="720" rx="24" fill="url(#mapaCuadricula)"></rect>
+
+          <path id="aristaCarpeta" class="mapa-arista" d="M 500 350 C 430 350 395 355 320 355"></path>
+          <path id="aristaGit" class="mapa-arista" d="M 640 282 C 640 230 640 194 640 137"></path>
+          <path id="aristaStack" class="mapa-arista" d="M 780 310 C 850 258 880 198 960 145"></path>
+          <path id="aristaServicio" class="mapa-arista" d="M 780 355 C 850 355 890 355 960 355"></path>
+          <path id="aristaFoco" class="mapa-arista" d="M 780 405 C 850 456 890 548 960 570"></path>
+          <path id="aristaMemoria" class="mapa-arista" d="M 640 430 C 640 492 640 538 640 585"></path>
+          <path id="aristaReglas" class="mapa-arista" d="M 500 402 C 420 452 390 540 320 570"></path>
+
+          <g id="mapaNodoCarpeta" class="mapa-nodo" data-estado="desconocido" transform="translate(60 305)">
+            <rect class="mapa-tarjeta" width="260" height="102" rx="16"></rect>
+            <circle class="mapa-indicador" cx="25" cy="27" r="6"></circle>
+            <text class="mapa-etiqueta" x="42" y="31">CARPETA LOCAL</text>
+            <text class="mapa-valor" id="mapaCarpetaValor" x="20" y="62">Sin verificar</text>
+            <text class="mapa-detalle" id="mapaCarpetaDetalle" x="20" y="83">Ruta del proyecto</text>
+          </g>
+          <g id="mapaNodoGit" class="mapa-nodo" data-estado="desconocido" transform="translate(510 35)">
+            <rect class="mapa-tarjeta" width="260" height="102" rx="16"></rect>
+            <circle class="mapa-indicador" cx="25" cy="27" r="6"></circle>
+            <text class="mapa-etiqueta" x="42" y="31">GIT</text>
+            <text class="mapa-valor" id="mapaGitValor" x="20" y="62">Sin verificar</text>
+            <text class="mapa-detalle" id="mapaGitDetalle" x="20" y="83">Rama y repositorio</text>
+          </g>
+          <g id="mapaNodoStack" class="mapa-nodo" data-estado="desconocido" transform="translate(960 90)">
+            <rect class="mapa-tarjeta" width="260" height="102" rx="16"></rect>
+            <circle class="mapa-indicador" cx="25" cy="27" r="6"></circle>
+            <text class="mapa-etiqueta" x="42" y="31">STACK DETECTADO</text>
+            <text class="mapa-valor" id="mapaStackValor" x="20" y="62">Sin detectar</text>
+            <text class="mapa-detalle" id="mapaStackDetalle" x="20" y="83">Manifiestos locales</text>
+          </g>
+          <g id="mapaNodoServicio" class="mapa-nodo" data-estado="desconocido" transform="translate(960 305)">
+            <rect class="mapa-tarjeta" width="260" height="102" rx="16"></rect>
+            <circle class="mapa-indicador" cx="25" cy="27" r="6"></circle>
+            <text class="mapa-etiqueta" x="42" y="31">SERVICIO · HTTP(S)</text>
+            <text class="mapa-valor" id="mapaServicioValor" x="20" y="62">No verificado</text>
+            <text class="mapa-detalle" id="mapaServicioDetalle" x="20" y="83">Configura una URL de salud</text>
+          </g>
+          <g id="mapaNodoFoco" class="mapa-nodo" data-estado="desconocido" transform="translate(960 520)">
+            <rect class="mapa-tarjeta" width="260" height="102" rx="16"></rect>
+            <circle class="mapa-indicador" cx="25" cy="27" r="6"></circle>
+            <text class="mapa-etiqueta" x="42" y="31">CHAT DE KORI</text>
+            <text class="mapa-valor" id="mapaFocoValor" x="20" y="62">Sin foco</text>
+            <text class="mapa-detalle" id="mapaFocoDetalle" x="20" y="83">Contexto del chat</text>
+          </g>
+          <g id="mapaNodoMemoria" class="mapa-nodo" data-estado="desconocido" transform="translate(510 585)">
+            <rect class="mapa-tarjeta" width="260" height="102" rx="16"></rect>
+            <circle class="mapa-indicador" cx="25" cy="27" r="6"></circle>
+            <text class="mapa-etiqueta" x="42" y="31">MEMORIA DEL PROYECTO</text>
+            <text class="mapa-valor" id="mapaMemoriaValor" x="20" y="62">Sin notas</text>
+            <text class="mapa-detalle" id="mapaMemoriaDetalle" x="20" y="83">Contexto local de Kori</text>
+          </g>
+          <g id="mapaNodoReglas" class="mapa-nodo" data-estado="desconocido" transform="translate(60 520)">
+            <rect class="mapa-tarjeta" width="260" height="102" rx="16"></rect>
+            <circle class="mapa-indicador" cx="25" cy="27" r="6"></circle>
+            <text class="mapa-etiqueta" x="42" y="31">REGLAS KORI</text>
+            <text class="mapa-valor" id="mapaReglasValor" x="20" y="62">Sin reglas</text>
+            <text class="mapa-detalle" id="mapaReglasDetalle" x="20" y="83">KORI.md · .korirules</text>
+          </g>
+
+          <g class="mapa-centro" transform="translate(500 282)" filter="url(#mapaSombra)">
+            <rect class="mapa-centro-tarjeta" width="280" height="148" rx="24"></rect>
+            <circle class="mapa-centro-halo" cx="40" cy="42" r="24"></circle>
+            <image href="img/kori-cabeza.webp" x="20" y="22" width="40" height="40" preserveAspectRatio="xMidYMid slice"></image>
+            <text class="mapa-centro-kicker" x="76" y="34">PROYECTO EN MAPA</text>
+            <text id="mapaProyectoCentral" class="mapa-centro-nombre" x="76" y="58">Proyecto</text>
+            <text id="mapaCentroRuta" class="mapa-centro-ruta" x="20" y="91">Carpeta local de trabajo</text>
+            <line class="mapa-centro-linea" x1="20" y1="108" x2="260" y2="108"></line>
+            <text id="mapaCentroEstado" class="mapa-centro-estado" x="20" y="130">Esperando señales…</text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="mapa-pie">
+        <span class="mapa-leyenda"><i class="leyenda-ok"></i> Señal confirmada <i class="leyenda-neutro"></i> No verificado <i class="leyenda-alerta"></i> Sin respuesta</span>
+        <span id="mapaUltimaComprobacion" class="mapa-ultima">Las señales se revisan cada 15 s mientras el mapa está abierto.</span>
+      </div>
+      <p class="mapa-privacidad">Kori consulta la URL configurada con GET, sin adjuntar cookies ni cabeceras de autenticación. Solo afirma “en línea” si recibe una respuesta; sin URL configurada, queda como no verificado.</p>
+    </section>
 
     <div class="mensajes" id="mensajes" aria-live="polite">
       <section class="bienvenida" id="bienvenida">
@@ -324,6 +448,9 @@
     <label for="prRuta">Carpeta en este PC</label>
     <input id="prRuta" type="text" placeholder="C:\Users\tu-usuario\Documents\mi-proyecto" autocomplete="off">
     <p class="ayuda">Opcional. Con carpeta, Kori puede leer y buscar en los archivos del proyecto. Copia la ruta desde la barra del Explorador de archivos.</p>
+    <label for="prUrlEstado">URL de salud para comprobar si está en línea <span class="sub">opcional</span></label>
+    <input id="prUrlEstado" type="url" maxlength="2048" placeholder="http://localhost:3000/health" autocomplete="url" spellcheck="false">
+    <p class="ayuda">Kori hará una solicitud GET de lectura cada 15 s solo con el Mapa abierto. Sin URL, el estado queda como “no verificado”. Admite servicios locales o públicos; respeta el modo Sin internet.</p>
     <label for="prDesc">Descripción corta</label>
     <input id="prDesc" type="text" maxlength="300">
     <section id="prMemoriaCaja" hidden aria-labelledby="prMemoriaTitulo">
