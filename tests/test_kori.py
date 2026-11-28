@@ -99,10 +99,47 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
         self.assertIn("Next.js", salida)
         self.assertIn("Supabase", salida)
         self.assertIn("KORI.md", salida)
+        self.assertIn("Lenguajes y formatos detectados:", salida)
+        self.assertIn("JavaScript/TypeScript", salida)
+        self.assertIn("Python", salida)
+        self.assertIn("Python AST: 1 archivo(s)", salida)
 
         ps = kori.prompt_sistema()
         self.assertIn("[PROYECTO EN FOCO ACTUAL]", ps)
         self.assertIn("TypeScript estricto", ps)
+
+    def test_analizar_proyecto_reporta_parser_ausente_y_omite_enlaces_simbolicos(self):
+        (self.proy_dir / "Programa.cs").write_text("class Programa {}\n", encoding="utf-8")
+        try:
+            (self.proy_dir / "Alias.cs").symlink_to(self.proy_dir / "Programa.cs")
+        except (OSError, NotImplementedError):
+            self.skipTest("El entorno no permite crear enlaces simbólicos")
+        kori.guardar_json(
+            "proyectos.json",
+            [{"id": "p1", "nombre": "App CSharp", "ruta": str(self.proy_dir)}],
+        )
+        kori.guardar_json("config.json", {**kori.CONFIG_BASE, "proyecto_activo": "p1"})
+
+        ok, salida = kori.ejecutar_herramienta("analizar_proyecto", {})
+
+        self.assertTrue(ok, salida)
+        self.assertIn("Detectados pero sin parser estático integrado:", salida)
+        self.assertIn("C#. No se marcaron como validados automáticamente.", salida)
+        self.assertIn("| C# | 1 | 1 |", salida)
+
+    def test_info_tecnica_invalida_cache_si_cambia_un_proyecto_dotnet_anidado(self):
+        proyecto = self.proy_dir / "desktop"
+        proyecto.mkdir()
+        csproj = proyecto / "Desktop.csproj"
+        csproj.write_text("<Project><UseWPF>true</UseWPF></Project>", encoding="utf-8")
+
+        primero = kori.info_tecnica_proyecto(str(self.proy_dir))
+        self.assertIn("WPF", primero["stack"])
+
+        csproj.write_text("<Project><UseWindowsForms>true</UseWindowsForms></Project>", encoding="utf-8")
+        segundo = kori.info_tecnica_proyecto(str(self.proy_dir))
+        self.assertIn("WinForms", segundo["stack"])
+        self.assertNotIn("WPF", segundo["stack"])
 
     def test_03_edicion_quirurgica_validacion_sintaxis_y_rollback(self):
         archivo = self.proy_dir / "calc.py"
@@ -117,6 +154,15 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
             {"ruta": "calc.py", "texto_original": "    return a + b", "texto_nuevo": "    return (a +"},
         )
         self.assertIn("sintaxis Python", det_mal.get("aviso", ""))
+        if shutil.which("node"):
+            js_mal = kori.detalle_confirmacion(
+                "escribir_archivo", {"ruta": "app.js", "proyecto": "p1", "contenido": "const valor = ;"}
+            )
+            js_ok = kori.detalle_confirmacion(
+                "escribir_archivo", {"ruta": "app.js", "proyecto": "p1", "contenido": "process.exit(47);"}
+            )
+            self.assertIn("SyntaxError", js_mal.get("aviso", ""))
+            self.assertNotIn("aviso", js_ok, "la validación estática analiza, no ejecuta el programa")
 
         # Edicion valida genera diff y respaldo indexado
         det_ok = kori.detalle_confirmacion(
@@ -356,7 +402,7 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
         kori.validar_argumentos(args, esquema)
         self.assertTrue(kori.necesita_confirmacion("crear_nota_obsidian", args))
         detalle = kori.detalle_confirmacion("crear_nota_obsidian", args)
-        self.assertEqual(Path(detalle["destino"]), vault / "Notas" / "Plan.md")
+        self.assertEqual(Path(detalle["destino"]).resolve(), (vault / "Notas" / "Plan.md").resolve())
         self.assertIn("Crear con aprobación", detalle["vista_previa"])
         sello = kori.sello_aprobacion("crear_nota_obsidian", args)
         self.assertEqual(sello, kori.sello_aprobacion("crear_nota_obsidian", args))
@@ -388,6 +434,162 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
         kori.iniciar_flujo("p1", "Actualizar proyecto")
         with self.assertRaisesRegex(kori.ErrorHerramienta, "no registra ni revierte"):
             kori.validar_flujo_herramienta("crear_nota_obsidian", {"ruta": "Notas/Otra.md"})
+
+    def test_historial_local_cambia_reabre_y_elimina_conversaciones(self):
+        carpeta = Path(tempfile.mkdtemp(prefix="kori_historial_"))
+        try:
+            with patch.object(kori, "DATA", carpeta):
+                conv = kori.Conversacion()
+                conv.mensajes = [
+                    {"role": "user", "content": "Revisar el proyecto Demo"},
+                    {"role": "assistant", "content": "Empezaría por las pruebas."},
+                ]
+                conv.guardar()
+                ident = conv.ident
+                conv.reiniciar()
+                self.assertEqual(conv.mensajes, [])
+                self.assertEqual(len(conv.lista_conversaciones()), 1)
+                with conv.lock:
+                    conv.abrir_sin_bloqueo(ident)
+                self.assertEqual(conv.mensajes[0]["content"], "Revisar el proyecto Demo")
+                self.assertEqual(conv.lista_conversaciones()[0]["id"], ident)
+                conv.reiniciar()
+                with conv.lock:
+                    conv.eliminar_sin_bloqueo(ident)
+                self.assertEqual(conv.lista_conversaciones(), [])
+        finally:
+            shutil.rmtree(carpeta, ignore_errors=True)
+
+    def test_historial_api_entrega_hasta_200_mensajes_del_id_solicitado(self):
+        kori.guardar_json("chat.json", [])
+        (kori.DATA / "conversaciones.json").unlink(missing_ok=True)
+        shutil.rmtree(kori.DATA / "conversaciones", ignore_errors=True)
+        kori.CONV = kori.Conversacion()
+        conv = kori.CONV
+        conv.mensajes = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"A-{i}"} for i in range(220)]
+        conv.guardar()
+        ident_a = conv.ident
+        with conv.lock:
+            conv.nueva_sin_bloqueo()
+        ident_b = conv.ident
+        conv.mensajes = [{"role": "user", "content": "Solo en B"}, {"role": "assistant", "content": "Respuesta de B"}]
+        conv.guardar()
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), kori.Manejador)
+        hilo = threading.Thread(target=srv.serve_forever, daemon=True)
+        hilo.start()
+        try:
+
+            def get(ruta):
+                solicitud = urllib.request.Request(
+                    f"http://127.0.0.1:{srv.server_address[1]}{ruta}", headers={"X-Kori-Token": kori.TOKEN}
+                )
+                with urllib.request.urlopen(solicitud, timeout=5) as respuesta:
+                    return json.loads(respuesta.read().decode("utf-8"))
+
+            historial_a = get(f"/api/historial?id={ident_a}")
+            historial_b = get(f"/api/historial?id={ident_b}")
+            self.assertEqual(len(historial_a), kori.historial_chat.MAX_MENSAJES)
+            self.assertEqual(historial_a[0]["content"], "A-20")
+            self.assertEqual(historial_a[-1]["content"], "A-219")
+            self.assertEqual([m["content"] for m in historial_b], ["Solo en B", "Respuesta de B"])
+            with self.assertRaises(urllib.error.HTTPError) as no_existe:
+                get(f"/api/historial?id={'f' * 32}")
+            self.assertEqual(no_existe.exception.code, 404)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_chat_por_id_aisla_pestanas_y_edicion_crea_una_rama(self):
+        kori.guardar_json("chat.json", [])
+        (kori.DATA / "conversaciones.json").unlink(missing_ok=True)
+        shutil.rmtree(kori.DATA / "conversaciones", ignore_errors=True)
+        kori.guardar_json("config.json", {**kori.CONFIG_BASE, "cerebro": "local"})
+        kori.CONV = kori.Conversacion()
+        conv = kori.CONV
+        conv.mensajes = [
+            {"role": "user", "content": "Contexto inicial de A"},
+            {"role": "assistant", "content": "Respuesta inicial de A", "tool_calls": [], "cerebro": "local"},
+            {"role": "user", "content": "Pregunta original que corregir"},
+            {"role": "assistant", "content": "Respuesta original posterior"},
+            {"role": "user", "content": "Otra pregunta posterior"},
+            {"role": "assistant", "content": "Otra respuesta posterior"},
+        ]
+        conv.guardar()
+        ident_a = conv.ident
+        mensaje_a_editar = conv.mensajes[2]["id"]
+        with conv.lock:
+            conv.nueva_sin_bloqueo()
+        ident_b = conv.ident
+        conv.mensajes = [
+            {"role": "user", "content": "Contexto privado de B"},
+            {"role": "assistant", "content": "Respuesta privada de B", "tool_calls": [], "cerebro": "local"},
+        ]
+        conv.guardar()
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), kori.Manejador)
+        hilo = threading.Thread(target=srv.serve_forever, daemon=True)
+        hilo.start()
+        llamadas = []
+
+        def post_stream(cuerpo):
+            solicitud = urllib.request.Request(
+                f"http://127.0.0.1:{srv.server_address[1]}/api/chat",
+                data=json.dumps(cuerpo).encode("utf-8"),
+                headers={"X-Kori-Token": kori.TOKEN, "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(solicitud, timeout=10) as respuesta:
+                return [json.loads(linea) for linea in respuesta.read().decode("utf-8").splitlines() if linea.strip()]
+
+        def get_historial(ident):
+            solicitud = urllib.request.Request(
+                f"http://127.0.0.1:{srv.server_address[1]}/api/historial?id={ident}",
+                headers={"X-Kori-Token": kori.TOKEN},
+            )
+            with urllib.request.urlopen(solicitud, timeout=5) as respuesta:
+                return json.loads(respuesta.read().decode("utf-8"))
+
+        def responder(_sistema, mensajes, emitir, _cancelado):
+            llamadas.append([m.get("content", "") for m in mensajes])
+            respuesta = f"Respuesta aislada {len(llamadas)}"
+            emitir({"t": "tok", "v": respuesta})
+            return respuesta, []
+
+        try:
+            with patch.object(kori, "modelo_local", side_effect=responder):
+                eventos_rama = post_stream(
+                    {
+                        "texto": "Pregunta corregida",
+                        "cerebro": "local",
+                        "conversacion_id": ident_a,
+                        "editar_mensaje_id": mensaje_a_editar,
+                    }
+                )
+                rama = next(evento for evento in eventos_rama if evento["t"] == "rama")
+                id_rama = rama["conversacion_id"]
+                self.assertEqual(rama["corte"], 2)
+                self.assertTrue(any(evento["t"] == "mensaje_usuario" for evento in eventos_rama))
+                post_stream({"texto": "Turno exclusivo de B", "cerebro": "local", "conversacion_id": ident_b})
+
+            original = get_historial(ident_a)
+            rama_mensajes = get_historial(id_rama)
+            historial_b = get_historial(ident_b)
+            self.assertIn("Pregunta original que corregir", [m.get("content") for m in original])
+            self.assertIn("Respuesta original posterior", [m.get("content") for m in original])
+            self.assertNotIn("Pregunta corregida", [m.get("content") for m in original])
+            self.assertEqual(
+                [m.get("content") for m in rama_mensajes if m["role"] in {"user", "assistant"}],
+                ["Contexto inicial de A", "Respuesta inicial de A", "Pregunta corregida", "Respuesta aislada 1"],
+            )
+            contenidos_b = [m.get("content") for m in historial_b]
+            self.assertIn("Turno exclusivo de B", contenidos_b)
+            self.assertNotIn("Pregunta corregida", contenidos_b)
+            self.assertNotIn("Turno exclusivo de B", [m.get("content") for m in rama_mensajes])
+            self.assertEqual(len(llamadas), 2)
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
     def test_12_servidor_http_y_token_csrf(self):
         kori.CONV = kori.Conversacion()
@@ -421,6 +623,43 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
                     headers={"X-Kori-Token": kori.TOKEN, "Content-Type": "application/json"}, method="POST")
                 with urllib.request.urlopen(solicitud, timeout=5) as respuesta:
                     return json.loads(respuesta.read().decode("utf-8"))
+
+            conv = kori.CONV
+            conv.mensajes = [
+                {"role": "user", "content": "Revisar el proyecto Demo"},
+                {"role": "assistant", "content": "Empezaría por las pruebas."},
+            ]
+            conv.guardar()
+            ident = conv.ident
+            req_historial = urllib.request.Request(
+                f"http://127.0.0.1:{puerto}/api/conversaciones", headers={"X-Kori-Token": kori.TOKEN}
+            )
+            with urllib.request.urlopen(req_historial, timeout=5) as resp_historial:
+                historial = json.loads(resp_historial.read().decode("utf-8"))
+            self.assertEqual(historial["retencion"], 30)
+            self.assertEqual(historial["conversaciones"][0]["id"], ident)
+            conv.lock.acquire()
+            try:
+                with self.assertRaises(urllib.error.HTTPError) as historial_ocupado:
+                    post("/api/conversaciones", {"accion": "nueva"})
+                self.assertEqual(historial_ocupado.exception.code, 409)
+            finally:
+                conv.lock.release()
+            nueva = post("/api/conversaciones", {"accion": "nueva"})
+            self.assertNotEqual(nueva["activa"], ident)
+            self.assertEqual(nueva["retencion"], 30)
+            renombrada = post("/api/conversaciones", {"accion": "renombrar", "id": ident, "titulo": "Demo revisado"})
+            self.assertEqual(renombrada["conversaciones"][0]["titulo"], "Demo revisado")
+            reabierta = post("/api/conversaciones", {"accion": "abrir", "id": ident})
+            self.assertEqual(reabierta["activa"], ident)
+            req_chat = urllib.request.Request(
+                f"http://127.0.0.1:{puerto}/api/historial", headers={"X-Kori-Token": kori.TOKEN}
+            )
+            with urllib.request.urlopen(req_chat, timeout=5) as resp_chat:
+                self.assertEqual(json.loads(resp_chat.read().decode("utf-8"))[0]["content"], "Revisar el proyecto Demo")
+            post("/api/conversaciones", {"accion": "nueva"})
+            eliminada = post("/api/conversaciones", {"accion": "eliminar", "id": ident})
+            self.assertFalse(any(c["id"] == ident for c in eliminada["conversaciones"]))
 
             vault = self.proy_dir / "vault-api"
             vault.mkdir()
@@ -597,6 +836,172 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
             kori._COWORK_CANCELAR.clear()
             kori._COWORK_INICIANDO.clear()
 
+    def test_cowork_reanuda_sin_repetir_completados_y_confirma_pasos_ambiguos(self):
+        kori.guardar_json("chat.json", [])
+        (kori.DATA / "conversaciones.json").unlink(missing_ok=True)
+        shutil.rmtree(kori.DATA / "conversaciones", ignore_errors=True)
+        kori.CONV = kori.Conversacion()
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), kori.Manejador)
+        puerto = srv.server_address[1]
+        hilo = threading.Thread(target=srv.serve_forever, daemon=True)
+        hilo.start()
+        modelo = "qwen3:4b-instruct"
+        agentes = kori.cowork.agentes_por_defecto()
+        for agente in agentes:
+            agente["modelo"] = modelo
+        sesion = kori.cowork.nueva_sesion("Revisar una interrupción con seguridad.", agentes)
+        sesion.update(estado="interrumpido", error="Se perdió la conexión.")
+        sesion["pasos"][0].update(
+            estado="completado",
+            intentos=1,
+            salida="Resultado completado original",
+            salida_caracteres=29,
+            salida_sha256="a" * 64,
+        )
+        sesion["pasos"][1].update(
+            estado="interrumpido", intentos=1, salida="fragmento ambiguo", salida_caracteres=17, salida_sha256="b" * 64
+        )
+        kori._guardar_datos_cowork({"version": 1, "agentes": agentes, "sesiones": [sesion]})
+        llamadas = []
+
+        def post(cuerpo):
+            solicitud = urllib.request.Request(
+                f"http://127.0.0.1:{puerto}/api/cowork",
+                data=json.dumps(cuerpo).encode("utf-8"),
+                headers={"X-Kori-Token": kori.TOKEN, "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(solicitud, timeout=20) as respuesta:
+                return respuesta.read().decode("utf-8")
+
+        def obtener():
+            solicitud = urllib.request.Request(
+                f"http://127.0.0.1:{puerto}/api/cowork?id={sesion['id']}", headers={"X-Kori-Token": kori.TOKEN}
+            )
+            with urllib.request.urlopen(solicitud, timeout=5) as respuesta:
+                return json.loads(respuesta.read().decode("utf-8"))
+
+        def responder(_sistema, mensajes, emitir, _cancelado, **_kw):
+            llamadas.append(mensajes[0]["content"])
+            salida = f"Respuesta reanudada {len(llamadas)}"
+            emitir({"t": "tok", "v": salida})
+            return salida, []
+
+        try:
+            with (
+                patch.object(kori, "estado_local", return_value={"ok": True, "modelos": [modelo]}),
+                patch.object(kori, "modelo_local", side_effect=responder),
+            ):
+                with self.assertRaises(urllib.error.HTTPError) as sin_confirmar:
+                    post({"accion": "reanudar", "id": sesion["id"]})
+                self.assertEqual(sin_confirmar.exception.code, 409)
+                detalle_error = json.loads(sin_confirmar.exception.read().decode("utf-8"))
+                self.assertIn("quedó ambiguo", detalle_error["error"])
+                self.assertEqual(llamadas, [], "la validación no debe enviar pasos sin confirmación")
+
+                respuesta = post({"accion": "reanudar", "id": sesion["id"], "confirmar_reintento_interrumpido": True})
+                eventos = [json.loads(linea) for linea in respuesta.splitlines() if linea.strip()]
+                inicio = next(evento for evento in eventos if evento["t"] == "cowork_inicio")
+                self.assertTrue(inicio["reanudada"])
+                inicios = [evento for evento in eventos if evento["t"] == "cowork_agente_inicio"]
+                self.assertEqual(
+                    [evento["paso_id"] for evento in inicios], [sesion["pasos"][1]["id"], sesion["pasos"][2]["id"]]
+                )
+                self.assertEqual(inicios[0]["intentos"], 2)
+                self.assertEqual(inicios[0]["intentos_previos"][0]["salida"], "fragmento ambiguo")
+                self.assertEqual(len(llamadas), 2, "el paso completado no se vuelve a solicitar")
+                detalle = obtener()
+                self.assertEqual(detalle["estado"], "completado")
+                self.assertEqual(detalle["pasos"][0]["salida"], "Resultado completado original")
+                self.assertEqual(detalle["pasos"][0]["intentos"], 1)
+                self.assertEqual(detalle["pasos"][1]["estado"], "completado")
+                self.assertEqual(detalle["pasos"][1]["intentos"], 2)
+                self.assertEqual(detalle["pasos"][1]["intentos_previos"][0]["estado"], "interrumpido")
+                self.assertEqual(detalle["pasos"][2]["estado"], "completado")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            kori._COWORK_ACTIVO["id"] = ""
+            kori._COWORK_CANCELAR.clear()
+            kori._COWORK_INICIANDO.clear()
+
+    def test_cowork_reanudar_exige_clave_y_consentimiento_para_anthropic(self):
+        agentes = kori.cowork.agentes_por_defecto()
+        modelo_local = "qwen3:4b-instruct"
+        modelo_nube = kori._nombres_modelos_nube()[0]
+        for agente in agentes:
+            agente["modelo"] = modelo_local
+        agentes[1].update(proveedor="anthropic", modelo=modelo_nube)
+        sesion = kori.cowork.nueva_sesion("Reanudar con proveedores mixtos.", agentes)
+        sesion["estado"] = "interrumpido"
+        sesion["pasos"][0]["estado"] = "completado"
+        sesion["pasos"][1]["estado"] = "pendiente"
+        sesion["pasos"][2]["estado"] = "pendiente"
+        cfg = kori.mezclar(kori.CONFIG_BASE, {})
+        estado_local = {"ok": True, "modelos": [modelo_local]}
+
+        with (
+            patch.object(kori, "config", return_value=cfg),
+            patch.object(kori, "estado_local", return_value=estado_local),
+            patch.object(kori, "api_key_nube", return_value=""),
+        ):
+            with self.assertRaisesRegex(kori.ErrorHerramienta, "Falta una API key de Anthropic"):
+                kori._validar_reanudacion_cowork(sesion, confirmar_nube=True, confirmar_ambiguos=False)
+
+        with (
+            patch.object(kori, "config", return_value=cfg),
+            patch.object(kori, "estado_local", return_value=estado_local),
+            patch.object(kori, "api_key_nube", return_value="clave-de-prueba"),
+        ):
+            with self.assertRaisesRegex(kori.ErrorHerramienta, "Confirma el nuevo envío"):
+                kori._validar_reanudacion_cowork(sesion, confirmar_nube=False, confirmar_ambiguos=False)
+            ejecutar, _ambiguos = kori._validar_reanudacion_cowork(
+                sesion, confirmar_nube=True, confirmar_ambiguos=False
+            )
+            self.assertEqual([paso["proveedor"] for paso in ejecutar], ["anthropic", "local"])
+
+    def test_cowork_reanudar_valida_requisitos_locales_antes_de_iniciar(self):
+        agentes = kori.cowork.agentes_por_defecto()
+        modelo = "qwen3:4b-instruct"
+        for agente in agentes:
+            agente["modelo"] = modelo
+        sesion = kori.cowork.nueva_sesion("Validar Ollama antes de reanudar.", agentes)
+        sesion["estado"] = "interrumpido"
+        cfg = kori.mezclar(kori.CONFIG_BASE, {})
+
+        with (
+            patch.object(kori, "config", return_value=cfg),
+            patch.object(kori, "estado_local", return_value={"ok": False, "modelos": []}),
+        ):
+            with self.assertRaisesRegex(kori.ErrorHerramienta, "Ollama no responde"):
+                kori._validar_reanudacion_cowork(sesion, confirmar_nube=False, confirmar_ambiguos=False)
+
+        with (
+            patch.object(kori, "config", return_value=cfg),
+            patch.object(kori, "estado_local", return_value={"ok": True, "modelos": []}),
+        ):
+            with self.assertRaisesRegex(kori.ErrorHerramienta, "no está instalado"):
+                kori._validar_reanudacion_cowork(sesion, confirmar_nube=False, confirmar_ambiguos=False)
+
+        cfg_sin_internet = kori.mezclar(kori.CONFIG_BASE, {})
+        cfg_sin_internet["sin_internet"] = True
+        cfg_sin_internet["local"]["url"] = "http://192.0.2.10:11434"
+        with (
+            patch.object(kori, "config", return_value=cfg_sin_internet),
+            patch.object(kori, "estado_local", return_value={"ok": True, "modelos": [modelo]}),
+        ):
+            with self.assertRaisesRegex(kori.ErrorHerramienta, "dirección loopback"):
+                kori._validar_reanudacion_cowork(sesion, confirmar_nube=False, confirmar_ambiguos=False)
+
+        cfg_sin_internet["local"]["url"] = "http://127.0.0.1:11434"
+        with (
+            patch.object(kori, "config", return_value=cfg_sin_internet),
+            patch.object(kori, "estado_local", return_value={"ok": True, "modelos": [modelo]}),
+        ):
+            ejecutar, _ambiguos = kori._validar_reanudacion_cowork(
+                sesion, confirmar_nube=False, confirmar_ambiguos=False
+            )
+        self.assertEqual(len(ejecutar), 3)
 
     def test_13_api_cowork_guarda_equipo_ejecuta_y_recupera_registro(self):
         kori.CONV = kori.Conversacion()

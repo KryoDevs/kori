@@ -23,6 +23,7 @@ for (const id of ['claude-p1', 'claude-p2']) {
   esperas.set(id, { promesa, resolver });
 }
 let chatBody;
+const conversacionId = 'a'.repeat(32);
 const estadoServidor = () => ({
   sin_internet: false, cerebro, usuario: 'Kryo', datos: '/tmp/kori-data', permisos: 'desarrollo',
   elegir_modelo: true, preguntar_modelo: true, buscar_web: true,
@@ -46,7 +47,10 @@ w.fetch = async (url, opts = {}) => {
   if (url === '/api/proyectos') return { ok: true, json: async () => [{ id: 'p1', nombre: 'Demo', ruta: '/tmp/demo', carpeta_ok: true, activo: true }] };
   if (url === '/api/modelos') return { ok: true, json: async () => modelos };
   if (url === '/api/tareas') return { ok: true, json: async () => [] };
-  if (url === '/api/historial') return { ok: true, json: async () => [] };
+  if (url.startsWith('/api/conversaciones') && !opts.body) return { ok: true, json: async () => ({
+    activa: conversacionId, ids: [conversacionId], conversaciones: [], retencion: 30,
+  }) };
+  if (url.startsWith('/api/historial')) return { ok: true, json: async () => [] };
   if (url === '/api/perfil') return { ok: true, json: async () => ({ texto: '' }) };
   if (url === '/api/skills') return { ok: true, json: async () => [] };
   if (url === '/api/config') {
@@ -124,8 +128,8 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
   tarjeta.querySelectorAll('button')[1].click();
   await tick(); await tick();
   assert.deepEqual(confirmaciones, [
-    { id: 'claude-p1', aprobado: true },
-    { id: 'claude-p2', aprobado: false },
+    { id: 'claude-p1', aprobado: true, conversacion_id: conversacionId },
+    { id: 'claude-p2', aprobado: false, conversacion_id: conversacionId },
   ]);
   assert(w.document.querySelector('.mensajes').textContent.includes('Claude Code continúa sin ejecutar la escritura rechazada.'));
   console.log('OK: selección Claude Code, proyecto enfocado, permiso Bash aprobado y escritura rechazada desde Kori.');

@@ -16,7 +16,7 @@
       <img src="img/kori-cabeza.webp" alt="" width="52" height="52">
       <div>
         <h1>Kori</h1>
-        <p class="estado" id="estado"><span class="punto"></span><span id="estadoTexto">Revisando…</span></p>
+        <button class="estado" id="estado" type="button" aria-haspopup="dialog" aria-controls="dlgDiagnostico" title="Abrir diagnóstico y ayuda rápida"><span class="punto" aria-hidden="true"></span><span id="estadoTexto">Revisando…</span><span class="estado-ayuda" aria-hidden="true">ⓘ</span></button>
       </div>
     </header>
 
@@ -78,6 +78,7 @@
       <button class="btn linea chico-barra" id="btnCowork" type="button" title="Coordina agentes de IA en pasos visibles y registra cada sesión">Cowork IA</button>
       <button class="btn linea chico-barra" id="btnTransparencia" type="button" title="Consulta el modelo, las herramientas, los datos usados y verifica la bitácora">Transparencia</button>
       <button class="btn linea" id="btnTaller" type="button">Taller de informes</button>
+      <button class="btn fantasma" id="btnHistorial" type="button" aria-haspopup="dialog" aria-controls="dlgConversaciones">Historial</button>
       <button class="btn fantasma" id="btnExportar" type="button" title="Descargar esta conversación en Markdown (.md)">Exportar</button>
       <button class="btn linea" id="btnNueva" type="button">Nueva conversación</button>
     </header>
@@ -112,7 +113,11 @@
         </button>
         <button class="btn primario" id="btnEnviar" type="submit">Enviar</button>
       </div>
-      <p class="nota" id="notaPie"></p>
+      <p class="nota" id="notaPie" role="status" aria-live="polite"></p>
+      <div class="privacidad-turno" id="privacidadTurno" role="status" aria-live="polite">
+        <span id="privacidadTexto">Destino de datos: revisando configuración…</span>
+        <button class="btn fantasma" id="btnVerDatos" type="button">Qué se envía</button>
+      </div>
     </form>
   </main>
 </div>
@@ -424,6 +429,40 @@
   </div>
 </dialog>
 
+<dialog id="dlgDiagnostico" class="ajustes" aria-labelledby="diagTitulo">
+  <div class="aj-cabeza">
+    <div><h2 id="diagTitulo">Estado y diagnóstico</h2><p class="ayuda">Comprueba qué está disponible y qué necesitas para tu modo actual.</p></div>
+    <button class="btn linea" id="btnCerrarDiagnostico" type="button">Cerrar</button>
+  </div>
+  <div class="aj-cuerpo">
+    <section>
+      <h3>Comprobaciones</h3>
+      <ul id="listaDiagnostico" class="diagnostico-lista"></ul>
+      <p id="diagSiguiente" class="ayuda" role="status"></p>
+      <div class="acciones">
+        <button class="btn linea" id="btnDiagnosticoAjustes" type="button">Abrir ajustes</button>
+        <button class="btn fantasma" id="btnCopiarDiagnostico" type="button">Copiar diagnóstico seguro</button>
+      </div>
+      <p class="ayuda" id="diagCopiado" role="status" aria-live="polite">El diagnóstico excluye mensajes, archivos, rutas del proyecto y claves.</p>
+    </section>
+  </div>
+</dialog>
+
+<dialog id="dlgConversaciones" class="ajustes" aria-labelledby="historialTitulo">
+  <div class="aj-cabeza">
+    <div><h2 id="historialTitulo">Historial local</h2><p class="ayuda">Tus conversaciones se guardan en este equipo. Se conservan hasta 30; puedes renombrar o eliminar registros.</p></div>
+    <button class="btn linea" id="btnCerrarHistorial" type="button">Cerrar</button>
+  </div>
+  <div class="aj-cuerpo">
+    <section>
+      <label for="buscarConversaciones">Buscar en títulos</label>
+      <input id="buscarConversaciones" type="search" maxlength="80" placeholder="Filtrar conversaciones…">
+      <p id="estadoHistorial" role="status" aria-live="polite"></p>
+      <ul id="listaConversaciones" class="lista-conversaciones"></ul>
+    </section>
+  </div>
+</dialog>
+
 <dialog id="dlgTransparencia" class="ajustes" aria-labelledby="trTitulo">
   <div class="aj-cabeza"><div><h2 id="trTitulo">Transparencia y bitácora</h2><p class="ayuda">El detalle de cada respuesta también muestra sus fuentes y herramientas consultadas.</p></div><button class="btn linea" type="button" id="btnCerrarTransparencia">Cerrar</button></div>
   <div class="aj-cuerpo">
@@ -508,6 +547,7 @@
   </div>
 </dialog>
 <script src="voz.js"></script>
+<script src="cowork-ui.js"></script>
 <script src="app.js"></script>
 <script src="taller.js"></script>
 </body>
