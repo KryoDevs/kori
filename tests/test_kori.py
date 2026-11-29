@@ -696,8 +696,17 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
             with urllib.request.urlopen(req_proyectos, timeout=5) as resp_proyectos:
                 proyecto = json.loads(resp_proyectos.read().decode("utf-8"))[0]
                 self.assertEqual(proyecto["url_estado"], f"http://127.0.0.1:{puerto}/")
+            post("/api/proyectos", {"id": "p1", "nombre": "Memoria", "ruta": str(self.proy_dir)})
+            with urllib.request.urlopen(req_proyectos, timeout=5) as resp_proyectos:
+                proyecto = json.loads(resp_proyectos.read().decode("utf-8"))[0]
+                self.assertEqual(proyecto["url_estado"], f"http://127.0.0.1:{puerto}/",
+                                 "Un cliente anterior que omite url_estado no debe borrarla.")
             with urllib.request.urlopen(req_salud, timeout=5) as resp_salud:
                 self.assertEqual(json.loads(resp_salud.read().decode("utf-8"))["estado"], "destino_bloqueado")
+            post("/api/proyectos", {"id": "p1", "nombre": "Memoria", "ruta": str(self.proy_dir), "url_estado": ""})
+            with urllib.request.urlopen(req_proyectos, timeout=5) as resp_proyectos:
+                proyecto = json.loads(resp_proyectos.read().decode("utf-8"))[0]
+                self.assertEqual(proyecto["url_estado"], "", "Un campo explícitamente vacío debe quitar la supervisión.")
 
             conv = kori.CONV
             conv.mensajes = [

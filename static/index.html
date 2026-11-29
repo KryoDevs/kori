@@ -58,7 +58,7 @@
         <h2>Elige un proyecto</h2>
         <p class="ayuda">Sigue sus conexiones y señales verificadas. La vista se actualiza mientras está abierta.</p>
       </div>
-      <div class="mapa-lista-proyectos" id="listaMapaProyectos"></div>
+      <div class="mapa-lista-proyectos" id="listaMapaProyectos" role="group" aria-label="Proyectos disponibles para el mapa"></div>
       <button class="btn linea ancho" id="btnMapaAgregar" type="button">Agregar proyecto</button>
       <p class="mapa-nota-lateral">Sin URL de salud configurada, Kori mostrará el servicio como <strong>no verificado</strong>, nunca como desconectado.</p>
     </section>
@@ -104,20 +104,20 @@
         </div>
         <div class="mapa-acciones">
           <span class="mapa-servicio-estado" id="mapaServicioEstado" data-estado="desconocido" role="status">Sin URL de salud</span>
-          <button class="btn linea" id="btnMapaRefrescar" type="button" title="Comprobar el servicio ahora">↻ Revisar</button>
+          <button class="btn linea" id="btnMapaRefrescar" type="button" title="Comprobar el servicio ahora" aria-busy="false"><span class="mapa-boton-icono" aria-hidden="true">↻</span><span id="mapaRefrescarTexto">Revisar</span></button>
           <button class="btn linea" id="btnMapaEditar" type="button">Editar proyecto</button>
         </div>
       </div>
 
       <div class="mapa-vacio" id="mapaSinProyecto" hidden>
         <img src="img/kori-cabeza.webp" alt="" width="72" height="72">
-        <h3>Tu mapa parte con un proyecto</h3>
-        <p>Agrega uno para conectar su carpeta, Git, stack, memoria y el estado real de su servicio.</p>
+        <h3 id="mapaSinProyectoTitulo">Tu mapa parte con un proyecto</h3>
+        <p id="mapaSinProyectoDescripcion">Agrega uno para conectar su carpeta, Git, stack, memoria y el estado real de su servicio.</p>
         <button class="btn primario" id="btnMapaCrearVacio" type="button">Agregar primer proyecto</button>
       </div>
 
-      <div class="mapa-escenario" id="mapaEscenario">
-        <svg class="mapa-svg" id="mapaSvg" viewBox="0 0 1280 720" role="img" aria-label="Diagrama en vivo de las conexiones del proyecto">
+      <div class="mapa-escenario" id="mapaEscenario" role="region" aria-label="Diagrama desplazable de señales del proyecto" tabindex="0">
+        <svg class="mapa-svg" id="mapaSvg" viewBox="0 0 1280 720" role="img" aria-label="Diagrama en vivo de las conexiones del proyecto" aria-describedby="mapaAyudaDesplazamiento">
           <defs>
             <pattern id="mapaCuadricula" width="28" height="28" patternUnits="userSpaceOnUse">
               <circle cx="2" cy="2" r="1" class="mapa-punto-fondo"></circle>
@@ -199,6 +199,7 @@
           </g>
         </svg>
       </div>
+      <p id="mapaAyudaDesplazamiento" class="mapa-desliza">En pantallas pequeñas, desplaza el diagrama horizontalmente para explorar todas las señales.</p>
 
       <div class="mapa-pie">
         <span class="mapa-leyenda"><i class="leyenda-ok"></i> Señal confirmada <i class="leyenda-neutro"></i> No verificado <i class="leyenda-alerta"></i> Sin respuesta</span>

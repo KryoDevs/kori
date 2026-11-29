@@ -7317,7 +7317,7 @@ class Manejador(BaseHTTPRequestHandler):
             if not Path(ruta).is_dir():
                 raise ErrorHerramienta(f"No existe la carpeta: {ruta}")
             ruta = str(Path(ruta).resolve())
-        url_estado = normalizar_url_estado(d.get("url_estado"))
+        url_estado = normalizar_url_estado(d.get("url_estado")) if "url_estado" in d else None
         with _lock_datos:
             lista = proyectos()
             existente = next((p for p in lista if p["id"] == d.get("id")), None)
@@ -7327,14 +7327,16 @@ class Manejador(BaseHTTPRequestHandler):
                 if ruta_nueva != flujo["raiz"]:
                     raise ErrorHerramienta("No cambies la carpeta del proyecto mientras su flujo seguro esté abierto.")
             if existente:
+                url_estado_final = (existente.get("url_estado") or "") if url_estado is None else url_estado
                 existente.update(nombre=nombre[:80], ruta=ruta, descripcion=(d.get("descripcion") or "")[:300],
-                                 url_estado=url_estado)
+                                 url_estado=url_estado_final)
             else:
+                url_estado_final = url_estado or ""
                 lista.append({"id": uuid.uuid4().hex[:8], "nombre": nombre[:80], "ruta": ruta,
-                              "descripcion": (d.get("descripcion") or "")[:300], "url_estado": url_estado})
+                              "descripcion": (d.get("descripcion") or "")[:300], "url_estado": url_estado_final})
             auditar("proyecto_guardado", {"id": existente["id"] if existente else lista[-1]["id"],
                                            "nombre": nombre[:80], "ruta": ruta,
-                                           "supervision_http": bool(url_estado)})
+                                           "supervision_http": bool(url_estado_final)})
             guardar_json("proyectos.json", lista)
         self._json(200, {"ok": True})
 

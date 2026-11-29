@@ -11,6 +11,7 @@ const w = dom.window, $ = (id) => w.document.getElementById(id);
 w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
 w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
 w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+Object.defineProperty(w.document, 'hidden', { configurable: true, value: false });
 w.TextDecoder = TextDecoder;
 w.TextEncoder = TextEncoder;
 
@@ -22,6 +23,11 @@ let proyectos = [
     repo_git: false, rama: '', stack: [], reglas: '', tiene_notas: false, url_estado: '', activo: false },
 ];
 const peticiones = [];
+let falloSalud = false;
+let respuestaSaludForzada = null;
+let aplazarProximaSalud = false;
+let resolverSaludAplazada = null;
+let falloListaProyectos = false;
 const estadoServidor = () => ({
   sin_internet: false, modo_tutor: false, cerebro: 'local', usuario: 'Kryo', datos: '/tmp/kori-data',
   permisos: 'desarrollo', elegir_modelo: false, preguntar_modelo: false, buscar_web: false,
@@ -40,12 +46,24 @@ w.fetch = async (url, opciones = {}) => {
     proyectos = proyectos.map((p) => p.id === body.id ? { ...p, ...body } : p);
     return respuesta({ ok: true });
   }
-  if (url === '/api/proyectos') return respuesta(proyectos.map((p) => ({ ...p })));
+  if (url === '/api/proyectos') {
+    if (falloListaProyectos) throw new Error('No se pudo cargar la lista.');
+    return respuesta(proyectos.map((p) => ({ ...p })));
+  }
   if (url.startsWith('/api/proyectos/salud')) {
     const id = new URL(url, 'http://localhost').searchParams.get('id');
-    return respuesta({ proyecto_id: id, url_configurada: true, conectado: true, saludable: true,
-      codigo: id === 'p1' ? 200 : 204, estado: 'en_linea', host: '127.0.0.1', esquema: 'http', puerto: 3000,
-      comprobado: '2026-11-17T12:00:00Z', detalle: `Respuesta HTTP ${id === 'p1' ? 200 : 204}.` });
+    const codigo = id === 'p1' ? 200 : 204;
+    const resultado = { proyecto_id: id, url_configurada: true, conectado: true, saludable: true,
+      codigo, estado: 'en_linea', host: '127.0.0.1', esquema: 'http', puerto: id === 'p1' ? 3000 : 4000,
+      comprobado: '2026-11-17T12:00:00Z', detalle: `Respuesta HTTP ${codigo}.` };
+    if (falloSalud) throw new Error('Kori no responde');
+    if (aplazarProximaSalud) {
+      aplazarProximaSalud = false;
+      const resultadoAntiguo = { ...resultado, codigo: 503, saludable: false, estado: 'degradado',
+        comprobado: '2026-11-17T12:01:00Z', detalle: 'Respuesta HTTP 503.' };
+      return new Promise((resolve) => { resolverSaludAplazada = () => resolve(respuesta(resultadoAntiguo)); });
+    }
+    return respuesta(respuestaSaludForzada || resultado);
   }
   if (url === '/api/tareas') return respuesta([]);
   if (url.startsWith('/api/conversaciones') && !opciones.body) {
@@ -67,6 +85,8 @@ const tick = (n = 2) => new Promise((resolve) => setTimeout(resolve, n * 25));
   assert.equal($('vistaMapa').hidden, false);
   assert.equal($('mensajes').hidden, true);
   assert.equal($('formChat').hidden, true);
+  assert($('vistaMapa').classList.contains('mapa-entrada'), 'La entrada al mapa se anima al abrir la pestaña.');
+  assert.equal($('mapaEscenario').getAttribute('tabindex'), '0');
   assert.equal($('mapaTitulo').textContent, 'Demo web');
   assert($('mapaServicioEstado').textContent.includes('En línea · HTTP 200'));
   assert.equal($('mapaNodoServicio').dataset.estado, 'ok');
@@ -95,11 +115,60 @@ const tick = (n = 2) => new Promise((resolve) => setTimeout(resolve, n * 25));
   $('btnMapaEditar').click();
   assert($('dlgProyecto').hasAttribute('open'));
   assert.equal($('prUrlEstado').value, '');
-  $('prUrlEstado').value = 'http://127.0.0.1:4000/health';
+  $('prUrlEstado').value = 'http://127.0.0.1:4000/health?token=secreto-de-prueba';
   $('formProyecto').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
   await tick(6);
-  assert(peticiones.some(([url, body]) => url === '/api/proyectos' && body.url_estado === 'http://127.0.0.1:4000/health'));
+  assert(peticiones.some(([url, body]) => url === '/api/proyectos' && body.url_estado === 'http://127.0.0.1:4000/health?token=secreto-de-prueba'));
   assert(peticiones.some(([url]) => url === '/api/proyectos/salud?id=p2'));
+  assert($('mapaServicioEstado').textContent.includes('En línea · HTTP 204'));
+  assert($('mapaServicioDetalle').textContent.includes('http://127.0.0.1:4000/health'));
+  assert(!$('mapaServicioDetalle').textContent.includes('secreto-de-prueba'), 'El mapa no debe exponer los parámetros de la URL.');
+
+  respuestaSaludForzada = { proyecto_id: 'p2', url_configurada: true, conectado: true, saludable: true,
+    codigo: 204, estado: 'en_linea', host: '127.0.0.1', esquema: 'http', puerto: 4000,
+    comprobado: 'fecha-inválida', detalle: 'Respuesta incompleta.' };
+  $('btnMapaRefrescar').click();
+  await tick(4);
+  assert($('mapaServicioEstado').textContent.includes('No verificado'));
+  assert.notEqual($('mapaNodoServicio').dataset.estado, 'ok', 'Una respuesta mal formada no puede marcar el servicio como en línea.');
+  respuestaSaludForzada = null;
+  falloSalud = true;
+  $('btnMapaRefrescar').click();
+  await tick(4);
+  assert($('mapaServicioEstado').textContent.includes('No verificado'));
+  assert(!$('mapaServicioEstado').textContent.includes('En línea'));
+  falloSalud = false;
+  $('btnMapaRefrescar').click();
+  await tick(4);
+  assert($('mapaServicioEstado').textContent.includes('En línea · HTTP 204'));
+
+  aplazarProximaSalud = true;
+  $('btnMapaRefrescar').click();
+  await tick(2);
+  assert.equal($('btnMapaRefrescar').getAttribute('aria-busy'), 'true');
+  assert($('mapaUltimaComprobacion').textContent.includes('Comprobando ahora'));
+  $('tabProyectos').click();
+  assert.equal($('btnMapaRefrescar').getAttribute('aria-busy'), 'false', 'Salir del mapa cancela visualmente el sondeo pendiente.');
+  $('tabMapa').click();
+  await tick(5);
+  assert($('mapaServicioEstado').textContent.includes('En línea · HTTP 204'));
+  assert.equal($('btnMapaRefrescar').getAttribute('aria-busy'), 'false');
+  assert(resolverSaludAplazada, 'La petición antigua sigue en vuelo para comprobar la carrera.');
+  resolverSaludAplazada();
+  await tick(3);
+  assert($('mapaServicioEstado').textContent.includes('En línea · HTTP 204'),
+    'Una respuesta atrasada no puede sobrescribir el estado de la comprobación más reciente.');
+
+  falloListaProyectos = true;
+  w.document.dispatchEvent(new w.Event('visibilitychange'));
+  await tick(4);
+  assert($('mapaUltimaComprobacion').textContent.includes('No se pudo actualizar la lista de proyectos'));
+  assert.equal($('mapaRefrescarTexto').textContent, 'Reintentar');
+  assert.equal($('btnMapaRefrescar').disabled, false);
+  falloListaProyectos = false;
+  $('btnMapaRefrescar').click();
+  await tick(5);
+  assert.equal($('mapaRefrescarTexto').textContent, 'Revisar');
   assert($('mapaServicioEstado').textContent.includes('En línea · HTTP 204'));
 
   $('tabProyectos').click();

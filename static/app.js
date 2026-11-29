@@ -1684,6 +1684,10 @@ let proyectoEnEdicion = null;
 let proyectoMapaId = '';
 let estadoServicioMapa = null;
 let secuenciaMapa = 0;
+let secuenciaCargaProyectos = 0;
+let solicitudMapaPendiente = null;
+let temporizadorMapaAnimacion = 0;
+let errorCargaMapa = '';
 
 async function fijarProyecto(id) {
   await api('/api/config', { proyecto_activo: id || '' });
@@ -1710,10 +1714,27 @@ function pintarSelectorProyecto() {
 $('selProyectoActivo').addEventListener('change', () => fijarProyecto($('selProyectoActivo').value));
 
 async function cargarProyectos() {
-  const urlAnterior = estado.proyectos.find((p) => p.id === proyectoMapaId)?.url_estado || '';
-  estado.proyectos = await api('/api/proyectos');
+  const secuencia = ++secuenciaCargaProyectos;
+  const urlsAnteriores = new Map(estado.proyectos.map((p) => [p.id, p.url_estado || '']));
+  let proyectosActualizados;
+  try {
+    proyectosActualizados = await api('/api/proyectos');
+    if (secuencia !== secuenciaCargaProyectos) return;
+    if (!Array.isArray(proyectosActualizados)) throw new Error('La lista de proyectos recibida no es válida.');
+  } catch (error) {
+    if (secuencia !== secuenciaCargaProyectos) return;
+    registrarErrorCargaMapa(error);
+    throw error;
+  }
+  if (secuencia !== secuenciaCargaProyectos) return;
+  estado.proyectos = proyectosActualizados;
+  errorCargaMapa = '';
+  const urlAnterior = urlsAnteriores.get(proyectoMapaId) || '';
   const urlNueva = estado.proyectos.find((p) => p.id === proyectoMapaId)?.url_estado || '';
-  if (urlAnterior !== urlNueva) { estadoServicioMapa = null; secuenciaMapa++; }
+  if (urlAnterior !== urlNueva) {
+    cancelarSondeoMapa();
+    estadoServicioMapa = null;
+  }
   $('listaProyectos').replaceChildren(...estado.proyectos.map((p) => {
     const tags = el('div', { class: 'proy-tags' });
     if (p.activo) tags.append(el('span', { class: 'proy-tag foco', text: 'En foco' }));
@@ -1748,6 +1769,25 @@ function mapaVisible() {
   return $('tabMapa')?.getAttribute('aria-selected') === 'true';
 }
 
+function cancelarSondeoMapa() {
+  secuenciaMapa++;
+  solicitudMapaPendiente = null;
+  const boton = $('btnMapaRefrescar');
+  if (boton) {
+    boton.classList.remove('mapa-buscando');
+    boton.setAttribute('aria-busy', 'false');
+  }
+}
+
+function animarEntradaMapa() {
+  const vista = $('vistaMapa');
+  vista.classList.remove('mapa-entrada');
+  void vista.getBoundingClientRect().width;
+  vista.classList.add('mapa-entrada');
+  clearTimeout(temporizadorMapaAnimacion);
+  temporizadorMapaAnimacion = setTimeout(() => vista.classList.remove('mapa-entrada'), 1100);
+}
+
 function obtenerProyectoMapa() {
   return estado.proyectos.find((p) => p.id === proyectoMapaId) || null;
 }
@@ -1756,9 +1796,9 @@ function pintarListaMapa() {
   const lista = $('listaMapaProyectos');
   if (!lista) return;
   if (!estado.proyectos.some((p) => p.id === proyectoMapaId)) {
+    cancelarSondeoMapa();
     proyectoMapaId = (estado.proyectos.find((p) => p.activo) || estado.proyectos[0])?.id || '';
     estadoServicioMapa = null;
-    secuenciaMapa++;
   }
   lista.replaceChildren(...estado.proyectos.map((p) => {
     const meta = [p.carpeta_ok ? 'Carpeta lista' : 'Sin carpeta', ...(p.stack || []).slice(0, 1)].join(' · ');
@@ -1776,6 +1816,10 @@ function textoMapa(texto, maximo = 32) {
   return valor.length > maximo ? `${valor.slice(0, maximo - 1)}…` : valor;
 }
 
+function actualizarTextoMapa(nodo, texto) {
+  if (nodo.textContent !== texto) nodo.textContent = texto;
+}
+
 function pintarNodoMapa(id, estadoNodo, valor, detalle) {
   const grupo = $(id);
   if (!grupo) return;
@@ -1791,6 +1835,56 @@ function pintarAristaMapa(id, estadoArista) {
   if (arista) arista.dataset.estado = estadoArista;
 }
 
+function horaMapa(fecha) {
+  const date = new Date(fecha);
+  return Number.isNaN(date.getTime()) ? 'desconocida'
+    : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function endpointMapa(url, maximo = 36) {
+  try {
+    const destino = new URL(url);
+    return textoMapa(`${destino.origin}${destino.pathname}`, maximo);
+  } catch {
+    return 'URL de salud configurada';
+  }
+}
+
+function validarRespuestaSalud(resultado, proyecto) {
+  const error = 'Kori devolvió una comprobación incompleta; el estado queda sin verificar.';
+  if (!resultado || typeof resultado !== 'object' || Array.isArray(resultado)
+    || resultado.proyecto_id !== proyecto.id || resultado.url_configurada !== true) {
+    throw new Error(error);
+  }
+  const fechaValida = typeof resultado.comprobado === 'string'
+    && Number.isFinite(Date.parse(resultado.comprobado));
+  const codigoValido = Number.isInteger(resultado.codigo) && resultado.codigo >= 100 && resultado.codigo <= 599;
+  const destinoValido = typeof resultado.host === 'string' && Boolean(resultado.host)
+    && ['http', 'https'].includes(resultado.esquema)
+    && Number.isInteger(resultado.puerto) && resultado.puerto > 0 && resultado.puerto <= 65535;
+  if (['en_linea', 'responde', 'degradado'].includes(resultado.estado)) {
+    const codigo = resultado.codigo;
+    const estadoCoherente = resultado.estado === 'en_linea' ? codigoValido && codigo >= 200 && codigo < 300
+      : resultado.estado === 'responde' ? codigoValido && codigo >= 300 && codigo < 500
+        : codigoValido && codigo >= 500;
+    if (!fechaValida || !destinoValido || !estadoCoherente || resultado.conectado !== true
+      || resultado.saludable !== (codigo >= 200 && codigo < 400)) throw new Error(error);
+  } else if (['sin_respuesta', 'destino_bloqueado'].includes(resultado.estado)) {
+    if (!fechaValida || !destinoValido || resultado.codigo !== null || resultado.conectado !== null) {
+      throw new Error(error);
+    }
+  } else if (resultado.estado === 'pausado_sin_internet') {
+    if (!destinoValido || resultado.comprobado !== null || resultado.codigo !== null || resultado.conectado !== null) {
+      throw new Error(error);
+    }
+  } else if (resultado.estado === 'url_invalida') {
+    if (resultado.comprobado !== null || resultado.codigo !== null || resultado.conectado !== null) throw new Error(error);
+  } else {
+    throw new Error(error);
+  }
+  return resultado;
+}
+
 function pintarEstadoServicioMapa(proyecto) {
   if (!proyecto?.url_estado) {
     return { etiqueta: 'Sin URL de salud', estado: 'desconocido', valor: 'No verificado',
@@ -1799,9 +1893,14 @@ function pintarEstadoServicioMapa(proyecto) {
   const salud = estadoServicioMapa?.proyecto_id === proyecto.id ? estadoServicioMapa : null;
   if (!salud || salud.estado === 'comprobando') {
     return { etiqueta: 'Verificando…', estado: 'advertencia', valor: 'Comprobando…',
-      detalle: textoMapa(proyecto.url_estado, 36), nota: 'Consultando la URL de salud desde este PC…' };
+      detalle: endpointMapa(proyecto.url_estado), nota: 'Consultando la URL de salud desde este PC…' };
   }
-  const host = salud.host ? `${salud.esquema || 'http'}://${salud.host}${salud.puerto ? `:${salud.puerto}` : ''}` : textoMapa(proyecto.url_estado, 36);
+  const endpoint = endpointMapa(proyecto.url_estado);
+  if (salud.estado === 'error_verificacion') {
+    return { etiqueta: 'No verificado · sin actualización', estado: 'advertencia', valor: 'No verificado',
+      detalle: endpoint, nota: salud.detalle || 'Kori no pudo actualizar esta señal.' };
+  }
+  const host = endpoint;
   if (salud.estado === 'en_linea') {
     return { etiqueta: `En línea · HTTP ${salud.codigo}`, estado: 'ok', valor: `En línea · ${salud.codigo}`,
       detalle: host, nota: salud.detalle || 'El servicio respondió correctamente.' };
@@ -1815,11 +1914,15 @@ function pintarEstadoServicioMapa(proyecto) {
       detalle: host, nota: salud.detalle || 'El host respondió, pero el servicio reporta un error.' };
   }
   if (salud.estado === 'pausado_sin_internet') {
-    return { etiqueta: 'Pausada · Sin internet', estado: 'advertencia', valor: 'Prueba pausada',
+    return { etiqueta: 'Pausada · Sin internet', estado: 'advertencia', valor: 'No verificado',
       detalle: host, nota: 'La comprobación se pausó por el modo Sin internet.' };
   }
-  if (salud.estado === 'destino_bloqueado' || salud.estado === 'url_invalida') {
-    return { etiqueta: 'Bloqueada por seguridad', estado: 'advertencia', valor: 'URL bloqueada',
+  if (salud.estado === 'url_invalida') {
+    return { etiqueta: 'URL no válida', estado: 'advertencia', valor: 'No verificado',
+      detalle: host, nota: salud.detalle || 'Kori no pudo validar la URL guardada.' };
+  }
+  if (salud.estado === 'destino_bloqueado') {
+    return { etiqueta: 'Bloqueada por seguridad', estado: 'advertencia', valor: 'No verificado',
       detalle: host, nota: salud.detalle || 'Kori no consultó este destino.' };
   }
   if (salud.estado === 'sin_respuesta') {
@@ -1835,14 +1938,23 @@ function pintarMapa() {
   const vacio = !proyecto;
   $('mapaSinProyecto').hidden = !vacio;
   $('mapaEscenario').hidden = vacio;
-  $('btnMapaRefrescar').disabled = vacio || !proyecto?.url_estado;
+  $('btnMapaRefrescar').disabled = errorCargaMapa ? false : vacio || !proyecto?.url_estado;
   $('btnMapaEditar').disabled = vacio;
+  actualizarTextoMapa($('mapaRefrescarTexto'), errorCargaMapa ? 'Reintentar' : 'Revisar');
+  $('btnMapaRefrescar').title = errorCargaMapa ? 'Volver a cargar los proyectos desde Kori' : 'Comprobar el servicio ahora';
   if (vacio) {
-    $('mapaTitulo').textContent = 'Mapa de proyecto';
-    $('mapaDescripcion').textContent = 'Agrega un proyecto para ver sus señales y conexiones.';
-    $('mapaServicioEstado').textContent = 'Sin proyecto';
-    $('mapaServicioEstado').dataset.estado = 'desconocido';
-    $('mapaUltimaComprobacion').textContent = 'El mapa se actualiza cada 15 s mientras está abierto.';
+    $('mapaTitulo').textContent = errorCargaMapa ? 'Mapa no disponible' : 'Mapa de proyecto';
+    $('mapaDescripcion').textContent = errorCargaMapa
+      ? 'Kori no pudo cargar la lista de proyectos.'
+      : 'Agrega un proyecto para ver sus señales y conexiones.';
+    $('mapaSinProyectoTitulo').textContent = errorCargaMapa ? 'No se pudieron cargar tus proyectos' : 'Tu mapa parte con un proyecto';
+    $('mapaSinProyectoDescripcion').textContent = errorCargaMapa
+      ? 'Comprueba que Kori siga activo y vuelve a intentar. No se ha creado ningún proyecto.'
+      : 'Agrega uno para conectar su carpeta, Git, stack, memoria y el estado real de su servicio.';
+    actualizarTextoMapa($('btnMapaCrearVacio'), errorCargaMapa ? 'Reintentar carga' : 'Agregar primer proyecto');
+    actualizarTextoMapa($('mapaServicioEstado'), errorCargaMapa ? 'Mapa no actualizado' : 'Sin proyecto');
+    $('mapaServicioEstado').dataset.estado = errorCargaMapa ? 'advertencia' : 'desconocido';
+    $('mapaUltimaComprobacion').textContent = errorCargaMapa || 'El mapa se actualiza cada 15 s mientras está abierto.';
     return;
   }
   $('mapaTitulo').textContent = proyecto.nombre;
@@ -1857,15 +1969,17 @@ function pintarMapa() {
     : estaEnFoco ? 'Proyecto enfocado en el chat' : 'Mapa en vivo · contexto independiente';
   const servicio = pintarEstadoServicioMapa(proyecto);
   const pill = $('mapaServicioEstado');
-  pill.textContent = servicio.etiqueta;
-  pill.dataset.estado = servicio.estado;
+  actualizarTextoMapa(pill, servicio.etiqueta);
+  if (pill.dataset.estado !== servicio.estado) pill.dataset.estado = servicio.estado;
   pintarNodoMapa('mapaNodoServicio', servicio.estado, servicio.valor, servicio.detalle);
   pintarNodoMapa('mapaNodoCarpeta', proyecto.carpeta_ok ? 'ok' : proyecto.ruta ? 'error' : 'inactivo',
     proyecto.carpeta_ok ? 'Carpeta disponible' : proyecto.ruta ? 'Ruta no encontrada' : 'Sin carpeta',
     proyecto.carpeta_ok ? proyecto.ruta : proyecto.ruta || 'Agrega una carpeta para explorar archivos');
   const tieneGit = proyecto.repo_git ?? Boolean(proyecto.rama);
-  pintarNodoMapa('mapaNodoGit', tieneGit ? 'ok' : 'inactivo', tieneGit ? `Rama ${proyecto.rama || 'detectada'}` : 'Sin repositorio Git',
-    tieneGit ? 'Repositorio local detectado' : 'Inicializa Git para ver la rama');
+  const textoGit = tieneGit ? (proyecto.rama ? `Rama ${proyecto.rama}` : 'Repositorio Git') : 'Sin repositorio Git';
+  pintarNodoMapa('mapaNodoGit', tieneGit ? 'ok' : 'inactivo', textoGit,
+    tieneGit ? proyecto.rama ? 'Repositorio local detectado' : 'Rama no informada por el repositorio'
+      : 'Inicializa Git para ver la rama');
   const stack = proyecto.stack || [];
   pintarNodoMapa('mapaNodoStack', stack.length ? 'ok' : 'inactivo', stack.length ? stack.slice(0, 2).join(' · ') : 'Sin detectar',
     stack.length > 2 ? `+${stack.length - 2} tecnologías` : 'Lenguajes y herramientas locales');
@@ -1884,9 +1998,17 @@ function pintarMapa() {
   pintarAristaMapa('aristaMemoria', proyecto.tiene_notas ? 'ok' : 'inactivo');
   pintarAristaMapa('aristaReglas', proyecto.reglas ? 'ok' : 'inactivo');
   const salud = estadoServicioMapa?.proyecto_id === proyecto.id ? estadoServicioMapa : null;
-  if (salud?.comprobado) {
-    const hora = new Date(salud.comprobado).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    $('mapaUltimaComprobacion').textContent = `Última comprobación: ${hora} · actualización cada 15 s`;
+  if (errorCargaMapa) {
+    $('mapaUltimaComprobacion').textContent = `${errorCargaMapa} Las señales locales pueden estar desactualizadas.`;
+  } else if (solicitudMapaPendiente?.id === proyecto.id) {
+    const ultima = salud?.comprobado ? `Última respuesta confirmada: ${horaMapa(salud.comprobado)}.`
+      : 'Aún no hay una respuesta confirmada.';
+    $('mapaUltimaComprobacion').textContent = `Comprobando ahora. ${ultima}`;
+  } else if (salud?.estado === 'error_verificacion') {
+    const ultima = salud.comprobado ? `Última respuesta confirmada: ${horaMapa(salud.comprobado)}.` : 'No hay una comprobación reciente.';
+    $('mapaUltimaComprobacion').textContent = `No se pudo actualizar el estado desde Kori. ${ultima}`;
+  } else if (salud?.comprobado) {
+    $('mapaUltimaComprobacion').textContent = `Última comprobación: ${horaMapa(salud.comprobado)} · actualización cada 15 s`;
   } else if (!proyecto.url_estado) {
     $('mapaUltimaComprobacion').textContent = 'Sin URL de salud: el estado en línea no se puede verificar.';
   } else if (salud?.estado === 'pausado_sin_internet') {
@@ -1897,7 +2019,7 @@ function pintarMapa() {
   const resumenSvg = [
     `Mapa en vivo del proyecto ${proyecto.nombre}.`,
     `Carpeta: ${proyecto.carpeta_ok ? 'disponible' : proyecto.ruta ? 'no encontrada' : 'sin configurar'}.`,
-    `Git: ${tieneGit ? `rama ${proyecto.rama || 'detectada'}` : 'sin repositorio'}.`,
+    `Git: ${tieneGit ? proyecto.rama ? `rama ${proyecto.rama}` : 'repositorio detectado, rama no informada' : 'sin repositorio'}.`,
     `Stack: ${stack.length ? stack.join(', ') : 'sin detectar'}.`,
     `Reglas Kori: ${proyecto.reglas || 'sin reglas detectadas'}.`,
     `Memoria: ${proyecto.tiene_notas ? 'disponible' : 'sin notas'}.`,
@@ -1908,14 +2030,39 @@ function pintarMapa() {
   $('mapaCentroEstado').setAttribute('title', servicio.nota);
 }
 
+function marcarMapaDesactualizado(detalle = 'Kori no pudo actualizar la señal del servicio.') {
+  const proyecto = obtenerProyectoMapa();
+  if (!proyecto?.url_estado) {
+    if (mapaVisible()) pintarMapa();
+    return;
+  }
+  const anterior = estadoServicioMapa?.proyecto_id === proyecto.id ? estadoServicioMapa : null;
+  estadoServicioMapa = {
+    proyecto_id: proyecto.id,
+    estado: 'error_verificacion',
+    comprobado: anterior?.comprobado || null,
+    host: anterior?.host || '',
+    esquema: anterior?.esquema || '',
+    puerto: anterior?.puerto || null,
+    codigo: anterior?.codigo || null,
+    detalle,
+  };
+  if (mapaVisible()) pintarMapa();
+}
+
 function seleccionarProyectoMapa(id) {
   if (id === proyectoMapaId) return;
+  cancelarSondeoMapa();
   proyectoMapaId = id;
   estadoServicioMapa = null;
-  secuenciaMapa++;
+  $('mapaEscenario').scrollLeft = 0;
+  $('mapaEscenario').scrollTop = 0;
   pintarListaMapa();
   pintarMapa();
-  if (mapaVisible()) revisarServicioMapa();
+  if (mapaVisible()) {
+    animarEntradaMapa();
+    revisarServicioMapa();
+  }
 }
 
 async function revisarServicioMapa() {
@@ -1927,30 +2074,57 @@ async function revisarServicioMapa() {
     }
     return;
   }
+  if (solicitudMapaPendiente?.id === proyecto.id) return;
   const secuencia = ++secuenciaMapa;
-  estadoServicioMapa = { proyecto_id: proyecto.id, estado: 'comprobando' };
+  solicitudMapaPendiente = { id: proyecto.id, secuencia };
+  const anterior = estadoServicioMapa?.proyecto_id === proyecto.id ? estadoServicioMapa : null;
+  if (!anterior) estadoServicioMapa = { proyecto_id: proyecto.id, estado: 'comprobando' };
+  const boton = $('btnMapaRefrescar');
+  boton.classList.add('mapa-buscando');
+  boton.setAttribute('aria-busy', 'true');
   pintarMapa();
   try {
     const resultado = await api(`/api/proyectos/salud?id=${encodeURIComponent(proyecto.id)}`);
     if (secuencia !== secuenciaMapa || proyecto.id !== proyectoMapaId) return;
-    estadoServicioMapa = resultado;
+    estadoServicioMapa = validarRespuestaSalud(resultado, proyecto);
   } catch (error) {
     if (secuencia !== secuenciaMapa || proyecto.id !== proyectoMapaId) return;
-    estadoServicioMapa = { proyecto_id: proyecto.id, estado: 'error_verificacion', detalle: error.message };
+    marcarMapaDesactualizado(`No se pudo consultar la señal desde Kori: ${error.message}`);
+  } finally {
+    if (solicitudMapaPendiente?.secuencia === secuencia) {
+      solicitudMapaPendiente = null;
+      boton.classList.remove('mapa-buscando');
+      boton.setAttribute('aria-busy', 'false');
+      if (secuencia === secuenciaMapa && proyecto.id === proyectoMapaId) pintarMapa();
+    }
   }
-  pintarMapa();
 }
 
-$('btnMapaRefrescar').addEventListener('click', revisarServicioMapa);
+function registrarErrorCargaMapa(error) {
+  const detalle = error?.message ? `: ${textoMapa(error.message, 100)}` : '';
+  errorCargaMapa = `No se pudo actualizar la lista de proyectos desde Kori${detalle}.`;
+  if (mapaVisible()) pintarMapa();
+}
+
+function refrescarMapaEnVivo() {
+  if (!mapaVisible() || document.hidden) return;
+  cargarProyectos().catch(() => { /* El error ya se refleja en el Mapa. */ });
+}
+
+$('btnMapaRefrescar').addEventListener('click', () => {
+  if (errorCargaMapa) refrescarMapaEnVivo();
+  else revisarServicioMapa();
+});
 $('btnMapaEditar').addEventListener('click', () => {
   const proyecto = obtenerProyectoMapa();
   if (proyecto) abrirProyecto(proyecto);
 });
 $('btnMapaAgregar').addEventListener('click', () => abrirProyecto(null));
-$('btnMapaCrearVacio').addEventListener('click', () => abrirProyecto(null));
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && mapaVisible()) cargarProyectos().catch(() => {});
+$('btnMapaCrearVacio').addEventListener('click', () => {
+  if (errorCargaMapa) refrescarMapaEnVivo();
+  else abrirProyecto(null);
 });
+document.addEventListener('visibilitychange', refrescarMapaEnVivo);
 
 /* ------------------------------------------------------------ Modo Experto (Combinado / Múltiples Áreas) */
 const expUI = { modo: 'combinado', areas: new Set() };
@@ -2801,6 +2975,7 @@ function pintarBienvenida() {
 }
 
 function elegirPestana(cual) {
+  const mapaEstabaVisible = mapaVisible();
   const pestañas = [['tabTareas', 'panelTareas'], ['tabProyectos', 'panelProyectos'], ['tabMapa', 'panelMapa']];
   for (const [tab, panel] of pestañas) {
     $(tab).setAttribute('aria-selected', String(tab === cual));
@@ -2812,14 +2987,16 @@ function elegirPestana(cual) {
   $('formChat').hidden = mostrarMapa;
   if (mostrarMapa) {
     pintarMapa();
-    revisarServicioMapa();
+    if (!mapaEstabaVisible) animarEntradaMapa();
+    if (errorCargaMapa) refrescarMapaEnVivo();
+    else revisarServicioMapa();
     if ($('lado').classList.contains('abierto')) {
       $('lado').classList.remove('abierto');
       $('btnPanel').setAttribute('aria-expanded', 'false');
     }
-  } else if (estadoServicioMapa?.estado === 'comprobando') {
-    secuenciaMapa++;
-    estadoServicioMapa = null;
+  } else if (mapaEstabaVisible) {
+    cancelarSondeoMapa();
+    if (estadoServicioMapa?.estado === 'comprobando') estadoServicioMapa = null;
   }
 }
 $('tabTareas').addEventListener('click', () => elegirPestana('tabTareas'));
@@ -2878,7 +3055,7 @@ window.addEventListener('kori:privacidad', async () => {
     await refrescarEstado();
     if (estado.info) ponerCerebro(estado.info.cerebro === 'claude_code'
       ? 'claude_code' : estado.info.cerebro === 'nube' && estado.info.nube.configurada ? 'nube' : 'local', false);
-    await cargarProyectos().catch(() => {});
+    await cargarProyectos().catch(() => { /* El error de carga queda visible al abrir el Mapa. */ });
     await cargarTareas().catch(() => {});
     await cargarConversaciones().catch(() => {});
     await restaurarBorrador().catch(() => {});
@@ -2888,9 +3065,7 @@ window.addEventListener('kori:privacidad', async () => {
     } catch { estado.historialMensajes = []; /* sin historial disponible */ }
     pintarBienvenida();
     estado.relojEstado = setInterval(refrescarEstado, 15000);
-    estado.relojMapa = setInterval(() => {
-      if (mapaVisible() && !document.hidden) cargarProyectos().catch(() => {});
-    }, 15000);
+    estado.relojMapa = setInterval(refrescarMapaEnVivo, 15000);
     if (estado.info?.elegir_modelo) abrirInicio();
   } finally {
     fijarHidratacion(false);
