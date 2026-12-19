@@ -17,6 +17,16 @@
 - **Aún pendientes:** registro completo y exhaustivo de capacidades, permisos de equipo completo, restauración y mantenimiento de archivos, reparaciones elevadas, memoria personal y proveedores adicionales en Cowork. No están implementados ni verificados por estos avances.
 - Validación pendiente fuera de este entorno: aplicación e instalador en Windows, UAC y pruebas del navegador completo. No se han probado reparaciones del sistema ni servicios externos con cuentas reales.
 
+## Ciclo de interfaz y personalización
+
+- [x] Opciones de idioma de respuesta (español, inglés, portugués o idioma del mensaje) y longitud; se aplican como instrucciones al chat Local/Nube/API, no a Cowork ni Claude Code. No traducen la interfaz ni garantizan resultados.
+- [x] Muestreo local optativo de memoria y volumen cada 10 segundos mientras el diagnóstico está abierto; se detiene al cerrar o fallar. Muestra métricas existentes del último turno cuando están disponibles, no un diagnóstico predictivo.
+- [x] Guía de desarrollo, pruebas, integración MCP y reporte voluntario sin telemetría automática: `GUIA_DESARROLLO.md`.
+- [ ] Medir arranque, latencia y memoria antes/después en equipos reales; después optimizar cuellos de botella observados. Aún no se acredita una mejora de velocidad.
+- [ ] Localizar la interfaz y documentación con revisión humana, accesibilidad y pruebas en idiomas adicionales. Las preferencias del modelo no son traducción completa.
+- [ ] Diseñar recomendaciones o aprendizaje automático solo con objetivos definidos, datos adecuados, consentimiento explícito, evaluación y límites de privacidad. No se entrena con conversaciones ni se predicen fallos automáticamente.
+- [ ] Definir canales de feedback optativos, revisión de incidencias y política de actualizaciones; no hay envío periódico automático. Completar permisos por ámbito, pruebas de seguridad y Windows real; los controles actuales no son un sandbox.
+
 ## 1. Punto de partida
 
 La aplicación instalable tiene una ventana de escritorio que usa WebView2 internamente y se comunica con un servidor local. No es necesario volverla una aplicación de navegador para mejorarla. `desktop.py` es una modalidad nativa separada y no es el punto de entrada que actualmente empaqueta `build_windows.ps1`.
@@ -29,7 +39,7 @@ Ya existen piezas aprovechables:
 - Cowork de 2 a 4 agentes de texto, secuenciales, con Ollama o Anthropic. Hoy no lee archivos, navega ni ejecuta comandos.
 - Guía integrada, diagnósticos de proveedor, sesiones locales, bitácora y pruebas automatizadas. La disponibilidad de pruebas nativas y del instalador debe comprobarse en Windows.
 
-Deuda visible que conviene abordar: `kori.py` y `desktop.py` concentran demasiadas responsabilidades; hay dos experiencias de escritorio que pueden confundir; el instalador no integra la mascota nativa separada; falta probar sistemáticamente el producto completo en Windows y hace falta una arquitectura de permisos que se extienda de forma coherente a operaciones del sistema.
+Deuda visible que conviene abordar: `kori.py` y `desktop.py` concentran demasiadas responsabilidades; hay dos experiencias de escritorio que pueden confundir; la nueva mascota integrada aún requiere validación visual en Windows; falta probar sistemáticamente el producto completo en Windows y hace falta una arquitectura de permisos que se extienda de forma coherente a operaciones del sistema.
 
 ## 2. Principios para acceso amplio sin perder el control
 

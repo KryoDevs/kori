@@ -43,6 +43,22 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.proy_dir, ignore_errors=True)
 
+    def test_preferencias_respuesta_valores_y_configuracion_antigua(self):
+        self.assertEqual(kori.preferencias_respuesta({}), ("es", "normal"))
+        self.assertEqual(kori.preferencias_respuesta({"idioma_respuesta": [], "detalle_respuesta": None}),
+                         ("es", "normal"))
+        for idioma, regla in kori.IDIOMAS_RESPUESTA.items():
+            for detalle, instruccion in kori.DETALLES_RESPUESTA.items():
+                cfg = {**kori.CONFIG_BASE, "idioma_respuesta": idioma, "detalle_respuesta": detalle}
+                with self.subTest(idioma=idioma, detalle=detalle), patch.object(kori, "config", return_value=cfg):
+                    completo = kori.prompt_sistema()
+                    local = kori.sistema_local(completo)
+                    self.assertIn(regla, completo)
+                    self.assertIn(regla, local)
+                    self.assertIn(instruccion, completo)
+                    self.assertIn(instruccion, local)
+                    self.assertIn("aprobación", local)
+
     def test_01_skills_y_modos_experto(self):
         lista = kori.skills()
         self.assertGreaterEqual(len(lista), 10)
@@ -745,10 +761,21 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
             with urllib.request.urlopen(req_mem, timeout=5) as resp_mem:
                 self.assertIn("pytest", json.loads(resp_mem.read().decode("utf-8"))["texto"])
             post("/api/config", {"modo_tutor": True})
+            post("/api/config", {"idioma_respuesta": "en", "detalle_respuesta": "breve"})
+            self.assertIn("Responde en inglés", kori.prompt_sistema())
+            self.assertIn("Prefiere respuestas breves", kori.sistema_local(kori.prompt_sistema()))
+            for invalido in ("otro", None, ["en"], {"en": True}):
+                with self.subTest(invalido=invalido), self.assertRaises(urllib.error.HTTPError) as exc:
+                    post("/api/config", {"idioma_respuesta": invalido, "detalle_respuesta": "detallado"})
+                self.assertEqual(exc.exception.code, 400)
+                self.assertEqual(kori.config()["idioma_respuesta"], "en")
+                self.assertEqual(kori.config()["detalle_respuesta"], "breve")
             req_estado = urllib.request.Request(f"http://127.0.0.1:{puerto}/api/estado",
                                                 headers={"X-Kori-Token": kori.TOKEN})
             with urllib.request.urlopen(req_estado, timeout=5) as resp_estado:
-                self.assertTrue(json.loads(resp_estado.read().decode("utf-8"))["modo_tutor"])
+                estado = json.loads(resp_estado.read().decode("utf-8"))
+                self.assertTrue(estado["modo_tutor"])
+                self.assertEqual((estado["idioma_respuesta"], estado["detalle_respuesta"]), ("en", "breve"))
             with patch.object(kori.taller, "capacidades", return_value={"keyring": False}):
                 post("/api/config", {"api_key": ""})
                 post("/api/config", {"api_key": None})

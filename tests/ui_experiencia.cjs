@@ -34,6 +34,7 @@ let items = [
 ];
 let modo = 'local';
 let falloChat = true;
+let estadoEquipoControl = 'normal', terminarEquipo, llamadasEquipo = 0;
 let resultadoProveedor = { ok: false, conectado: true, modelo_disponible: null, advertencia: true, modelos: [], detalle: 'Router gratuito; disponibilidad no comprobada.' };
 const archivos = [{ id: 'f1', nombre: 'pauta.pdf', paginas: 3, caracteres: 430 }];
 w.sessionStorage.setItem(`kori-borrador-v1:${idActual}`, JSON.stringify({ texto: 'Borrador que debe volver', archivos: ['f1'] }));
@@ -45,6 +46,7 @@ const estadoServidor = () => ({
   nube: { configurada: true, modelo: 'claude-haiku-5-5', modelos: ['claude-haiku-5-5'] },
   claude_code: { instalado: true }, proyecto_activo: '', flujo: { activo: false, sesion: null, historial: [] },
   cowork: { activo: false, sesion_activa: '' },
+  salud_ia: { modelo: 'modelo-prueba', latencia_primera_salida_s: 1.25, duracion_s: 3.5 },
   experto: { etiqueta: 'Combinado', modo: 'combinado', areas: [], catalogo: [] },
 });
 const respuesta = (data, status = 200) => ({ ok: status < 400, status, json: async () => data });
@@ -52,10 +54,15 @@ w.fetch = async (url, opts = {}) => {
   const body = JSON.parse(opts.body || '{}');
   if (url === '/api/estado') return respuesta(estadoServidor());
   if (url === '/api/proveedores/probar') return respuesta(resultadoProveedor);
-  if (url === '/api/sistema/resumen') return respuesta({ datos: { sistema: { nombre: 'Windows', version: '11' },
-    procesadores_logicos: 8, memoria: { disponible_bytes: 2147483648, total_bytes: 4294967296, porcentaje_usado: 50 },
-    disco_usuario: { libre_bytes: 10737418240, total_bytes: 21474836480, porcentaje_usado: 50 } },
-    avisos: [], limites: 'No revisa archivos ni procesos.' });
+  if (url === '/api/sistema/resumen') {
+    llamadasEquipo++;
+    if (estadoEquipoControl === 'esperar') return new Promise((resolve) => { terminarEquipo = resolve; });
+    if (estadoEquipoControl === 'fallar') throw new Error('equipo no disponible');
+    return respuesta({ datos: { sistema: { nombre: 'Windows', version: '11' },
+      procesadores_logicos: 8, memoria: { disponible_bytes: 2147483648, total_bytes: 4294967296, porcentaje_usado: 50 },
+      disco_usuario: { libre_bytes: 10737418240, total_bytes: 21474836480, porcentaje_usado: 50 } },
+      avisos: [], limites: 'No revisa archivos ni procesos.' });
+  }
   if (url === '/api/proyectos') return respuesta([]);
   if (url === '/api/tareas') return respuesta([]);
   if (url === '/api/archivos') return respuesta({ archivos, total: archivos.length });
@@ -115,6 +122,8 @@ const tick = (n = 2) => new Promise((resolve) => setTimeout(resolve, n * 25));
   assert($('dlgDiagnostico').hasAttribute('open'));
   assert($('listaDiagnostico').textContent.includes('Ollama local'));
   assert($('listaDiagnostico').textContent.includes('Anthropic API'));
+  assert($('listaDiagnostico').textContent.includes('primera salida 1.3 s'));
+  assert($('listaDiagnostico').textContent.includes('puede corresponder a un turno anterior') || $('listaDiagnostico').textContent.includes('Puede corresponder a un turno anterior'));
   $('btnEstadoEquipo').click(); await tick();
   assert($('equipoResultados').textContent.includes('Windows 11'));
   assert($('equipoResultados').textContent.includes('2.0 GiB disponibles de 4.0 GiB'));
@@ -124,7 +133,29 @@ const tick = (n = 2) => new Promise((resolve) => setTimeout(resolve, n * 25));
   assert(diagnosticoCopiado.includes('"clave_configurada": true'));
   assert(!diagnosticoCopiado.includes('/ruta/privada'));
   assert(!diagnosticoCopiado.includes('Preparar un informe local'));
+  estadoEquipoControl = 'esperar';
+  $('equipoEnVivo').checked = true;
+  $('equipoEnVivo').dispatchEvent(new w.Event('change'));
+  await tick();
+  assert.equal(llamadasEquipo, 2);
+  $('btnEstadoEquipo').click(); await tick();
+  assert.equal(llamadasEquipo, 2, 'no debe iniciar solicitudes simultáneas');
   $('btnCerrarDiagnostico').click();
+  $('dlgDiagnostico').dispatchEvent(new w.Event('close'));
+  assert.equal($('equipoEnVivo').checked, false);
+  terminarEquipo(respuesta({ datos: { sistema: { nombre: 'Dato antiguo', version: '' } }, avisos: [] }));
+  await tick();
+  assert(!$('equipoResultados').textContent.includes('Dato antiguo'));
+  assert.equal($('btnEstadoEquipo').disabled, false);
+  $('estado').click();
+  estadoEquipoControl = 'fallar';
+  $('equipoEnVivo').checked = true;
+  $('equipoEnVivo').dispatchEvent(new w.Event('change'));
+  await tick();
+  assert.equal($('equipoEnVivo').checked, false);
+  assert($('equipoEstado').textContent.includes('No se pudo consultar'));
+  $('btnCerrarDiagnostico').click();
+  $('dlgDiagnostico').dispatchEvent(new w.Event('close'));
 
   $('cerNube').click();
   await tick();

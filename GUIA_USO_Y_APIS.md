@@ -16,6 +16,12 @@ Actualizada: 19 de diciembre de 2026. Esta guía también se puede abrir desde *
 - **API:** un único proveedor a la vez, compatible con Chat Completions de OpenAI. Puede ser local o remoto. Compatibilidad de conexión no garantiza streaming, herramientas o calidad equivalentes.
 - **Code:** usa Claude Code instalado y el proyecto elegido. Comprueba el alcance, los permisos y las aprobaciones; las condiciones del servicio pueden generar cargos.
 
+## Personalizar y consultar el equipo
+
+En **Ajustes → Cómo responde Kori** elige español, inglés, portugués o el idioma del mensaje, y respuestas adaptables, breves o detalladas. Guarda las preferencias para las siguientes solicitudes de Local, Nube y API. Son indicaciones al modelo: la interfaz sigue en español, la calidad depende del modelo y el ajuste no afecta a Cowork ni Claude Code. Los permisos y aprobaciones no cambian.
+
+En **Estado y diagnóstico → Estado del equipo**, consulta una muestra local de memoria y espacio. Puedes activar la actualización cada 10 segundos; se detiene al cerrar el panel o ante un error. No lee archivos, no recopila procesos ni envía estos datos al proveedor; tampoco explica por qué el equipo funciona lento. El panel muestra, cuando existen, tiempos de la última inferencia registrada; no son una medición en directo ni una comparación de rendimiento.
+
 ## Configurar modelos gratuitos para el chat
 
 En **Ajustes → Proveedor compatible**, selecciona una sugerencia. Solo rellena los campos: no guarda, no llama al servicio ni activa el modo. Crea una cuenta y una clave en el proveedor, comprueba los precios y las condiciones de datos, introduce la clave en Kori y selecciona **Probar conexión** y **Guardar proveedor**. Después selecciona **API**. La prueba consulta `/models` y no garantiza que el modelo responda, soporte herramientas o tenga saldo. No pegues claves en el chat ni las compartas. Kori intenta usar el almacén seguro del sistema; si no está disponible, solo guarda en configuración local si así lo eliges.

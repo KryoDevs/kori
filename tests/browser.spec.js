@@ -108,3 +108,20 @@ test('mascota de escritorio muestra estados, descanso y respeta movimiento reduc
   expect(await page.evaluate(() => window.accionesMascota)).toEqual(['chat', 'ocultar']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(220);
 });
+
+test('preferencias del chat se guardan y se muestran al reabrir ajustes', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#btnAjustes').click();
+  await page.locator('#ajIdiomaRespuesta').selectOption('en');
+  await page.locator('#ajDetalleRespuesta').selectOption('breve');
+  await page.locator('#btnGuardarRespuesta').click();
+  await expect(page.locator('#ajRespuestaEstado')).toContainText('Preferencias guardadas');
+  await page.locator('#btnCerrarAjustes').click();
+  await page.locator('#btnAjustes').click();
+  await expect(page.locator('#ajIdiomaRespuesta')).toHaveValue('en');
+  await expect(page.locator('#ajDetalleRespuesta')).toHaveValue('breve');
+  await page.locator('#ajIdiomaRespuesta').selectOption('es');
+  await page.locator('#ajDetalleRespuesta').selectOption('normal');
+  await page.locator('#btnGuardarRespuesta').click();
+  await expect(page.locator('#ajRespuestaEstado')).toContainText('Preferencias guardadas');
+});

@@ -19,6 +19,8 @@ La integración MCP para Codex, Claude y otros agentes ofrece estado, proyectos,
 
 La ventana instalable reutiliza la interfaz web completa: chat con respuesta progresiva y trazas de actividad, proyectos, tareas, historial, biblioteca, ajustes, taller de informes, Cowork IA, flujo seguro, transparencia, exportación y tema oscuro. Las respuestas y los adjuntos siguen pasando por el servidor Kori en loopback; la aplicación no necesita abrir una pestaña del navegador. WebView2 permite guardar la apariencia de la interfaz y habilita la descarga de conversaciones. La mascota de escritorio aparece al abrir Kori en Windows: arrástrala, usa sus controles para abrir el chat, descansar u ocultarla y vuelve a mostrarla con el botón junto al nombre de Kori. El runtime de Edge WebView2 debe estar disponible. Si no se puede crear la ventana integrada, Kori abre la interfaz web en el navegador y mantiene un pequeño panel para controlar el servicio local. Puedes usar Ollama, Claude API, Claude Code o un endpoint compatible con OpenAI como LM Studio/vLLM. **Ajustes → Modo solo local** bloquea Anthropic, Claude Code y herramientas web.
 
+Consulta la [guía de desarrollo y soporte](GUIA_DESARROLLO.md) para pruebas, integración MCP y límites de seguridad.
+
 ## Ejecutar
 
 Python **3.10+**:

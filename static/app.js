@@ -1649,6 +1649,11 @@ function pintarDiagnostico() {
   poner(i.sin_internet ? 'ok' : 'aviso', 'Red y permisos',
     `${i.sin_internet ? 'Modo Sin internet activo' : 'La red no está bloqueada globalmente'} · perfil ${i.permisos || 'no informado'}.`);
   poner('ok', 'Datos locales', `Conversaciones en este equipo: ${estado.conversaciones.length}. El historial conserva hasta ${estado.retencionConversaciones} registros.`);
+  const salud = i.salud_ia || {};
+  const segundos = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 ? `${n.toFixed(1)} s` : 'no disponible';
+  poner('aviso', 'Rendimiento de IA', salud.modelo
+    ? `Última medición registrada · ${salud.modelo}: primera salida ${segundos(salud.latencia_primera_salida_s)}; duración ${segundos(salud.duracion_s)}. Puede corresponder a un turno anterior; no es una prueba de velocidad.`
+    : 'Aún no hay una medición de inferencia disponible. Los tiempos dependen del modelo y proveedor.');
 
   let destino;
   if (estado.cerebro === 'nube') destino = `Modo seleccionado: Anthropic API${nube.configurada ? '' : ', pero no hay clave configurada'}. La configuración de la clave no garantiza disponibilidad.`;
@@ -1672,7 +1677,29 @@ function pintarDiagnostico() {
 
 $('estado').addEventListener('click', () => { pintarDiagnostico(); $('dlgDiagnostico').showModal(); });
 $('btnCerrarDiagnostico').addEventListener('click', () => $('dlgDiagnostico').close());
-$('btnEstadoEquipo').addEventListener('click', async () => {
+let equipoTemporizador = null, equipoEnCurso = false, equipoRevision = 0;
+function detenerMonitoreoEquipo() {
+  equipoRevision++;
+  clearTimeout(equipoTemporizador);
+  equipoTemporizador = null;
+  $('equipoEnVivo').checked = false;
+}
+$('dlgDiagnostico').addEventListener('close', detenerMonitoreoEquipo);
+$('equipoEnVivo').addEventListener('change', () => {
+  equipoRevision++;
+  clearTimeout(equipoTemporizador);
+  equipoTemporizador = null;
+  if ($('equipoEnVivo').checked) consultarEquipo();
+});
+$('btnEstadoEquipo').addEventListener('click', () => {
+  clearTimeout(equipoTemporizador);
+  equipoTemporizador = null;
+  consultarEquipo();
+});
+async function consultarEquipo() {
+  if (equipoEnCurso) return;
+  equipoEnCurso = true;
+  const revision = equipoRevision;
   const boton = $('btnEstadoEquipo');
   boton.disabled = true;
   $('equipoEstado').textContent = 'Consultando el equipo…';
@@ -1680,6 +1707,7 @@ $('btnEstadoEquipo').addEventListener('click', async () => {
   const gib = (n) => `${(Number(n) / 1073741824).toFixed(1)} GiB`;
   try {
     const resumen = await api('/api/sistema/resumen');
+    if (revision !== equipoRevision) return;
     const d = resumen.datos || {};
     const filas = [
       ['Sistema', d.sistema ? `${d.sistema.nombre} ${d.sistema.version}` : 'No disponible'],
@@ -1690,13 +1718,20 @@ $('btnEstadoEquipo').addEventListener('click', async () => {
     $('equipoResultados').replaceChildren(...filas.map(([nombre, valor]) =>
       el('li', { class: 'diagnostico-item' }, el('span', { 'aria-hidden': 'true', text: '•' }),
         el('div', {}, el('strong', { text: nombre }), el('span', { text: valor })))));
-    $('equipoEstado').textContent = [resumen.limites, ...(resumen.avisos || [])].filter(Boolean).join(' ');
+    $('equipoEstado').textContent = [`Actualizado a las ${new Date().toLocaleTimeString()}.`, resumen.limites, ...(resumen.avisos || [])].filter(Boolean).join(' ');
   } catch (e) {
-    $('equipoEstado').textContent = `No se pudo consultar el equipo: ${e.message}`;
+    if (revision === equipoRevision) {
+      $('equipoEstado').textContent = `No se pudo consultar el equipo: ${e.message}`;
+      detenerMonitoreoEquipo();
+    }
   } finally {
+    equipoEnCurso = false;
     boton.disabled = false;
+    if ($('equipoEnVivo').checked && $('dlgDiagnostico').open && !equipoTemporizador) {
+      equipoTemporizador = setTimeout(() => { equipoTemporizador = null; consultarEquipo(); }, 10000);
+    }
   }
-});
+}
 $('btnDiagnosticoAjustes').addEventListener('click', () => { $('dlgDiagnostico').close(); abrirAjustes(); });
 $('btnCopiarDiagnostico').addEventListener('click', async () => {
   const i = estado.info || {};
@@ -2125,6 +2160,9 @@ async function abrirAjustes(foco) {
   $('ajCompatibleClave').value = '';
   $('rutaDatos').textContent = estado.info?.datos || '';
   $('ajPreguntar').checked = !!estado.info?.preguntar_modelo;
+  $('ajIdiomaRespuesta').value = estado.info?.idioma_respuesta || 'es';
+  $('ajDetalleRespuesta').value = estado.info?.detalle_respuesta || 'normal';
+  $('ajRespuestaEstado').textContent = '';
   $('ajBuscarWeb').checked = estado.info?.buscar_web !== false;
   $('ajPerfilEstado').textContent = '';
   api('/api/perfil').then((p) => { $('ajPerfil').value = p.texto; }).catch(() => {});
@@ -2135,6 +2173,22 @@ async function abrirAjustes(foco) {
 }
 $('btnAjustes').addEventListener('click', () => abrirAjustes());
 $('btnCerrarAjustes').addEventListener('click', () => $('dlgAjustes').close());
+$('btnGuardarRespuesta').addEventListener('click', async () => {
+  const boton = $('btnGuardarRespuesta');
+  boton.disabled = true;
+  $('ajRespuestaEstado').className = 'aj-carga';
+  $('ajRespuestaEstado').textContent = 'Guardando…';
+  try {
+    await api('/api/config', { idioma_respuesta: $('ajIdiomaRespuesta').value,
+      detalle_respuesta: $('ajDetalleRespuesta').value });
+    await refrescarEstado();
+    $('ajRespuestaEstado').className = 'aj-carga ok';
+    $('ajRespuestaEstado').textContent = 'Preferencias guardadas para las siguientes solicitudes.';
+  } catch (e) {
+    $('ajRespuestaEstado').className = 'aj-carga mal';
+    $('ajRespuestaEstado').textContent = `No se pudieron guardar: ${e.message}`;
+  } finally { boton.disabled = false; }
+});
 let perfilCapActual = '';
 async function cargarCapacidades() {
   $('btnGuardarCapPerfil').disabled = true;

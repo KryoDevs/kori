@@ -230,6 +230,22 @@
     <button class="btn linea" type="button" id="btnCerrarAjustes">Cerrar</button>
   </div>
   <div class="aj-cuerpo">
+    <section aria-labelledby="ajRespuestaTitulo">
+      <h3 id="ajRespuestaTitulo">Cómo responde Kori</h3>
+      <p class="ayuda">Elige el idioma y el nivel de detalle para el chat. La interfaz sigue en español; el resultado depende del modelo y puedes pedir algo distinto en un mensaje. No cambia los permisos.</p>
+      <div class="aj-grid">
+        <div>
+          <label for="ajIdiomaRespuesta">Idioma de las respuestas</label>
+          <select id="ajIdiomaRespuesta"><option value="es">Español</option><option value="en">Inglés</option><option value="pt">Portugués</option><option value="auto">Idioma del mensaje</option></select>
+        </div>
+        <div>
+          <label for="ajDetalleRespuesta">Nivel de detalle</label>
+          <select id="ajDetalleRespuesta"><option value="normal">Adaptable</option><option value="breve">Breve</option><option value="detallado">Detallado</option></select>
+        </div>
+      </div>
+      <div class="acciones"><p class="aj-carga" id="ajRespuestaEstado" role="status" aria-live="polite"></p><span class="espacio"></span><button class="btn linea" type="button" id="btnGuardarRespuesta">Guardar preferencias</button></div>
+      <p class="ayuda">Se aplica a las siguientes solicitudes del chat con Local, Nube o API; no controla Claude Code ni Cowork. No traduce la aplicación ni garantiza la calidad del idioma.</p>
+    </section>
     <section aria-labelledby="ajT1">
       <h3 id="ajT1">Potencia del modo local</h3>
       <p class="ayuda">Darle más RAM a Kori lo vuelve más capaz de dos formas: un <strong>modelo más grande</strong> razona mejor, y una <strong>memoria de trabajo más amplia</strong> le deja leer archivos más largos y recordar más de la conversación. A cambio, responde más lento.</p>
@@ -637,6 +653,8 @@
       <h3 id="equipoTitulo">Estado del equipo · solo lectura</h3>
       <p class="ayuda">Consulta el sistema, procesadores, memoria y espacio del volumen del usuario. No revisa archivos ni procesos, no modifica nada y no envía este resumen a un proveedor de IA.</p>
       <button class="btn linea" type="button" id="btnEstadoEquipo">Consultar equipo</button>
+      <label class="check"><input type="checkbox" id="equipoEnVivo"> Actualizar memoria y disco cada 10 segundos mientras este panel esté abierto</label>
+      <p class="ayuda">Es una muestra periódica local, no una medición continua ni un diagnóstico de la causa de lentitud. Se detiene al cerrar el panel.</p>
       <p class="ayuda" role="status" aria-live="polite" id="equipoEstado">Pulsa el botón para consultar las métricas actuales.</p>
       <ul id="equipoResultados" class="diagnostico-lista"></ul>
     </section>

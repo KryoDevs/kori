@@ -15,6 +15,7 @@ w.TextDecoder = TextDecoder;
 w.TextEncoder = TextEncoder;
 
 let modoTutor = false;
+let idiomaRespuesta = 'es', detalleRespuesta = 'normal', falloPreferencias = false;
 let perfilActual = 'desarrollo';
 w.confirm = () => true;
 let flujo = { activo: false, sesion: null, historial: [] };
@@ -22,7 +23,7 @@ const requests = [];
 const conversacionId = 'a'.repeat(32);
 const proyecto = { id: 'p1', nombre: 'Demo local', ruta: '/tmp/demo', carpeta_ok: true, activo: true };
 const estadoServidor = () => ({
-  sin_internet: false, modo_tutor: modoTutor, cerebro: 'local', usuario: 'Kryo', datos: '/tmp/kori-data',
+  sin_internet: false, modo_tutor: modoTutor, idioma_respuesta: idiomaRespuesta, detalle_respuesta: detalleRespuesta, cerebro: 'local', usuario: 'Kryo', datos: '/tmp/kori-data',
   permisos: perfilActual, elegir_modelo: false, preguntar_modelo: true, buscar_web: false,
   local: { ok: true, modelo: 'qwen3:4b-instruct', modelo_presente: true, modelos: ['qwen3:4b-instruct'] },
   nube: { configurada: false, modelo: 'claude-haiku-5-5', modelos: ['claude-haiku-5-5'] },
@@ -33,6 +34,7 @@ w.fetch = async (url, opts = {}) => {
   const body = JSON.parse(opts.body || '{}');
   requests.push([url, body]);
   if (url === '/api/estado') return { ok: true, json: async () => estadoServidor() };
+  if (url === '/api/modelos') return { ok: false, status: 503, json: async () => ({ error: 'Ollama simulado no disponible' }) };
   if (url === '/api/capacidades') return { ok: true, json: async () => ({ perfil: perfilActual, sin_internet: false,
     herramientas: [{ nombre: 'ejecutar_comando', descripcion: 'Ejecuta un comando.', perfil_permite_base: perfilActual === 'desarrollo', confirmacion: 'si' },
       { nombre: 'probar_http', descripcion: 'Consulta HTTP.', perfil_permite_base: true, confirmacion: 'depende' }] }) };
@@ -44,7 +46,14 @@ w.fetch = async (url, opts = {}) => {
   if (url.startsWith('/api/historial')) return { ok: true, json: async () => [] };
   if (url === '/api/proyecto/memoria?id=p1') return { ok: true, json: async () => ({ texto: 'Usa pytest y mantiene compatibilidad.' }) };
   if (url === '/api/proyecto/memoria') return { ok: true, json: async () => ({ ok: true }) };
-  if (url === '/api/config') { if (typeof body.modo_tutor === 'boolean') modoTutor = body.modo_tutor; if (body.permisos) perfilActual = body.permisos; return { ok: true, json: async () => ({ ok: true }) }; }
+  if (url === '/api/config') {
+    if (body.idioma_respuesta && falloPreferencias) return { ok: false, status: 400, json: async () => ({ error: 'No se pudo guardar' }) };
+    if (body.idioma_respuesta) idiomaRespuesta = body.idioma_respuesta;
+    if (body.detalle_respuesta) detalleRespuesta = body.detalle_respuesta;
+    if (typeof body.modo_tutor === 'boolean') modoTutor = body.modo_tutor;
+    if (body.permisos) perfilActual = body.permisos;
+    return { ok: true, json: async () => ({ ok: true }) };
+  }
   if (url === '/api/bitacora') return { ok: true, json: async () => ({
     verificacion: { valida: true, eventos: 2, ultimo_hash: 'a'.repeat(64) },
     eventos: [{ secuencia: 2, accion: 'turno_finalizado', utc: '2026-11-17T12:00:00Z', detalles: { cerebro: 'local' }, hash: 'b'.repeat(64) }],
@@ -79,6 +88,23 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
 
 (async () => {
   await tick(); await tick();
+
+  $('btnAjustes').click(); await tick(); await tick();
+  assert.equal($('ajIdiomaRespuesta').value, 'es');
+  $('ajIdiomaRespuesta').value = 'en';
+  $('ajDetalleRespuesta').value = 'breve';
+  $('btnGuardarRespuesta').click(); await tick(); await tick();
+  assert.equal(idiomaRespuesta, 'en');
+  assert.equal(detalleRespuesta, 'breve');
+  assert($('ajRespuestaEstado').textContent.includes('guardadas'));
+  falloPreferencias = true;
+  $('ajIdiomaRespuesta').value = 'pt';
+  $('btnGuardarRespuesta').click(); await tick();
+  assert.equal(idiomaRespuesta, 'en');
+  assert.equal($('ajRespuestaEstado').className, 'aj-carga mal');
+  assert.equal($('btnGuardarRespuesta').disabled, false);
+  falloPreferencias = false;
+  $('btnCerrarAjustes').click();
 
   $('btnCapacidades').click(); await tick();
   assert($('dlgCapacidades').hasAttribute('open'));
