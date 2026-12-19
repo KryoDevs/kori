@@ -29,11 +29,13 @@ test('dashboard con carga real, barra compacta y composición móvil', async ({ 
   await expect(page.locator('#inicioListaTareas')).toContainText('Revisar el diseño en navegador');
   await expect(page.locator('#inicioPendientes')).toHaveText('1');
 
+  console.log('dashboard: datos cargados');
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.screenshot({ path: testInfo.outputPath('dashboard-escritorio.png'), fullPage: true });
   await page.getByRole('button', { name: 'Cambiar a tema oscuro', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
+  console.log('dashboard: tema aplicado');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('#btnGuia')).toBeInViewport();
   await expect(page.locator('#menuHerramientas summary')).toBeInViewport();
@@ -46,6 +48,7 @@ test('dashboard con carga real, barra compacta y composición móvil', async ({ 
   await expect(page.locator('#menuHerramientas')).not.toHaveAttribute('open', '');
   await expect(page.locator('#dlgTransparencia')).toBeVisible();
   await page.locator('#btnCerrarTransparencia').click();
+  console.log('dashboard: diálogo cerrado');
   await page.screenshot({ path: testInfo.outputPath('dashboard-movil.png'), fullPage: true });
   const ancho = await page.evaluate(() => ({
     documento: document.documentElement.scrollWidth,
@@ -58,6 +61,7 @@ test('dashboard con carga real, barra compacta y composición móvil', async ({ 
   }));
   expect(ancho.documento, JSON.stringify({ desplazamiento: ancho.desplazamiento, desbordados: ancho.desbordados })).toBeLessThanOrEqual(ancho.ventana);
   expect(errores).toEqual([]);
+  console.log('dashboard: completado');
 });
 
 
@@ -93,9 +97,12 @@ test('mascota de escritorio muestra estados, descanso y respeta movimiento reduc
     } };
   });
   await page.setViewportSize({ width: 220, height: 260 });
+  console.log('mascota: abriendo');
   await page.goto('/mascota-escritorio.html');
+  console.log('mascota: abierta');
   await expect(page.locator('#mascotaEstado')).toHaveText('Aquí contigo');
   await expect(page.locator('#mascotaImagen')).toHaveCSS('animation-name', 'none');
+  console.log('mascota: estilos comprobados');
   await page.getByRole('button', { name: 'Descansar' }).click();
   await expect(page.locator('#mascotaEstado')).toHaveText('Descansando');
   await page.evaluate(() => window.koriActualizarEstado('pensando'));
@@ -104,4 +111,5 @@ test('mascota de escritorio muestra estados, descanso y respeta movimiento reduc
   await page.getByRole('button', { name: 'Ocultar', exact: true }).click();
   expect(await page.evaluate(() => window.accionesMascota)).toEqual(['chat', 'ocultar']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(220);
+  console.log('mascota: completada');
 });
