@@ -16,3 +16,12 @@ htmlcov/
 node_modules/
 playwright-report/
 test-results/
+
+# Evita añadir por accidente secretos locales nuevos; no protege archivos ya rastreados.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx

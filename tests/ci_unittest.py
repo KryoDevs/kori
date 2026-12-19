@@ -21,6 +21,8 @@ COMANDO = [
 
 
 def main() -> int:
+    # Windows runners may otherwise fail while printing Unicode test diagnostics.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     resultado = subprocess.run(
         COMANDO,
         stdout=subprocess.PIPE,

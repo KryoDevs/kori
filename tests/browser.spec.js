@@ -40,6 +40,9 @@ test('dashboard con carga real, barra compacta y composición móvil', async ({ 
   await page.locator('#btnInicioVerTareas').click();
   await expect(page.locator('#lado')).toHaveClass(/abierto/);
   await expect(page.locator('#panelTareas')).toBeVisible();
+  // El panel lateral cubre la barra: se cierra tocando el área del chat.
+  await page.mouse.click(380, 400);
+  await expect(page.locator('#lado')).not.toHaveClass(/abierto/);
   await page.locator('#menuHerramientas summary').click();
   await expect(page.locator('#menuHerramientas')).toHaveAttribute('open', '');
   await page.locator('#menuHerramientas #btnTransparencia').click();
@@ -80,4 +83,45 @@ test('movimiento reducido desactiva el cursor y las animaciones de la mascota', 
     };
   });
   expect(animaciones).toEqual({ cursor: 'none', mascota: 'none', portada: 'none' });
+});
+
+
+test('mascota de escritorio muestra estados, descanso y respeta movimiento reducido', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    window.accionesMascota = [];
+    window.pywebview = { api: {
+      mascota_abrir_chat: () => window.accionesMascota.push('chat'),
+      mascota_ocultar: () => window.accionesMascota.push('ocultar'),
+    } };
+  });
+  await page.setViewportSize({ width: 220, height: 260 });
+  await page.goto('/mascota-escritorio.html');
+  await expect(page.locator('#mascotaEstado')).toHaveText('Aquí contigo');
+  await expect(page.locator('#mascotaImagen')).toHaveCSS('animation-name', 'none');
+  await page.getByRole('button', { name: 'Descansar' }).click();
+  await expect(page.locator('#mascotaEstado')).toHaveText('Descansando');
+  await page.evaluate(() => window.koriActualizarEstado('pensando'));
+  await expect(page.locator('#mascotaEstado')).toHaveText('Pensando…');
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Ocultar', exact: true }).click();
+  expect(await page.evaluate(() => window.accionesMascota)).toEqual(['chat', 'ocultar']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(220);
+});
+
+test('preferencias del chat se guardan y se muestran al reabrir ajustes', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#btnAjustes').click();
+  await page.locator('#ajIdiomaRespuesta').selectOption('en');
+  await page.locator('#ajDetalleRespuesta').selectOption('breve');
+  await page.locator('#btnGuardarRespuesta').click();
+  await expect(page.locator('#ajRespuestaEstado')).toContainText('Preferencias guardadas');
+  await page.locator('#btnCerrarAjustes').click();
+  await page.locator('#btnAjustes').click();
+  await expect(page.locator('#ajIdiomaRespuesta')).toHaveValue('en');
+  await expect(page.locator('#ajDetalleRespuesta')).toHaveValue('breve');
+  await page.locator('#ajIdiomaRespuesta').selectOption('es');
+  await page.locator('#ajDetalleRespuesta').selectOption('normal');
+  await page.locator('#btnGuardarRespuesta').click();
+  await expect(page.locator('#ajRespuestaEstado')).toContainText('Preferencias guardadas');
 });

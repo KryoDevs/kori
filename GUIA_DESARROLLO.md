@@ -1,0 +1,49 @@
+# Guía de desarrollo y soporte de Kori
+
+## Componentes y alcance
+
+- `desktop_web.py` inicia la aplicación instalada y el servidor local mediante `desktop_bridge.py`. La mascota integrada usa `mascota_ventana.py` y `static/mascota-escritorio.*`; `desktop.py` es una alternativa Tk separada.
+- `kori.py` implementa conversación, rutas internas y orquestación. `politica_permisos.py` evalúa los perfiles; `riesgos_comandos.py` genera advertencias orientativas y `diagnostico_sistema.py` contiene métricas locales acotadas. `static/` contiene la interfaz de la aplicación.
+- `adaptadores_ia.py` implementa transporte compatible con Chat Completions; `cowork.py` conserva el flujo secuencial de texto, actualmente Ollama/Anthropic. No asumir que todo proveedor admite las mismas herramientas.
+- Para integrar agentes locales, el puente MCP de solo lectura es el punto de partida documentado en [Conectar Codex, Claude y otros agentes](LEEME.md#conectar-codex-claude-y-otros-agentes). El catálogo MCP también se descubre desde el cliente conectado. No hay API pública estable de Chat Completions de Kori.
+
+## Preparar y probar
+
+Usa Python 3.10 o posterior y Node. En una copia de desarrollo, desde la raíz:
+
+```sh
+python -m pip install -r requirements-dev.txt
+npm ci
+python -m ruff check .
+python -m unittest discover -s tests -p 'test_*.py'
+npm test
+python evaluar_modelo.py --validar
+```
+
+Para pruebas reales de navegador instala Chromium y sus dependencias con Playwright y ejecuta `npm run test:browser`; el servidor de pruebas usa un directorio temporal. La compilación de Windows se describe en [LEEME](LEEME.md). CI prueba Windows y empaquetado, pero eso no sustituye probar instalación, mascota, transparencia, escalado y desinstalación en una máquina Windows real. No apuntes pruebas destructivas al perfil o a archivos personales.
+
+## API interna y seguridad
+
+Las rutas `/api/` son internas y pueden cambiar. El servidor usa loopback por defecto y exige `X-Kori-Token` para estas rutas; el token se genera al iniciar el proceso y no es una credencial permanente para publicar o compartir. Las peticiones de modificación también comprueban el origen. El modo remoto requiere autenticación y transporte seguro externo: no publiques el puerto en internet ni lo trates como servicio multiusuario. `GET /api/estado` expone información del entorno; `GET /api/sistema/resumen` ofrece memoria y volumen del usuario sin explorar archivos ni procesos. El resumen es una muestra puntual, no telemetría continua ni diagnóstico médico o de reparación.
+
+Para cambios de configuración, la interfaz usa `POST /api/config`; `idioma_respuesta` acepta `es`, `en`, `pt`, `auto` y `detalle_respuesta` acepta `normal`, `breve`, `detallado`. Valores desconocidos se rechazan. Estas opciones son instrucciones para el modelo del chat, no traducción de la aplicación ni controles de autorización. El modelo puede no respetarlas; no afectan a Cowork ni a Claude Code.
+
+Las herramientas, perfiles y aprobaciones se validan en código, no solo en el prompt. No agregues privilegios por defecto, acceso a rutas arbitrarias, telemetría, envío de datos o acciones de mantenimiento sin diseño específico, confirmación y pruebas. Las comprobaciones actuales no forman un sandbox y la reversión no cubre todos los efectos externos. No pongas claves, conversaciones, rutas sensibles ni tokens en incidencias, pruebas, capturas o registros.
+
+## Reportar problemas y proponer mejoras
+
+En la aplicación abre **Estado y diagnóstico → Copiar diagnóstico seguro** y revisa el resultado antes de compartirlo. Incluye versión, sistema, pasos, resultado esperado y real, y si ocurre en la aplicación instalada. No pegues claves, chats ni archivos privados. Puedes abrir una incidencia en [GitHub Issues](https://github.com/KryoDevs/kori/issues); es un canal voluntario y público, no garantiza respuesta inmediata. Las prioridades y tareas pendientes se mantienen en [PLAN_EVOLUCION_KORI.md](PLAN_EVOLUCION_KORI.md).
+
+## Rendimiento, idiomas y aprendizaje
+
+Antes de afirmar una mejora de rendimiento, mide tiempos comparables con el mismo modelo, equipo y carga. El panel muestra métricas disponibles del último turno registrado y permite muestreo local opcional cada 10 segundos; pueden faltar métricas o corresponder a una ejecución anterior. Las preferencias de idioma no equivalen a localización completa. No se añade entrenamiento automático, recopilación de feedback ni predicción de fallos del equipo: exigirían consentimiento, evaluación, privacidad y pruebas propias.
+
+## Secretos y límites de la redacción
+
+Los errores HTTP y de stream de Anthropic y del proveedor compatible, y los errores del diagnóstico de proveedores, ocultan la clave conocida en el mensaje antes de mostrarlo; también se eliminan algunos formatos comunes de token. Esto es una protección limitada: no detecta todos los secretos, transformaciones ni datos personales que un servidor pueda reflejar, y no cubre las respuestas normales del modelo. Revisa siempre cualquier contenido antes de compartirlo. `.gitignore` excluye archivos de entorno y algunas extensiones de claves nuevas, pero no elimina ni protege archivos ya rastreados. Ante una filtración, revoca y reemplaza la credencial.
+
+## Ajustes y credenciales: límites de consistencia
+
+La ruta de configuración valida campos antes de modificar keyring y serializa solicitudes simultáneas a esa ruta dentro del proceso. Otras operaciones que escriben `config.json` usan mecanismos distintos, por lo que esto no constituye una transacción global. JSON y el almacén del sistema no comparten transacciones: al cambiar la URL compatible con una clave en keyring se exige quitar la clave anterior, guardar la URL y guardar la nueva clave en pasos separados. Un fallo del disco o del almacén durante otros cambios todavía puede exigir revisar los ajustes; la auditoría se registra antes de aplicar el cambio y no prueba que haya terminado. No se ofrece garantía ante cortes de energía ni otros procesos escribiendo archivos.
+
+CI comprueba además mínimos de cobertura en `politica_permisos.py` y `privacidad_errores.py`. Son barreras para regresiones, no una certificación de seguridad. Bandit sigue siendo informativo y sus alertas necesitan revisión.

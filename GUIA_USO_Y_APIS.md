@@ -16,12 +16,19 @@ Actualizada: 19 de diciembre de 2026. Esta guía también se puede abrir desde *
 - **API:** un único proveedor a la vez, compatible con Chat Completions de OpenAI. Puede ser local o remoto. Compatibilidad de conexión no garantiza streaming, herramientas o calidad equivalentes.
 - **Code:** usa Claude Code instalado y el proyecto elegido. Comprueba el alcance, los permisos y las aprobaciones; las condiciones del servicio pueden generar cargos.
 
+## Personalizar y consultar el equipo
+
+En **Ajustes → Cómo responde Kori** elige español, inglés, portugués o el idioma del mensaje, y respuestas adaptables, breves o detalladas. Guarda las preferencias para las siguientes solicitudes de Local, Nube y API. Son indicaciones al modelo: la interfaz sigue en español, la calidad depende del modelo y el ajuste no afecta a Cowork ni Claude Code. Los permisos y aprobaciones no cambian.
+
+En **Estado y diagnóstico → Estado del equipo**, consulta una muestra local de memoria y espacio. Puedes activar la actualización cada 10 segundos; se detiene al cerrar el panel o ante un error. No lee archivos, no recopila procesos ni envía estos datos al proveedor; tampoco explica por qué el equipo funciona lento. El panel muestra, cuando existen, tiempos de la última inferencia registrada; no son una medición en directo ni una comparación de rendimiento.
+
 ## Configurar modelos gratuitos para el chat
 
-En **Ajustes → Proveedor compatible**, selecciona una sugerencia. Solo rellena los campos: no guarda, no llama al servicio ni activa el modo. Crea una cuenta y una clave en el proveedor, comprueba los precios y las condiciones de datos, introduce la clave en Kori y selecciona **Probar conexión** y **Guardar proveedor**. Después selecciona **API**. La prueba consulta `/models` y no garantiza que el modelo responda, soporte herramientas o tenga saldo. No pegues claves en el chat ni las compartas. Kori intenta usar el almacén seguro del sistema; si no está disponible, solo guarda en configuración local si así lo eliges.
+En **Ajustes → Proveedor compatible**, selecciona una sugerencia. Solo rellena los campos: no guarda, no llama al servicio ni activa el modo. Crea una cuenta y una clave en el proveedor, comprueba los precios y las condiciones de datos, introduce la clave en Kori y selecciona **Probar conexión**. Para usar el almacén seguro, guarda primero la URL sin clave y después introduce y guarda la clave. Después selecciona **API**. La prueba consulta `/models` y no garantiza que el modelo responda, soporte herramientas o tenga saldo. No pegues claves en el chat ni las compartas. Kori intenta usar el almacén seguro del sistema; si no está disponible, solo guarda en configuración local si así lo eliges.
 
 - **Ollama:** local, sin clave ni cuota de API; limitado por tu hardware y los modelos instalados.
 - **OpenRouter:** URL `https://openrouter.ai/api/v1`, modelo sugerido `openrouter/free`. Su router elige entre modelos gratuitos disponibles; la calidad y las características varían. Las variantes `:free` solo existen para modelos que las publiquen. No configures alternativas de pago si quieres mantener el uso gratuito. El límite y la disponibilidad cambian. [Router gratuito](https://openrouter.ai/docs/guides/routing/routers/free-router), [límites y privacidad](https://openrouter.ai/docs/faq).
+  La prueba revisa el catálogo completo recibido (hasta 1 MB). Si el router no figura, mostrará una advertencia y no lo declarará inválido: al ser un router, la disponibilidad efectiva, la clave y la cuota se comprueban al enviar una solicitud, no con el catálogo.
 - **Groq:** URL `https://api.groq.com/openai/v1`, ejemplo `openai/gpt-oss-20b`. Confirma en tu cuenta que el modelo esté en el plan gratuito y consulta cuota y términos. [Compatibilidad](https://console.groq.com/docs/openai), [límites](https://console.groq.com/docs/rate-limits).
 - **Google Gemini:** URL `https://generativelanguage.googleapis.com/v1beta/openai`, ejemplo `gemini-3.5-flash-lite`. Confirma que tu proyecto y modelo tengan cuota gratuita: los límites se muestran en AI Studio y pueden cambiar. Revisa especialmente la política de uso de datos del plan gratuito y evita información sensible. [Compatibilidad](https://ai.google.dev/gemini-api/docs/openai), [precios y datos](https://ai.google.dev/gemini-api/docs/pricing), [límites](https://ai.google.dev/gemini-api/docs/rate-limits).
 
@@ -29,7 +36,7 @@ Las solicitudes de herramientas que requieren permiso muestran una aprobación i
 
 Una respuesta 429 suele indicar cuota o límite de velocidad: espera o revisa la cuenta y modelo. Los planes, precios, regiones, herramientas y límites pueden cambiar sin previo aviso; Kori no puede garantizar gratuidad, funcionamiento ni disponibilidad. No hay cambio automático a servicios de pago. El modo API del chat **no añade estos proveedores a Cowork**.
 
-**Al cambiar de proveedor:** la clave anterior no se usa automáticamente para probar una URL distinta. Introduce la nueva clave antes de guardar o elimina explícitamente la antigua. Si configuraste `KORI_OPENAI_COMPAT_API_KEY` en el entorno, retírala y reinicia antes de cambiar la URL. El campo de clave vacío no significa que no exista una clave guardada.
+**Al cambiar de proveedor:** la clave anterior no se usa automáticamente para probar una URL distinta. Si usas el almacén seguro, elimina la clave anterior, guarda la URL nueva sin clave y luego guarda la nueva clave. Si eliges guardar en configuración local, la clave se almacena en texto legible. Si configuraste `KORI_OPENAI_COMPAT_API_KEY` en el entorno, retírala y reinicia antes de cambiar la URL. El campo de clave vacío no significa que no exista una clave guardada.
 
 ## Agencia, herramientas y Cowork
 

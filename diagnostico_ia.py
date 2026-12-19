@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import re
 import urllib.error
 import urllib.parse
 import urllib.request
 
 import adaptadores_ia
+import privacidad_errores
 
 
 _LIMITE_RESPUESTA = 1_000_000
@@ -26,20 +26,7 @@ def _loopback(host: str) -> bool:
 
 
 def _mensaje_error(texto: str, clave: str) -> str:
-    if clave:
-        texto = texto.replace(clave, "[clave oculta]")
-    texto = re.sub(r"(?i)(authorization\s*:\s*bearer\s+)\S+", r"\1[oculta]", texto)
-    texto = re.sub(r"(?i)(sk-ant-)[A-Za-z0-9_-]{12,}", r"\1[oculta]", texto)
-    try:
-        dato = json.loads(texto)
-        error = dato.get("error") if isinstance(dato, dict) else None
-        if isinstance(error, dict):
-            texto = str(error.get("message") or error.get("type") or texto)
-        elif isinstance(error, str):
-            texto = error
-    except (ValueError, TypeError):
-        pass
-    return texto.strip()[:700] or "respuesta vacía"
+    return privacidad_errores.mensaje_proveedor(texto, clave, limite=700)
 
 
 def _leer_json(abrir, solicitud, clave: str):
@@ -62,7 +49,8 @@ def _leer_json(abrir, solicitud, clave: str):
         motivo = getattr(exc, "reason", exc)
         if isinstance(exc, TimeoutError) or isinstance(motivo, TimeoutError):
             return False, 0, None, f"El proveedor tardó más de {_TIMEOUT} segundos en responder."
-        return False, 0, None, f"No pude conectar con el proveedor: {str(motivo)[:400]}"
+        detalle = privacidad_errores.ocultar_clave(motivo, clave, limite=400)
+        return False, 0, None, f"No pude conectar con el proveedor: {detalle}"
 
     if len(crudo) > _LIMITE_RESPUESTA:
         return False, codigo, None, "El catálogo del proveedor superó el límite de 1 MB."
@@ -75,12 +63,27 @@ def _leer_json(abrir, solicitud, clave: str):
     return True, codigo, dato, ""
 
 
-def _modelos(dato: dict, campo: str = "data") -> list[str] | None:
+def _modelos(dato: dict, campo: str = "data", *, modelo: str = "", ollama: bool = False) -> list[str] | None:
+    """Examina todo el catálogo, pero limita la lista devuelta a la interfaz."""
     lista = dato.get(campo)
     if not isinstance(lista, list):
         return None
-    return [str(item.get("id") or item.get("name") or "")[:200]
-            for item in lista[:200] if isinstance(item, dict) and (item.get("id") or item.get("name"))]
+    modelos = []
+    encontrado = ""
+    for item in lista:
+        if not isinstance(item, dict):
+            continue
+        nombre = str(item.get("id") or item.get("name") or "")[:200]
+        if not nombre:
+            continue
+        if len(modelos) < 200:
+            modelos.append(nombre)
+        if modelo and (nombre == modelo or (ollama and (
+                nombre == modelo + ":latest" or nombre.split(":", 1)[0] == modelo))):
+            encontrado = nombre
+    if encontrado and encontrado not in modelos:
+        modelos[-1:] = [encontrado]  # Mantener el máximo de 200 sin perder la coincidencia.
+    return modelos
 
 
 def _resultado(proveedor: str, modelo: str, conectado: bool, modelos: list[str] | None, detalle: str):
@@ -122,7 +125,7 @@ def probar_ollama(*, url: str, modelo: str, sin_internet: bool, abrir):
             return _resultado("local", modelo, False, None, detalle)
         if dato is None:
             return _resultado("local", modelo, True, None, detalle)
-        modelos = _modelos(dato, "models")
+        modelos = _modelos(dato, "models", modelo=modelo, ollama=True)
         if modelos is None:
             return _resultado("local", modelo, True, None, "Ollama responde, pero no devolvió el catálogo esperado.")
         if modelo and any(nombre == modelo or nombre == modelo + ":latest"
@@ -146,7 +149,22 @@ def probar_compatible(*, base_url: str, modelo: str, clave: str, sin_internet: b
     conectado, _codigo, dato, detalle = _leer_json(abrir, solicitud, clave)
     if not conectado or dato is None:
         return _resultado("compatible", modelo, conectado, None, detalle)
-    return _resultado("compatible", modelo, True, _modelos(dato), "")
+    modelos = _modelos(dato, modelo=modelo)
+    resultado = _resultado("compatible", modelo, True, modelos, "")
+    partes = urllib.parse.urlsplit(base)
+    es_openrouter = (partes.scheme == "https" and partes.hostname == "openrouter.ai"
+                     and partes.port in {None, 443} and partes.path.rstrip("/") in {"/api/v1", "/api/v1/models"})
+    if modelos is not None and modelo == "openrouter/free" and es_openrouter and resultado["modelo_disponible"] is False:
+        # Es un router documentado; su ausencia en el catálogo no prueba que sea inválido.
+        resultado.update(
+            modelo_disponible=None, advertencia=True,
+            detalle=("OpenRouter responde. «openrouter/free» es su router gratuito, pero no aparece en este catálogo. "
+                     "No se han comprobado la clave, la cuota ni la disponibilidad: envía un mensaje de prueba si lo deseas."),
+        )
+    elif resultado["modelo_disponible"] is True:
+        resultado["detalle"] = (f"El proveedor responde y «{modelo}» aparece en el catálogo. "
+                                "Esta comprobación no verifica la clave, cuota ni disponibilidad para generar respuestas.")
+    return resultado
 
 
 def probar_anthropic(*, modelo: str, clave: str, sin_internet: bool, abrir):
@@ -161,4 +179,4 @@ def probar_anthropic(*, modelo: str, clave: str, sin_internet: bool, abrir):
     conectado, _codigo, dato, detalle = _leer_json(abrir, solicitud, clave)
     if not conectado or dato is None:
         return _resultado("nube", modelo, conectado, None, detalle)
-    return _resultado("nube", modelo, True, _modelos(dato), "")
+    return _resultado("nube", modelo, True, _modelos(dato, modelo=modelo), "")

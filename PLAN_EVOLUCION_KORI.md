@@ -17,6 +17,16 @@
 - **Aún pendientes:** registro completo y exhaustivo de capacidades, permisos de equipo completo, restauración y mantenimiento de archivos, reparaciones elevadas, memoria personal y proveedores adicionales en Cowork. No están implementados ni verificados por estos avances.
 - Validación pendiente fuera de este entorno: aplicación e instalador en Windows, UAC y pruebas del navegador completo. No se han probado reparaciones del sistema ni servicios externos con cuentas reales.
 
+## Ciclo de interfaz y personalización
+
+- [x] Opciones de idioma de respuesta (español, inglés, portugués o idioma del mensaje) y longitud; se aplican como instrucciones al chat Local/Nube/API, no a Cowork ni Claude Code. No traducen la interfaz ni garantizan resultados.
+- [x] Muestreo local optativo de memoria y volumen cada 10 segundos mientras el diagnóstico está abierto; se detiene al cerrar o fallar. Muestra métricas existentes del último turno cuando están disponibles, no un diagnóstico predictivo.
+- [x] Guía de desarrollo, pruebas, integración MCP y reporte voluntario sin telemetría automática: `GUIA_DESARROLLO.md`.
+- [ ] Medir arranque, latencia y memoria antes/después en equipos reales; después optimizar cuellos de botella observados. Aún no se acredita una mejora de velocidad.
+- [ ] Localizar la interfaz y documentación con revisión humana, accesibilidad y pruebas en idiomas adicionales. Las preferencias del modelo no son traducción completa.
+- [ ] Diseñar recomendaciones o aprendizaje automático solo con objetivos definidos, datos adecuados, consentimiento explícito, evaluación y límites de privacidad. No se entrena con conversaciones ni se predicen fallos automáticamente.
+- [ ] Definir canales de feedback optativos, revisión de incidencias y política de actualizaciones; no hay envío periódico automático. Completar permisos por ámbito, pruebas de seguridad y Windows real; los controles actuales no son un sandbox.
+
 ## 1. Punto de partida
 
 La aplicación instalable tiene una ventana de escritorio que usa WebView2 internamente y se comunica con un servidor local. No es necesario volverla una aplicación de navegador para mejorarla. `desktop.py` es una modalidad nativa separada y no es el punto de entrada que actualmente empaqueta `build_windows.ps1`.
@@ -29,7 +39,7 @@ Ya existen piezas aprovechables:
 - Cowork de 2 a 4 agentes de texto, secuenciales, con Ollama o Anthropic. Hoy no lee archivos, navega ni ejecuta comandos.
 - Guía integrada, diagnósticos de proveedor, sesiones locales, bitácora y pruebas automatizadas. La disponibilidad de pruebas nativas y del instalador debe comprobarse en Windows.
 
-Deuda visible que conviene abordar: `kori.py` y `desktop.py` concentran demasiadas responsabilidades; hay dos experiencias de escritorio que pueden confundir; el instalador no integra la mascota nativa separada; falta probar sistemáticamente el producto completo en Windows y hace falta una arquitectura de permisos que se extienda de forma coherente a operaciones del sistema.
+Deuda visible que conviene abordar: `kori.py` y `desktop.py` concentran demasiadas responsabilidades; hay dos experiencias de escritorio que pueden confundir; la nueva mascota integrada aún requiere validación visual en Windows; falta probar sistemáticamente el producto completo en Windows y hace falta una arquitectura de permisos que se extienda de forma coherente a operaciones del sistema.
 
 ## 2. Principios para acceso amplio sin perder el control
 
@@ -216,3 +226,21 @@ Los nombres y contratos deben validarse contra las rutas existentes para evitar 
 6. Recién después diseñar y revisar las operaciones elevadas de fase 5.
 
 No se estiman plazos hasta cerrar el inventario, probar Windows y decidir qué acciones concretas deben ser compatibles. Cada fase puede dividirse en entregas pequeñas sin desbloquear automáticamente la siguiente.
+
+## 8. Solicitudes de evolución: decisiones antes de infraestructura
+
+Kori sigue siendo principalmente un programa instalado. Estas líneas son propuestas, no servicios activos:
+
+- **Arquitectura y despliegue:** continuar separando módulos y contratos locales; justificar microservicios con una necesidad medible. La CI existente prueba y produce artefactos Windows, pero no despliega a desarrollo, pruebas ni producción. Antes de automatizar publicación: definir entornos, responsables, aprobación, firma, rollback y protección de secretos.
+- **Almacenamiento y nube:** Redis/Cassandra, replicación y autoescalamiento requieren selección de proveedor, costes, ubicación y retención de datos, consentimiento, copias y prueba de recuperación. No se migran datos locales automáticamente.
+- **IA y aprendizaje:** evaluar recomendaciones con datos de prueba y métricas antes de entrenamiento continuo; definir consentimiento explícito y posibilidad de borrar datos. No hay entrenamiento ni recolección automática implementados.
+- **Seguridad:** revisar gestión de credenciales y protección local antes de contemplar MFA, que requiere un modelo de cuentas y recuperación. La redacción de errores no sustituye cifrado de datos ni un gestor seguro de secretos. Monitoreo de riesgos y alertas aún requieren diseño y límites de privacidad.
+- **Experiencia y soporte:** las preferencias actuales cambian instrucciones al modelo, no traducen toda la interfaz. Revisar accesibilidad, escalado y diseños en Windows; priorizar traducciones verificadas. GitHub Issues es el canal documentado, no existe soporte en vivo o por correo garantizado.
+- **Integraciones y rendimiento:** definir un caso concreto antes de exponer APIs o webhooks, con autenticación, protección de datos, reintentos y revocación; no abrir el servidor local a internet. Medir rendimiento y carga antes de introducir cachés o escalar.
+- **Revisión:** mantener los cambios en ramas con PR, pruebas automáticas y revisión humana cuando esté disponible; la CI exitosa no sustituye pruebas reales de instalación y flujos externos.
+
+## 9. Deuda técnica: ciclo aplicado y pendientes
+
+**Aplicado en este ciclo:** las solicitudes de ajustes de `/api/config` se serializan entre sí; los valores se validan antes de tocar keyring o detener el chat; cambiar la URL compatible y escribir una clave en keyring se separa en pasos para evitar asociarla a la URL anterior si falla el archivo. El inicio ofrece por defecto el almacén seguro y advierte sobre el texto legible. `riesgos_comandos.py` separa avisos informativos del servidor, sin alterar permisos ni prometer detección completa. CI exige cobertura mínima en dos módulos críticos. Las pruebas simulan errores y concurrencia sin usar cuentas reales.
+
+**Sigue pendiente:** coordinar todos los escritores de configuración, definir recuperación transaccional entre JSON y almacén seguro y comprobar fallos/cortes de proceso; extraer rutas, conversación y adaptadores del servidor de manera incremental con pruebas de contrato; dividir el JavaScript y decidir el alcance de la interfaz Tk alternativa; revisar alertas de Bandit, excepciones generales y análisis de dependencias; ampliar las pruebas de carreras y recuperación para operaciones distintas de ajustes; probar instalación, WebView2 y desinstalación con interacción real en Windows y un proveedor real con autorización. Las verificaciones existentes no aseguran ausencia de vulnerabilidades, ni la ejecución de comandos aprobados está aislada.

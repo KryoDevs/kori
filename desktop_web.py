@@ -9,6 +9,7 @@ from tkinter import messagebox, ttk
 
 import kori
 from desktop_bridge import PuenteKori
+from mascota_ventana import ApiMascota, ControlMascota
 
 
 TITULO = "Kori — Asistente local"
@@ -109,7 +110,9 @@ def main() -> None:
         ancho = max(960, min(1500, int((ancho_pantalla or 1600) * 0.88)))
         alto = max(640, min(950, int((alto_pantalla or 1000) * 0.87)))
         icono = str(kori.STATIC / "img" / "kori.ico")
-        webview.create_window(
+        control_mascota = ControlMascota()
+        api_mascota = ApiMascota(control_mascota)
+        principal = webview.create_window(
             TITULO,
             url,
             width=ancho,
@@ -118,7 +121,22 @@ def main() -> None:
             text_select=True,
             confirm_close=False,
             background_color="#f3efe9",
+            js_api=api_mascota,
         )
+        mascota = None
+        if kori.ES_WINDOWS:
+            try:
+                mascota = webview.create_window(
+                    "Mascota Kori", url + "mascota-escritorio.html", js_api=api_mascota,
+                    width=220, height=260, x=max(0, (ancho_pantalla or 1200) - 250),
+                    y=max(0, (alto_pantalla or 800) - 330), resizable=False,
+                    frameless=True, easy_drag=False, on_top=True, transparent=True,
+                    shadow=False, focus=False, background_color="#f3efe9",
+                )
+            except Exception as exc:
+                print(f"[Kori] No se pudo preparar la mascota de escritorio: {exc!r}")
+        control_mascota.configurar(principal, mascota)
+        principal.events.closed += control_mascota.cerrar
         perfil = kori.DATA / "webview"
         perfil.mkdir(parents=True, exist_ok=True)
         webview.start(
