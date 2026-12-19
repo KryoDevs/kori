@@ -412,6 +412,50 @@ def api_key_compatible():
     return (clave or "").strip()
 
 
+def _datos_proveedor_compatible(cfg, datos):
+    compatible = cfg.get("compatible", {})
+    url = datos.get("compatible_url", compatible.get("url", ""))
+    modelo = datos.get("compatible_modelo", compatible.get("modelo", "")) or ""
+    clave_nueva = datos.get("api_key_compatible")
+    # Una credencial guardada nunca se reutiliza al cambiar de destino.
+    misma_url = str(url or "").strip().rstrip("/") == str(compatible.get("url") or "").strip().rstrip("/")
+    clave = clave_nueva or (api_key_compatible() if misma_url else "")
+    return (url, modelo.strip() if isinstance(modelo, str) else "",
+            clave.strip() if isinstance(clave, str) else "")
+
+
+_lock_prueba_generacion = threading.Lock()
+
+
+def probar_generacion_compatible(datos):
+    """Envía un mensaje fijo, sin historial ni herramientas, solo con confirmación explícita."""
+    if datos.get("confirmar") is not True:
+        raise ErrorHerramienta("Confirma la prueba de generación y sus posibles costos.")
+    cfg = config()
+    url, modelo, clave = _datos_proveedor_compatible(cfg, datos)
+    if not modelo:
+        raise ErrorHerramienta("Indica un modelo para la prueba.")
+    if not _lock_prueba_generacion.acquire(blocking=False):
+        raise ErrorHerramienta("Ya hay una prueba de generación en curso.")
+    try:
+        texto, _llamadas, _uso = adaptadores_ia.chat_completions(
+            base_url=url, clave=clave, modelo=modelo,
+            mensajes=[{"role": "user", "content": "Responde solo: Hola"}], herramientas=[],
+            emitir=lambda _evento: None, cancelado=lambda: False, abrir=SIN_PROXY.open,
+            sin_internet=bool(cfg.get("sin_internet")), timeout=30, max_tokens=32,
+        )
+        if not texto.strip():
+            raise ErrorHerramienta("El proveedor no devolvió texto en la prueba.")
+        return {"ok": True, "detalle": "El proveedor devolvió texto en streaming. Esto no prueba herramientas ni garantiza disponibilidad futura."}
+    except adaptadores_ia.ErrorProveedor as exc:
+        raise ErrorHerramienta(str(exc)) from None
+    except (OSError, urllib.error.URLError) as exc:
+        raise ErrorHerramienta("La conexión se interrumpió durante la prueba: " +
+                               diagnostico_ia._mensaje_error(str(exc), clave)) from None
+    finally:
+        _lock_prueba_generacion.release()
+
+
 def diagnosticar_proveedor(proveedor, datos=None):
     """Comprueba el catálogo del proveedor configurado; no envía prompts ni persiste claves."""
     datos = datos or {}
@@ -425,17 +469,9 @@ def diagnosticar_proveedor(proveedor, datos=None):
             sin_internet=sin_internet, abrir=SIN_PROXY.open,
         )
     if proveedor == "compatible":
-        compatible = cfg.get("compatible", {})
-        url = datos.get("compatible_url", compatible.get("url", ""))
-        modelo = datos.get("compatible_modelo", compatible.get("modelo", "")) or ""
-        clave_nueva = datos.get("api_key_compatible")
-        # No enviar una credencial guardada a una URL nueva por accidente.
-        misma_url = str(url or "").strip().rstrip("/") == str(compatible.get("url") or "").strip().rstrip("/")
-        clave = clave_nueva or (api_key_compatible() if misma_url else "")
+        url, modelo, clave = _datos_proveedor_compatible(cfg, datos)
         return diagnostico_ia.probar_compatible(
-            base_url=url, modelo=modelo.strip() if isinstance(modelo, str) else "",
-            clave=clave.strip() if isinstance(clave, str) else "",
-            sin_internet=sin_internet, abrir=SIN_PROXY.open,
+            base_url=url, modelo=modelo, clave=clave, sin_internet=sin_internet, abrir=SIN_PROXY.open,
         )
     if proveedor == "nube":
         nube = cfg.get("nube", {})
@@ -6006,7 +6042,9 @@ class Manejador(BaseHTTPRequestHandler):
             return
         try:
             d = self._cuerpo()
-            if ruta == "/api/proveedores/probar":
+            if ruta == "/api/proveedores/probar-generacion":
+                self._json(200, probar_generacion_compatible(d))
+            elif ruta == "/api/proveedores/probar":
                 proveedor = d.get("proveedor")
                 self._json(200, diagnosticar_proveedor(proveedor, d))
             elif ruta == "/api/archivos":

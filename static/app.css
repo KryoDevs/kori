@@ -91,7 +91,7 @@ code,pre,kbd{font-family:var(--mono);font-size:.86em}
 .nueva-tarea{display:grid;gap:6px;margin-bottom:14px}
 .nueva-tarea .fila{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
 .nueva-tarea .fila.dos{grid-template-columns:minmax(0,1fr) 132px}
-input[type=text],input[type=password],input[type=date],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-chico);padding:8px 10px;width:100%;min-width:0}
+input[type=text],input[type=password],input[type=date],input[type=url],select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-chico);padding:8px 10px;width:100%;min-width:0}
 input::placeholder,textarea::placeholder{color:var(--muted);opacity:.85}
 select,input[type=date]{font-size:13px;padding:6px 8px}
 

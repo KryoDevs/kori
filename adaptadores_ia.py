@@ -93,11 +93,13 @@ def _mensaje_error(crudo: bytes, clave: str = "") -> str:
 
 def chat_completions(*, base_url: str, clave: str, modelo: str, mensajes: list[dict],
                      herramientas: list[dict], emitir, cancelado, abrir, sin_internet: bool = False,
-                     timeout: int = 300) -> tuple[str, list[dict], dict]:
+                     timeout: int = 300, max_tokens: int | None = None) -> tuple[str, list[dict], dict]:
     """Consume un stream SSE y convierte tool_calls a la forma interna de Kori."""
     base = normalizar_base_url(base_url, sin_internet=sin_internet)
     ruta = base if base.endswith("/chat/completions") else base + "/chat/completions"
     cuerpo = {"model": str(modelo), "messages": mensajes, "stream": True}
+    if max_tokens is not None:
+        cuerpo["max_tokens"] = max_tokens
     if herramientas:
         cuerpo["tools"] = herramientas
         cuerpo["tool_choice"] = "auto"

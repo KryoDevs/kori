@@ -73,10 +73,27 @@ class DiagnosticoIATests(unittest.TestCase):
         self.assertTrue(resultado['modelo_disponible'])
         self.assertLessEqual(len(resultado['modelos']), 200)
 
-    def test_limite_de_respuesta_y_sin_internet_siguen_en_vigor(self):
-        resultado = self.compatible({'data': [{'id': 'x' * 1000}] * 1100})
+    def test_openrouter_sin_clave_advertencia_y_lista_gratuitos_primero(self):
+        catalogo = {'data': [{'id': f'pago/{n}'} for n in range(300)] +
+                    [{'id': 'ejemplo/modelo:free'}, {'id': 'openrouter/free'}]}
+        resultado = self.compatible(catalogo, clave='')
         self.assertFalse(resultado['ok'])
-        self.assertIn('límite de 1 MB', resultado['detalle'])
+        self.assertTrue(resultado['advertencia'])
+        self.assertIn('falta una API key', resultado['detalle'])
+        self.assertIn('ejemplo/modelo:free', resultado['modelos'])
+        self.assertLessEqual(len(resultado['modelos']), 200)
+        self.assertFalse(resultado['clave_enviada'])
+
+    def test_catalogo_local_no_exige_clave(self):
+        resultado = self.compatible({'data': [{'id': 'local'}]}, modelo='local',
+                                    base='http://localhost:1234/v1', clave='')
+        self.assertTrue(resultado['ok'])
+        self.assertFalse(resultado['clave_enviada'])
+
+    def test_limite_de_respuesta_y_sin_internet_siguen_en_vigor(self):
+        resultado = self.compatible({'data': [{'id': 'x' * 1000}] * 5100})
+        self.assertFalse(resultado['ok'])
+        self.assertIn('límite de 5 MB', resultado['detalle'])
         bloqueado = diagnostico_ia.probar_compatible(base_url='https://openrouter.ai/api/v1',
                      modelo='openrouter/free', clave='clave', sin_internet=True, abrir=self.abrir_catalogo({}))
         self.assertFalse(bloqueado['conectado'])

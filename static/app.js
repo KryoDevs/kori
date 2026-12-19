@@ -2231,14 +2231,46 @@ $('btnGuardarCapPerfil').addEventListener('click', async () => {
 $('btnGuia').addEventListener('click', () => $('dlgGuia').showModal());
 $('btnCerrarGuia').addEventListener('click', () => $('dlgGuia').close());
 const presetsCompatibles = {
-  openrouter: { url: 'https://openrouter.ai/api/v1', modelo: 'openrouter/free', aviso: 'OpenRouter elige un modelo gratuito disponible. La calidad, privacidad y límites varían. Revisa las condiciones y no actives alternativas de pago sin querer.' },
-  groq: { url: 'https://api.groq.com/openai/v1', modelo: 'openai/gpt-oss-20b', aviso: 'Verifica que el modelo y tu cuenta tengan cuota gratuita; los límites cambian y el proveedor recibe tus datos.' },
-  gemini: { url: 'https://generativelanguage.googleapis.com/v1beta/openai', modelo: 'gemini-3.5-flash-lite', aviso: 'Comprueba disponibilidad y cuota gratuita en Google AI Studio. El contenido enviado puede usarse para mejorar productos según las condiciones del plan.' },
-  lmstudio: { url: 'http://localhost:1234/v1', modelo: '', aviso: 'Inicia el servidor local de LM Studio y escribe el identificador del modelo cargado.' },
+  openrouter: { url: 'https://openrouter.ai/api/v1', modelo: 'openrouter/free', clave: 'https://openrouter.ai/settings/keys', guia: 'Crea una cuenta de OpenRouter, abre API Keys y crea una clave. No la pegues en el chat.', aviso: 'OpenRouter elige un modelo gratuito disponible. La calidad, privacidad y límites varían. Revisa las condiciones y no actives alternativas de pago sin querer.' },
+  groq: { url: 'https://api.groq.com/openai/v1', modelo: 'openai/gpt-oss-20b', clave: 'https://console.groq.com/keys', guia: 'Crea una cuenta en Groq y genera una API key en API Keys.', aviso: 'Verifica que el modelo y tu cuenta tengan cuota gratuita; los límites cambian y el proveedor recibe tus datos.' },
+  gemini: { url: 'https://generativelanguage.googleapis.com/v1beta/openai', modelo: 'gemini-3.5-flash-lite', clave: 'https://aistudio.google.com/app/apikey', guia: 'Crea una clave de Gemini API en Google AI Studio.', aviso: 'Comprueba disponibilidad y cuota gratuita en Google AI Studio. El contenido enviado puede usarse para mejorar productos según las condiciones del plan.' },
+  lmstudio: { url: 'http://localhost:1234/v1', modelo: '', clave: '', guia: 'Instala LM Studio, descarga un modelo y activa su servidor local.', aviso: 'Inicia el servidor local de LM Studio y escribe el identificador del modelo cargado.' },
 };
+let versionPruebaCompatible = 0;
+function limpiarCatalogoCompatible() {
+  versionPruebaCompatible++;
+  $('ajListaModelos').replaceChildren(el('option', { value: '', text: 'Usa «Consultar catálogo» para ver modelos' }));
+  $('ajListaModelos').disabled = true;
+  $('ajPruebaCompatible').textContent = '';
+  $('ajPruebaCompatible').className = 'aj-carga';
+}
+function actualizarGuiaProveedor() {
+  const url = $('ajCompatibleUrl').value.trim().replace(/\/$/, '');
+  const preset = Object.values(presetsCompatibles).find((p) => p.url === url);
+  $('ajObtenerClave').hidden = !preset?.clave;
+  if (preset?.clave) $('ajObtenerClave').href = preset.clave;
+  $('ajGuiaProveedor').textContent = preset?.guia || '';
+}
+for (const id of ['ajCompatibleUrl', 'ajCompatibleClave']) {
+  $(id).addEventListener('input', () => { limpiarCatalogoCompatible(); actualizarGuiaProveedor(); });
+}
+$('ajCompatibleModelo').addEventListener('input', () => {
+  versionPruebaCompatible++;
+  $('ajPruebaCompatible').textContent = '';
+});
+$('ajListaModelos').addEventListener('change', () => {
+  if ($('ajListaModelos').value) $('ajCompatibleModelo').value = $('ajListaModelos').value;
+  versionPruebaCompatible++;
+  $('ajPruebaCompatible').textContent = 'Modelo seleccionado. Guarda el proveedor y prueba una respuesta si lo deseas.';
+  $('ajPruebaCompatible').className = 'aj-carga';
+});
 $('ajPresetCompatible').addEventListener('change', () => {
   const preset = presetsCompatibles[$('ajPresetCompatible').value];
   if (!preset) return;
+  limpiarCatalogoCompatible();
+  $('ajObtenerClave').hidden = !preset.clave;
+  if (preset.clave) $('ajObtenerClave').href = preset.clave;
+  $('ajGuiaProveedor').textContent = preset.guia;
   $('ajCompatibleUrl').value = preset.url;
   $('ajCompatibleModelo').value = preset.modelo;
   $('ajCompatibleClave').value = '';
@@ -2377,8 +2409,10 @@ function pintarAjustes() {
   $('ayudaClave').textContent = d.nube.configurada ? 'Ya hay una clave guardada. Deja el campo vacío para conservarla.' : 'Sin clave: el modo Nube está apagado.';
   $('btnQuitarClave').hidden = !d.nube.configurada;
   const compatible = d.compatible || {};
+  if ($('ajCompatibleUrl').value !== (compatible.url || '') || $('ajCompatibleModelo').value !== (compatible.modelo || '')) limpiarCatalogoCompatible();
   $('ajCompatibleUrl').value = compatible.url || '';
   $('ajCompatibleModelo').value = compatible.modelo || '';
+  actualizarGuiaProveedor();
   $('ayudaClaveCompatible').textContent = compatible.clave_configurada
     ? 'Hay una clave guardada; deja el campo vacío para conservarla.'
     : 'No hay API key guardada. Déjala vacía si el servidor local no la exige.';
@@ -2593,13 +2627,57 @@ $('btnProbarNube').addEventListener('click', () => {
   if ($('ajClave').value.trim()) cuerpo.api_key = $('ajClave').value.trim();
   probarProveedor('nube', 'btnProbarNube', 'ajPruebaNube', cuerpo);
 });
-$('btnProbarCompatible').addEventListener('click', () => {
-  const cuerpo = {
-    compatible_url: $('ajCompatibleUrl').value.trim(),
-    compatible_modelo: $('ajCompatibleModelo').value.trim(),
-  };
+function datosCompatible() {
+  const cuerpo = { compatible_url: $('ajCompatibleUrl').value.trim(), compatible_modelo: $('ajCompatibleModelo').value.trim() };
   if ($('ajCompatibleClave').value.trim()) cuerpo.api_key_compatible = $('ajCompatibleClave').value.trim();
-  probarProveedor('compatible', 'btnProbarCompatible', 'ajPruebaCompatible', cuerpo);
+  return cuerpo;
+}
+$('btnProbarCompatible').addEventListener('click', async () => {
+  limpiarCatalogoCompatible();
+  const version = ++versionPruebaCompatible;
+  const boton = $('btnProbarCompatible');
+  boton.disabled = true;
+  $('ajPruebaCompatible').textContent = 'Consultando el catálogo; no se envía un prompt.';
+  try {
+    const r = await api('/api/proveedores/probar', { proveedor: 'compatible', ...datosCompatible() });
+    if (version !== versionPruebaCompatible) return;
+    const modelos = Array.isArray(r.modelos) ? r.modelos.filter((m) => typeof m === 'string' && m.length <= 200) : [];
+    $('ajListaModelos').replaceChildren(el('option', { value: '', text: modelos.length ? 'Selecciona un modelo…' : 'No se recibieron modelos' }),
+      ...modelos.map((m) => el('option', { value: m, text: m })));
+    $('ajListaModelos').disabled = !modelos.length;
+    $('ajPruebaCompatible').textContent = r.detalle || 'No se recibió un diagnóstico.';
+    $('ajPruebaCompatible').className = `aj-carga ${r.ok ? 'ok' : r.advertencia ? 'aviso' : 'mal'}`;
+  } catch (error) {
+    if (version === versionPruebaCompatible) {
+      $('ajPruebaCompatible').textContent = error.message;
+      $('ajPruebaCompatible').className = 'aj-carga mal';
+    }
+  } finally { boton.disabled = false; }
+});
+$('btnProbarGeneracion').addEventListener('click', async () => {
+  const datos = datosCompatible();
+  const aviso = `Se enviará «Responde solo: Hola» a ${datos.compatible_url} usando ${datos.compatible_modelo}. Puede consumir cuota o generar cargos. No se envían conversaciones ni se ejecutan herramientas. ¿Continuar?`;
+  const boton = $('btnProbarGeneracion');
+  boton.disabled = true;
+  const anterior = versionPruebaCompatible;
+  if (!await confirmar('Probar respuesta real', aviso, 'Enviar prueba') || anterior !== versionPruebaCompatible) {
+    boton.disabled = false;
+    return;
+  }
+  const version = ++versionPruebaCompatible;
+  $('ajPruebaCompatible').className = 'aj-carga';
+  $('ajPruebaCompatible').textContent = 'Esperando una respuesta real; puede tardar…';
+  try {
+    const r = await api('/api/proveedores/probar-generacion', { ...datos, confirmar: true });
+    if (version !== versionPruebaCompatible) return;
+    $('ajPruebaCompatible').textContent = r.detalle;
+    $('ajPruebaCompatible').className = 'aj-carga ok';
+  } catch (error) {
+    if (version === versionPruebaCompatible) {
+      $('ajPruebaCompatible').textContent = error.message;
+      $('ajPruebaCompatible').className = 'aj-carga mal';
+    }
+  } finally { boton.disabled = false; }
 });
 
 async function probarProveedor(proveedor, botonId, estadoId, extras = {}) {

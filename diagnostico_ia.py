@@ -11,7 +11,7 @@ import adaptadores_ia
 import privacidad_errores
 
 
-_LIMITE_RESPUESTA = 1_000_000
+_LIMITE_RESPUESTA = 5_000_000
 _TIMEOUT = 8
 
 
@@ -53,7 +53,7 @@ def _leer_json(abrir, solicitud, clave: str):
         return False, 0, None, f"No pude conectar con el proveedor: {detalle}"
 
     if len(crudo) > _LIMITE_RESPUESTA:
-        return False, codigo, None, "El catálogo del proveedor superó el límite de 1 MB."
+        return False, codigo, None, "El catálogo del proveedor superó el límite de 5 MB."
     try:
         dato = json.loads(crudo.decode("utf-8"))
     except (ValueError, UnicodeError):
@@ -63,21 +63,27 @@ def _leer_json(abrir, solicitud, clave: str):
     return True, codigo, dato, ""
 
 
-def _modelos(dato: dict, campo: str = "data", *, modelo: str = "", ollama: bool = False) -> list[str] | None:
+def _modelos(dato: dict, campo: str = "data", *, modelo: str = "", ollama: bool = False,
+             gratuitos_primero: bool = False) -> list[str] | None:
     """Examina todo el catálogo, pero limita la lista devuelta a la interfaz."""
     lista = dato.get(campo)
     if not isinstance(lista, list):
         return None
     modelos = []
+    encontrados = set()
     encontrado = ""
+    if gratuitos_primero:
+        lista = sorted(lista, key=lambda item: 0 if isinstance(item, dict) and
+                       str(item.get("id") or "").endswith(":free") else 1)
     for item in lista:
         if not isinstance(item, dict):
             continue
-        nombre = str(item.get("id") or item.get("name") or "")[:200]
-        if not nombre:
+        nombre = str(item.get("id") or item.get("name") or "")
+        if not nombre or len(nombre) > 200 or any(ord(c) < 32 for c in nombre):
             continue
-        if len(modelos) < 200:
+        if len(modelos) < 200 and nombre not in encontrados:
             modelos.append(nombre)
+            encontrados.add(nombre)
         if modelo and (nombre == modelo or (ollama and (
                 nombre == modelo + ":latest" or nombre.split(":", 1)[0] == modelo))):
             encontrado = nombre
@@ -149,9 +155,14 @@ def probar_compatible(*, base_url: str, modelo: str, clave: str, sin_internet: b
     conectado, _codigo, dato, detalle = _leer_json(abrir, solicitud, clave)
     if not conectado or dato is None:
         return _resultado("compatible", modelo, conectado, None, detalle)
-    modelos = _modelos(dato, modelo=modelo)
-    resultado = _resultado("compatible", modelo, True, modelos, "")
     partes = urllib.parse.urlsplit(base)
+    es_catalogo_openrouter = (partes.scheme == "https" and partes.hostname == "openrouter.ai"
+                               and partes.port in {None, 443} and partes.path.rstrip("/") == "/api/v1")
+    modelos = _modelos(dato, modelo=modelo, gratuitos_primero=es_catalogo_openrouter)
+    # Evitar reflejar una clave en la lista si un proveedor devuelve datos anómalos.
+    if clave and modelos is not None:
+        modelos = [m for m in modelos if clave not in m]
+    resultado = _resultado("compatible", modelo, True, modelos, "")
     es_openrouter = (partes.scheme == "https" and partes.hostname == "openrouter.ai"
                      and partes.port in {None, 443} and partes.path.rstrip("/") in {"/api/v1", "/api/v1/models"})
     if modelos is not None and modelo == "openrouter/free" and es_openrouter and resultado["modelo_disponible"] is False:
@@ -164,6 +175,10 @@ def probar_compatible(*, base_url: str, modelo: str, clave: str, sin_internet: b
     elif resultado["modelo_disponible"] is True:
         resultado["detalle"] = (f"El proveedor responde y «{modelo}» aparece en el catálogo. "
                                 "Esta comprobación no verifica la clave, cuota ni disponibilidad para generar respuestas.")
+    if not clave and partes.hostname in {"openrouter.ai", "api.groq.com", "generativelanguage.googleapis.com"}:
+        resultado.update(ok=False, advertencia=True,
+                         detalle="El catálogo responde, pero falta una API key de este proveedor para generar respuestas. Crea una clave e introdúcela en Ajustes.")
+    resultado["clave_enviada"] = bool(clave)
     return resultado
 
 
