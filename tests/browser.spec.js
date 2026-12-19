@@ -48,12 +48,13 @@ test('dashboard con carga real, barra compacta y composición móvil', async ({ 
   const ancho = await page.evaluate(() => ({
     documento: document.documentElement.scrollWidth,
     ventana: window.innerWidth,
+    desplazamiento: window.scrollX,
     desbordados: [...document.querySelectorAll('body *')].map((el) => {
       const caja = el.getBoundingClientRect();
-      return { elemento: el.tagName, id: el.id, clase: String(el.className), derecha: Math.round(caja.right), ancho: Math.round(caja.width) };
+      return { elemento: el.tagName, id: el.id, clase: String(el.className), derecha: Math.round(caja.right + window.scrollX), ancho: Math.round(caja.width) };
     }).filter((el) => el.ancho && el.derecha > window.innerWidth + 1).slice(0, 25),
   }));
-  expect(ancho.documento, JSON.stringify(ancho.desbordados)).toBeLessThanOrEqual(ancho.ventana);
+  expect(ancho.documento, JSON.stringify({ desplazamiento: ancho.desplazamiento, desbordados: ancho.desbordados })).toBeLessThanOrEqual(ancho.ventana);
   expect(errores).toEqual([]);
 });
 
