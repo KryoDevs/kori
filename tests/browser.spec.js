@@ -45,8 +45,15 @@ test('dashboard con carga real, barra compacta y composición móvil', async ({ 
   await expect(page.locator('#dlgTransparencia')).toBeVisible();
   await page.locator('#btnCerrarTransparencia').click();
   await page.screenshot({ path: testInfo.outputPath('dashboard-movil.png'), fullPage: true });
-  const ancho = await page.evaluate(() => ({ documento: document.documentElement.scrollWidth, ventana: window.innerWidth }));
-  expect(ancho.documento).toBeLessThanOrEqual(ancho.ventana);
+  const ancho = await page.evaluate(() => ({
+    documento: document.documentElement.scrollWidth,
+    ventana: window.innerWidth,
+    desbordados: [...document.querySelectorAll('body *')].map((el) => {
+      const caja = el.getBoundingClientRect();
+      return { elemento: el.tagName, id: el.id, clase: String(el.className), derecha: Math.round(caja.right), ancho: Math.round(caja.width) };
+    }).filter((el) => el.ancho && el.derecha > window.innerWidth + 1).slice(0, 25),
+  }));
+  expect(ancho.documento, JSON.stringify(ancho.desbordados)).toBeLessThanOrEqual(ancho.ventana);
   expect(errores).toEqual([]);
 });
 
