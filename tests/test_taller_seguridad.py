@@ -107,6 +107,45 @@ class TestRegresiones(PruebasAisladas):
         self.assertFalse(salidas[-1]['ok'])
         self.assertIn('cambió', salidas[-1]['content'])
 
+    def test_respuesta_inmediata_en_chat_no_pierde_confirmacion(self):
+        for aceptada in (True, False):
+            with self.subTest(aceptada=aceptada):
+                conv = kori.Conversacion()
+                evento_visto = []
+                todos_eventos = []
+                llamada = {'id': 'id-reutilizado', 'name': 'escribir_archivo',
+                           'args': {'ruta': str(self.dir / 'salida.txt'), 'contenido': 'texto'}}
+                def emitir(evento):
+                    todos_eventos.append(evento)
+                    if evento.get('t') == 'herr' and evento.get('confirmar'):
+                        evento_visto.append(evento)
+                        self.assertTrue(conv.responder_confirmacion(evento['confirmacion_id'], aceptada))
+                        self.assertFalse(conv.responder_confirmacion(evento['confirmacion_id'], not aceptada))
+                with patch('kori.modelo_local', side_effect=[('', [llamada]), ('Terminé.', [])]), \
+                        patch('kori.ejecutar_herramienta', return_value=(True, 'Guardado')) as ejecutar:
+                    conv.conversar('Actualiza mi archivo de ejemplo', 'local', emitir)
+                self.assertEqual(len(evento_visto), 1, todos_eventos)
+                self.assertNotEqual(evento_visto[0]['id'], evento_visto[0]['confirmacion_id'])
+                self.assertEqual(ejecutar.call_count, int(aceptada))
+                self.assertEqual(conv.pendientes, {})
+
+    def test_perfil_revocado_durante_aprobacion_bloquea_escritura(self):
+        archivo = self.dir / 'salida.txt'
+        archivo.write_text('original', encoding='utf-8')
+        conv = kori.Conversacion()
+        llamada = {'id': 'peticion', 'name': 'escribir_archivo',
+                   'args': {'ruta': str(archivo), 'contenido': 'no debe escribirse'}}
+        def emitir(evento):
+            if evento.get('t') == 'herr' and evento.get('confirmar'):
+                self.config(permisos='lectura')
+                self.assertTrue(conv.responder_confirmacion(evento['confirmacion_id'], True))
+        with patch('kori.modelo_local', side_effect=[('', [llamada]), ('Terminado.', [])]):
+            conv.conversar('Actualiza mi archivo de ejemplo', 'local', emitir)
+        self.assertEqual(archivo.read_text(encoding='utf-8'), 'original')
+        salidas = [mensaje for mensaje in conv.mensajes if mensaje['role'] == 'tool']
+        self.assertFalse(salidas[-1]['ok'])
+        self.assertIn('solo lectura', salidas[-1]['content'])
+
     def test_lectura_de_datos_internos_bloqueada(self):
         kori.guardar_json('proyectos.json', [{'id': 'interno', 'nombre': 'Datos', 'ruta': str(kori.DATA)}])
         ok, _ = kori.ejecutar_herramienta('leer_archivo', {'proyecto': 'interno', 'ruta': 'config.json'})

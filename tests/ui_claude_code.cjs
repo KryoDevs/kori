@@ -17,7 +17,7 @@ w.TextEncoder = TextEncoder;
 let cerebro = 'local';
 const confirmaciones = [];
 const esperas = new Map();
-for (const id of ['claude-p1', 'claude-p2']) {
+for (const id of ['token-p1', 'token-p2']) {
   let resolver;
   const promesa = new Promise((resolve) => { resolver = resolve; });
   esperas.set(id, { promesa, resolver });
@@ -66,16 +66,16 @@ w.fetch = async (url, opts = {}) => {
     chatBody = body;
     let siguiente = 0;
     const eventos = [
-      { t: 'herr', id: 'claude-p1', nombre: 'claude_code_action', args: { tool_name: 'Bash', input: { command: 'npm test' } }, confirmar: true,
+      { t: 'herr', id: 'claude-p1', confirmacion_id: 'token-p1', nombre: 'claude_code_action', args: { tool_name: 'Bash', input: { command: 'npm test' } }, confirmar: true,
         detalle: { herramienta: 'Bash', carpeta: '/tmp/demo', riesgos: ['puede hacer cambios importantes'], riesgoso: true, aviso: 'Revísalo.' } },
       { t: 'herr_fin', id: 'claude-p1', ok: true, salida: 'Permiso concedido.' },
-      { t: 'herr', id: 'claude-p2', nombre: 'claude_code_action', args: { tool_name: 'Write', input: { file_path: 'salida.txt', content: 'contenido de prueba' } }, confirmar: true,
+      { t: 'herr', id: 'claude-p2', confirmacion_id: 'token-p2', nombre: 'claude_code_action', args: { tool_name: 'Write', input: { file_path: 'salida.txt', content: 'contenido de prueba' } }, confirmar: true,
         detalle: { herramienta: 'Write', carpeta: '/tmp/demo', destino: '/tmp/demo/salida.txt' } },
       { t: 'herr_fin', id: 'claude-p2', ok: false, rechazada: true, salida: 'Kori rechazó esta acción.' },
       { t: 'tok', v: 'Claude Code continúa sin ejecutar la escritura rechazada.' },
       { t: 'fin' },
     ];
-    const esperar = { 1: 'claude-p1', 3: 'claude-p2' };
+    const esperar = { 1: 'token-p1', 3: 'token-p2' };
     return {
       ok: true,
       body: { getReader: () => ({ read: async () => {
@@ -128,8 +128,8 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
   tarjeta.querySelectorAll('button')[1].click();
   await tick(); await tick();
   assert.deepEqual(confirmaciones, [
-    { id: 'claude-p1', aprobado: true, conversacion_id: conversacionId },
-    { id: 'claude-p2', aprobado: false, conversacion_id: conversacionId },
+    { id: 'token-p1', aprobado: true, conversacion_id: conversacionId },
+    { id: 'token-p2', aprobado: false, conversacion_id: conversacionId },
   ]);
   assert(w.document.querySelector('.mensajes').textContent.includes('Claude Code continúa sin ejecutar la escritura rechazada.'));
   console.log('OK: selección Claude Code, proyecto enfocado, permiso Bash aprobado y escritura rechazada desde Kori.');

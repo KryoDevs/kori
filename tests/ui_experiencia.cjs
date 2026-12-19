@@ -50,6 +50,10 @@ const respuesta = (data, status = 200) => ({ ok: status < 400, status, json: asy
 w.fetch = async (url, opts = {}) => {
   const body = JSON.parse(opts.body || '{}');
   if (url === '/api/estado') return respuesta(estadoServidor());
+  if (url === '/api/sistema/resumen') return respuesta({ datos: { sistema: { nombre: 'Windows', version: '11' },
+    procesadores_logicos: 8, memoria: { disponible_bytes: 2147483648, total_bytes: 4294967296, porcentaje_usado: 50 },
+    disco_usuario: { libre_bytes: 10737418240, total_bytes: 21474836480, porcentaje_usado: 50 } },
+    avisos: [], limites: 'No revisa archivos ni procesos.' });
   if (url === '/api/proyectos') return respuesta([]);
   if (url === '/api/tareas') return respuesta([]);
   if (url === '/api/archivos') return respuesta({ archivos, total: archivos.length });
@@ -100,6 +104,11 @@ const tick = (n = 2) => new Promise((resolve) => setTimeout(resolve, n * 25));
   assert($('dlgDiagnostico').hasAttribute('open'));
   assert($('listaDiagnostico').textContent.includes('Ollama local'));
   assert($('listaDiagnostico').textContent.includes('Anthropic API'));
+  $('btnEstadoEquipo').click(); await tick();
+  assert($('equipoResultados').textContent.includes('Windows 11'));
+  assert($('equipoResultados').textContent.includes('2.0 GiB disponibles de 4.0 GiB'));
+  assert($('equipoEstado').textContent.includes('No revisa archivos'));
+  assert.equal($('btnEstadoEquipo').disabled, false);
   $('btnCopiarDiagnostico').click(); await tick();
   assert(diagnosticoCopiado.includes('"clave_configurada": true'));
   assert(!diagnosticoCopiado.includes('/ruta/privada'));

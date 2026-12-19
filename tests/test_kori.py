@@ -331,6 +331,70 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
         self.assertEqual(estado_f["sesion"]["fase"], "completo")
         self.assertTrue(estado_f["historial"][-1]["pruebas_ok"])
 
+    def test_flujo_prueba_real_y_bloqueo_comando_compuesto(self):
+        (self.proy_dir / "tests").mkdir()
+        (self.proy_dir / "tests" / "test_simple.py").write_text(
+            "import unittest\nclass T(unittest.TestCase):\n    def test_verdad(self): self.assertTrue(True)\n", encoding="utf-8")
+        kori.guardar_json("proyectos.json", [{"id": "p1", "nombre": "Proyecto", "ruta": str(self.proy_dir)}])
+        kori.iniciar_flujo("p1", "Validar pruebas")
+        kori._fase_flujo("implementacion", "aprobar_plan")
+        kori._fase_flujo("pruebas", "iniciar_pruebas")
+        compuesto = {"comando": "python -m unittest discover -s tests && echo inesperado"}
+        ok, _ = kori.ejecutar_herramienta("ejecutar_comando", compuesto)
+        self.assertFalse(ok)
+        comando = "python -m unittest discover -s tests"
+        args = {"comando": comando}
+        self.assertTrue(kori.necesita_confirmacion("ejecutar_comando", args))
+        # La aprobación del usuario ocurre en el bucle de chat; aquí se prueba el ejecutor.
+        ok, salida = kori.ejecutar_herramienta("ejecutar_comando", args)
+        self.assertTrue(ok, salida)
+        kori.registrar_prueba_flujo(comando, ok, salida)
+        self.assertEqual(kori.finalizar_flujo("Prueba local ejecutada", True)["sesion"]["fase"], "completo")
+
+    def test_api_resumen_sistema_exige_token(self):
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), kori.Manejador)
+        hilo = threading.Thread(target=srv.serve_forever, daemon=True)
+        hilo.start()
+        try:
+            url = f"http://127.0.0.1:{srv.server_address[1]}/api/sistema/resumen"
+            with self.assertRaises(urllib.error.HTTPError) as rechazo:
+                urllib.request.urlopen(url, timeout=5)
+            self.assertEqual(rechazo.exception.code, 403)
+            req = urllib.request.Request(url, headers={"X-Kori-Token": kori.TOKEN})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                resumen = json.load(resp)
+            self.assertIn("memoria", resumen["datos"])
+            self.assertNotIn(str(Path.home()), json.dumps(resumen))
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            hilo.join(timeout=5)
+
+    def test_api_capacidades_usa_perfil_actual_y_autorizacion(self):
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), kori.Manejador)
+        hilo = threading.Thread(target=srv.serve_forever, daemon=True)
+        hilo.start()
+        try:
+            url = f"http://127.0.0.1:{srv.server_address[1]}/api/capacidades"
+            with self.assertRaises(urllib.error.HTTPError) as rechazo:
+                urllib.request.urlopen(url, timeout=5)
+            self.assertEqual(rechazo.exception.code, 403)
+            for perfil, permitido in (("lectura", False), ("desarrollo", True)):
+                kori.guardar_json("config.json", {**kori.CONFIG_BASE, "permisos": perfil})
+                req = urllib.request.Request(url, headers={"X-Kori-Token": kori.TOKEN})
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    respuesta = json.load(resp)
+                herramientas = {h["nombre"]: h for h in respuesta["herramientas"]}
+                self.assertEqual(respuesta["perfil"], perfil)
+                self.assertEqual(herramientas["ejecutar_comando"]["perfil_permite_base"], permitido)
+                self.assertEqual(herramientas["ejecutar_comando"]["confirmacion"], "si")
+                self.assertEqual(herramientas["probar_http"]["confirmacion"], "depende")
+                self.assertEqual(set(herramientas), set(kori.HERRAMIENTAS))
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            hilo.join(timeout=5)
+
     def test_09_modo_tutor_y_fuentes_de_archivo_trazables(self):
         archivo = self.proy_dir / "red.py"
         archivo.write_text("def vlan():\n    return '802.1Q'\n", encoding="utf-8")
@@ -924,6 +988,22 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
             kori._COWORK_ACTIVO["id"] = ""
             kori._COWORK_CANCELAR.clear()
             kori._COWORK_INICIANDO.clear()
+
+    def test_cowork_ejecucion_rechaza_proveedor_desconocido_sin_enviar(self):
+        sesion = kori.cowork.nueva_sesion("Información privada", kori.cowork.agentes_por_defecto()[:2])
+        sesion["pasos"][0]["proveedor"] = "compatible"
+        eventos = []
+        kori._COWORK_CANCELAR.clear()
+        with (patch.object(kori, "modelo_local") as local,
+              patch.object(kori, "modelo_nube") as nube,
+              patch.object(kori, "auditar"),
+              patch.object(kori, "_persistir_sesion_cowork")):
+            kori._ejecutar_cowork(sesion, eventos.append)
+        local.assert_not_called()
+        nube.assert_not_called()
+        self.assertEqual(sesion["estado"], "error")
+        self.assertIn("Proveedor Cowork no permitido", sesion["error"])
+        self.assertEqual(sesion["pasos"][1]["estado"], "pendiente")
 
     def test_cowork_reanudar_exige_clave_y_consentimiento_para_anthropic(self):
         agentes = kori.cowork.agentes_por_defecto()

@@ -161,6 +161,7 @@ class TestProtocoloClaudeCode(unittest.TestCase):
             with self.subTest(aprobado=aprobado):
                 conv = kori.Conversacion()
                 def confirmar(cid, emitir):
+                    conv._registrar_confirmacion(cid)
                     resultado, fallos = [], []
                     def esperar():
                         try:
@@ -336,6 +337,16 @@ class TestPoliticaKori(unittest.TestCase):
         with self.assertRaises(kori.ErrorHerramienta):
             kori.validar_herramienta_claude("Bash", {"command": "npm test"}, self.proyecto)
 
+    def test_cli_bloquea_lectura_si_perfil_invalido_o_sin_internet(self):
+        self.cfg["permisos"] = "no-valido"
+        with self.assertRaises(kori.ErrorHerramienta):
+            kori.validar_herramienta_claude("Read", {"file_path": "README.md"}, self.proyecto)
+        self.cfg["permisos"] = "lectura"
+        self.cfg["sin_internet"] = True
+        for nombre, argumentos in (("Read", {"file_path": "README.md"}), ("ExitPlanMode", {})):
+            with self.subTest(nombre=nombre), self.assertRaises(kori.ErrorHerramienta):
+                kori.validar_herramienta_claude(nombre, argumentos, self.proyecto)
+
     def test_bloquea_bash_de_claude_code_durante_flujo_seguro(self):
         kori.guardar_json("flujo_proyecto.json", {"actual": {
             "id": "flujo-1", "proyecto_id": "p1", "proyecto": "Proyecto",
@@ -371,6 +382,29 @@ class TestPoliticaKori(unittest.TestCase):
         estado_f = kori.revertir_flujo(True)
         self.assertEqual(estado_f["sesion"]["fase"], "revertido")
         self.assertEqual(archivo.read_text(encoding="utf-8"), original)
+
+    def test_conversacion_claude_acepta_respuesta_inmediata_con_token(self):
+        for aprobado, esperado in ((True, 'si'), (False, 'no')):
+            with self.subTest(aprobado=aprobado):
+                conv = kori.Conversacion()
+                eventos = []
+                def emitir_usuario(evento):
+                    eventos.append(evento)
+                    if evento.get('t') == 'herr' and evento.get('confirmar'):
+                        self.assertTrue(conv.responder_confirmacion(evento['confirmacion_id'], aprobado))
+                def responder_falso(_prompt, _cwd, emitir, _cancelado, confirmar, _validar):
+                    emitir({'t': 'herr', 'id': 'claude-repetido', 'nombre': 'claude_code_action',
+                            'args': {'tool_name': 'Bash', 'input': {'command': 'npm test'}},
+                            'confirmar': True, 'detalle': {}})
+                    self.assertEqual(confirmar('claude-repetido', emitir), esperado)
+                    return 'Terminado.'
+                with patch.object(kori, 'proyecto_fijado', return_value={'ruta': str(self.proyecto)}), \
+                     patch.object(kori.claude_code, 'responder', side_effect=responder_falso):
+                    conv.conversar('Revisa este proyecto', 'claude_code', emitir_usuario)
+                solicitud = next(e for e in eventos if e.get('t') == 'herr')
+                self.assertNotEqual(solicitud['id'], solicitud['confirmacion_id'])
+                self.assertEqual(conv.pendientes, {})
+                self.assertFalse(any(e.get('t') == 'error' for e in eventos))
 
     def test_conversacion_se_enruta_al_cli_y_guarda_respuesta(self):
         path_datos = kori.DATA

@@ -90,6 +90,7 @@
         <select class="sel-modelo sel-proy" id="selProyectoActivo" title="Fijar contexto de programación en un proyecto"></select>
       </div>
       <div class="barra-acciones">
+        <button class="btn fantasma" id="btnGuia" type="button" aria-haspopup="dialog" aria-controls="dlgGuia">Guía de uso</button>
         <button class="btn fantasma" id="btnHistorial" type="button" aria-haspopup="dialog" aria-controls="dlgConversaciones">Historial</button>
         <button class="btn linea" id="btnNueva" type="button">Nueva conversación</button>
         <details class="barra-herramientas" id="menuHerramientas">
@@ -100,6 +101,7 @@
             <button class="btn fantasma" id="btnTutor" type="button" aria-pressed="false" title="Activa una enseñanza gradual con preguntas y pistas">Tutor: no</button>
             <button class="btn linea chico-barra" id="btnFlujo" type="button" title="Planifica, aprueba, prueba y revierte cambios del proyecto">Flujo seguro</button>
             <button class="btn linea chico-barra" id="btnCowork" type="button" title="Coordina agentes de IA en pasos visibles y registra cada sesión">Cowork IA</button>
+            <button class="btn linea chico-barra" id="btnCapacidades" type="button" aria-haspopup="dialog" aria-controls="dlgCapacidades">Permisos y herramientas</button>
             <button class="btn linea chico-barra" id="btnTransparencia" type="button" title="Consulta el modelo, las herramientas, los datos usados y verifica la bitácora">Transparencia</button>
             <button class="btn linea chico-barra" id="btnTaller" type="button">Taller de informes</button>
             <button class="btn fantasma" id="btnExportar" type="button" title="Descargar esta conversación en Markdown (.md)">Exportar</button>
@@ -318,6 +320,15 @@
     <section aria-labelledby="ajCompatibleTitulo">
       <h3 id="ajCompatibleTitulo">Proveedor compatible con OpenAI</h3>
       <p class="ayuda">Sirve para LM Studio, vLLM y otros servicios compatibles con Chat Completions. La API key es opcional en servicios locales; Kori no la necesita para LM Studio en localhost.</p>
+      <label for="ajPresetCompatible">Configuración sugerida (opcional)</label>
+      <select id="ajPresetCompatible">
+        <option value="">Elegir proveedor…</option>
+        <option value="openrouter">OpenRouter · router de modelos gratuitos</option>
+        <option value="groq">Groq · modelos sujetos a cuota gratuita</option>
+        <option value="gemini">Google Gemini · modelos sujetos a cuota gratuita</option>
+        <option value="lmstudio">LM Studio · en este equipo</option>
+      </select>
+      <p class="ayuda" id="ajPresetAviso" role="status">Elegir una opción solo rellena los campos: no guarda, no conecta ni cambia de modo. Revisa el modelo, su precio y privacidad. Al cambiar de proveedor, introduce su propia clave o elimina primero la anterior.</p>
       <div class="aj-grid">
         <div>
           <label for="ajCompatibleUrl">URL base</label>
@@ -489,7 +500,7 @@
     <button class="btn linea" type="button" id="btnCerrarFlujo">Cerrar</button>
   </div>
   <div class="aj-cuerpo">
-    <p class="ayuda"><strong>La aprobación del plan no aprueba los cambios:</strong> cada escritura y cada comando todavía requiere su propia aprobación. La reversión cubre los archivos cambiados mediante las herramientas de Kori/Claude Code; no deshace efectos externos o laterales de comandos de prueba.</p>
+    <p class="ayuda"><strong>La aprobación del plan no aprueba los cambios:</strong> cada escritura y cada comando todavía requiere su propia aprobación. Solo se admiten comandos de prueba reconocibles sin encadenamiento ni redirección. Las pruebas y scripts pueden ejecutar código con tus permisos: revisa cada comando y el proyecto. La reversión cubre los archivos cambiados mediante las herramientas de Kori/Claude Code; no deshace efectos externos o laterales de comandos de prueba.</p>
     <section>
       <label for="flProyecto">Proyecto con carpeta existente</label><select id="flProyecto"></select>
       <label for="flObjetivo">Cambio que quieres realizar</label><textarea id="flObjetivo" rows="3" maxlength="1200" placeholder="Describe el resultado esperado y cualquier límite importante"></textarea>
@@ -526,10 +537,11 @@
     </section>
     <section aria-labelledby="coEquipoTitulo">
       <h3 id="coEquipoTitulo">Administrar agentes</h3>
-      <p class="ayuda">Configura entre 2 y 4 agentes. Puedes repetir el mismo modelo o asignar distintos modelos locales y de Anthropic. El proveedor Anthropic requiere tu API key y puede generar cargos.</p>
+      <p class="ayuda">Configura entre 2 y 4 agentes. Puedes repetir el mismo modelo o asignar distintos modelos locales y de Anthropic. El proveedor Anthropic requiere tu API key y puede generar cargos. Usar el mismo modelo en varios roles no garantiza opiniones independientes.</p>
       <div id="coEquipo" class="co-equipo" aria-live="polite"></div>
       <div class="acciones co-acciones">
         <button class="btn linea" id="btnCoworkAgregar" type="button">Añadir agente</button>
+        <button class="btn linea" id="btnCoworkSintesis" type="button">Añadir síntesis final</button>
         <span class="espacio"></span>
         <button class="btn primario" id="btnCoworkGuardar" type="button">Guardar equipo</button>
       </div>
@@ -537,6 +549,15 @@
     </section>
     <section aria-labelledby="coInicioTitulo">
       <h3 id="coInicioTitulo">Nuevo flujo</h3>
+      <p class="ayuda"><strong>Empieza aquí:</strong> 1. Revisa el equipo y guarda los cambios. 2. Escribe el objetivo y el contexto. 3. Ejecuta y revisa cada resultado; los agentes pueden equivocarse. Puedes detener el flujo cuando quieras.</p>
+      <label for="coPlantilla">Plantilla de objetivo (opcional)</label>
+      <select id="coPlantilla">
+        <option value="">Escribir desde cero</option>
+        <option value="plan">Plan de trabajo</option>
+        <option value="revision">Revisión crítica</option>
+        <option value="decision">Comparar alternativas</option>
+      </select>
+      <button class="btn linea" type="button" id="btnCoPlantilla">Usar plantilla</button>
       <label for="coObjetivo">Objetivo de trabajo</label>
       <textarea id="coObjetivo" rows="4" maxlength="2500" placeholder="Describe qué necesitas analizar, diseñar o revisar. Incluye aquí el contexto relevante: Cowork no abre archivos ni proyectos."></textarea>
       <div id="coNubeCaja" class="co-nube" hidden>
@@ -565,6 +586,37 @@
   </div>
 </dialog>
 
+<dialog id="dlgCapacidades" class="ajustes" aria-labelledby="capTitulo">
+  <div class="aj-cabeza"><div><h2 id="capTitulo">Permisos y herramientas</h2><p class="ayuda">Consulta qué puede solicitar Kori con el perfil actual.</p></div><button class="btn linea" type="button" id="btnCerrarCapacidades">Cerrar</button></div>
+  <div class="aj-cuerpo">
+    <section>
+      <h3>Perfil de herramientas</h3>
+      <p class="ayuda">Solo lectura bloquea modificaciones de herramientas; Documentos permite gestionar documentos sin comandos; Desarrollo habilita comandos sujetos a aprobación. El modo sin internet añade restricciones. Estos perfiles no son un sandbox: los programas y comandos que apruebes usan los permisos de tu usuario.</p>
+      <label for="capPerfil">Perfil activo</label>
+      <select id="capPerfil"><option value="lectura">Solo lectura</option><option value="documentos">Documentos</option><option value="desarrollo">Desarrollo</option></select>
+      <button class="btn linea" id="btnGuardarCapPerfil" type="button" disabled>Cambiar perfil</button>
+      <p class="ayuda" role="status" id="capEstado" aria-live="polite">Abre el panel para consultar la configuración.</p>
+    </section>
+    <section>
+      <h3>Inventario orientativo</h3>
+      <p class="ayuda">El inventario describe las solicitudes de herramientas del chat, no todos los controles de la aplicación. El estado utiliza argumentos básicos: el proyecto, el flujo, los argumentos y otras restricciones pueden bloquear una acción. Una aprobación del plan no autoriza cambios individuales. Algunas confirmaciones dependen de la operación.</p>
+      <ul class="diagnostico-lista" id="capLista"></ul>
+    </section>
+  </div>
+</dialog>
+
+<dialog id="dlgGuia" class="ajustes" aria-labelledby="guiaTitulo">
+  <div class="aj-cabeza"><div><h2 id="guiaTitulo">Guía rápida de Kori</h2><p class="ayuda">Aprende a trabajar de forma segura y conoce los límites del programa.</p></div><button class="btn linea" type="button" id="btnCerrarGuia">Cerrar</button></div>
+  <div class="aj-cuerpo guia-kori">
+    <section><h3>1 · Elige cómo responde Kori</h3><p><strong>Local</strong> usa Ollama en tu equipo: necesita instalarlo y descargar un modelo; funciona sin enviar el chat a un proveedor externo, pero consume memoria y puede ser lento. <strong>Nube</strong> usa Anthropic y requiere clave; puede tener cargos. <strong>API</strong> usa el proveedor compatible configurado en Ajustes, local o remoto. <strong>Code</strong> usa Claude Code instalado y el proyecto en foco; consulta sus condiciones y permisos.</p></section>
+    <section><h3>2 · Habla y proporciona contexto</h3><p>Escribe tu objetivo en el chat e incluye restricciones y ejemplos. Puedes añadir documentos o elegir un proyecto. Revisa el indicador de privacidad antes de enviar: si eliges un proveedor remoto, puede recibir mensajes, historial y extractos. No compartas secretos ni datos sensibles sin autorización.</p></section>
+    <section><h3>3 · Herramientas y agencia</h3><p><strong>Experto</strong> orienta el enfoque, no garantiza exactitud. <strong>Tutor</strong> enseña paso a paso. <strong>Flujo seguro</strong> ayuda a planificar cambios del proyecto: aprobar un plan no aprueba automáticamente cada escritura o comando. Examina cada solicitud, el diff y las pruebas; la reversión no deshace efectos externos de comandos.</p></section>
+    <section><h3>4 · Cowork: un equipo de texto</h3><p>Abre Herramientas → Cowork IA, revisa los agentes, escribe un objetivo o usa una plantilla y ejecuta. Analista planifica, Especialista propone, Revisor cuestiona y Síntesis integra. Son pasos secuenciales; no leen archivos, navegan ni ejecutan comandos. Cada paso usa el objetivo y extractos limitados de pasos previos, por lo que puede perder contexto o repetir errores. Los registros se guardan localmente; Anthropic requiere consentimiento y puede generar cargos.</p></section>
+    <section><h3>5 · Informes y recuperación</h3><p>El Taller prepara informes con los documentos que le entregues; verifica fuentes, formato y resultados. Historial conserva conversaciones localmente; Transparencia muestra información del turno. Revisa respaldos antes de modificar o restaurar archivos. Una IA puede inventar datos: valida decisiones importantes con fuentes y pruebas independientes.</p></section>
+    <section><h3>6 · IA gratuita y límites</h3><p>Ollama no cobra por petición, pero requiere recursos de tu equipo. En Ajustes → Proveedor compatible encontrarás accesos sugeridos a OpenRouter, Groq y Gemini. Necesitas cuenta y clave propias; sus cuotas, disponibilidad y condiciones de privacidad cambian. Elegir un proveedor o modelo de pago puede generar cargos. Los ajustes de API afectan al chat, no agregan ese proveedor a Cowork.</p></section>
+  </div>
+</dialog>
+
 <dialog id="dlgDiagnostico" class="ajustes" aria-labelledby="diagTitulo">
   <div class="aj-cabeza">
     <div><h2 id="diagTitulo">Estado y diagnóstico</h2><p class="ayuda">Comprueba qué está disponible y qué necesitas para tu modo actual.</p></div>
@@ -580,6 +632,13 @@
         <button class="btn fantasma" id="btnCopiarDiagnostico" type="button">Copiar diagnóstico seguro</button>
       </div>
       <p class="ayuda" id="diagCopiado" role="status" aria-live="polite">El diagnóstico excluye mensajes, archivos, rutas del proyecto y claves.</p>
+    </section>
+    <section aria-labelledby="equipoTitulo">
+      <h3 id="equipoTitulo">Estado del equipo · solo lectura</h3>
+      <p class="ayuda">Consulta el sistema, procesadores, memoria y espacio del volumen del usuario. No revisa archivos ni procesos, no modifica nada y no envía este resumen a un proveedor de IA.</p>
+      <button class="btn linea" type="button" id="btnEstadoEquipo">Consultar equipo</button>
+      <p class="ayuda" role="status" aria-live="polite" id="equipoEstado">Pulsa el botón para consultar las métricas actuales.</p>
+      <ul id="equipoResultados" class="diagnostico-lista"></ul>
     </section>
   </div>
 </dialog>

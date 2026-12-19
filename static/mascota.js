@@ -5,6 +5,7 @@
   const boton = document.getElementById('btnMascotaFlotante');
   const nota = document.getElementById('notaPie');
   let ventanaMascota = null;
+  let aperturaPendiente = false;
   let dormida = false;
   let estadoChat = 'lista';
   const etiquetasEstado = {
@@ -120,6 +121,7 @@
   }
 
   boton.addEventListener('click', async () => {
+    if (aperturaPendiente) return;
     if (ventanaMascota && !ventanaMascota.closed) {
       ventanaMascota.close();
       return;
@@ -128,6 +130,8 @@
       avisar('Tu navegador no ofrece la ventana flotante de Kori. Prueba Chrome o Edge de escritorio actualizado.');
       return;
     }
+    aperturaPendiente = true;
+    boton.disabled = true;
     try {
       ventanaMascota = await window.documentPictureInPicture.requestWindow({
         width: 300,
@@ -142,6 +146,9 @@
       ventanaMascota = null;
       sincronizarBoton();
       avisar('No pude abrir la ventana flotante. Vuelve a intentarlo desde el botón de Kori.');
+    } finally {
+      aperturaPendiente = false;
+      boton.disabled = false;
     }
   });
 

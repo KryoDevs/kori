@@ -48,3 +48,25 @@ test('dashboard con carga real, barra compacta y composición móvil', async ({ 
   expect(ancho.documento).toBeLessThanOrEqual(ancho.ventana);
   expect(errores).toEqual([]);
 });
+
+
+test('movimiento reducido desactiva el cursor y las animaciones de la mascota', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const animaciones = await page.evaluate(() => {
+    const cursor = document.createElement('div');
+    cursor.className = 'escribiendo';
+    document.body.append(cursor);
+    const marco = document.createElement('div');
+    marco.className = 'kori-pip__frame';
+    marco.dataset.estado = 'pensando';
+    marco.innerHTML = '<img class="kori-pip__image">';
+    document.body.append(marco);
+    return {
+      cursor: getComputedStyle(cursor, '::after').animationName,
+      mascota: getComputedStyle(marco.firstElementChild).animationName,
+      portada: getComputedStyle(document.querySelector('.inicio-personaje img')).animationName,
+    };
+  });
+  expect(animaciones).toEqual({ cursor: 'none', mascota: 'none', portada: 'none' });
+});

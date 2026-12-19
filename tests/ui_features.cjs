@@ -15,13 +15,15 @@ w.TextDecoder = TextDecoder;
 w.TextEncoder = TextEncoder;
 
 let modoTutor = false;
+let perfilActual = 'desarrollo';
+w.confirm = () => true;
 let flujo = { activo: false, sesion: null, historial: [] };
 const requests = [];
 const conversacionId = 'a'.repeat(32);
 const proyecto = { id: 'p1', nombre: 'Demo local', ruta: '/tmp/demo', carpeta_ok: true, activo: true };
 const estadoServidor = () => ({
   sin_internet: false, modo_tutor: modoTutor, cerebro: 'local', usuario: 'Kryo', datos: '/tmp/kori-data',
-  permisos: 'desarrollo', elegir_modelo: false, preguntar_modelo: true, buscar_web: false,
+  permisos: perfilActual, elegir_modelo: false, preguntar_modelo: true, buscar_web: false,
   local: { ok: true, modelo: 'qwen3:4b-instruct', modelo_presente: true, modelos: ['qwen3:4b-instruct'] },
   nube: { configurada: false, modelo: 'claude-haiku-5-5', modelos: ['claude-haiku-5-5'] },
   claude_code: { instalado: false }, proyecto_activo: 'p1', flujo,
@@ -31,6 +33,9 @@ w.fetch = async (url, opts = {}) => {
   const body = JSON.parse(opts.body || '{}');
   requests.push([url, body]);
   if (url === '/api/estado') return { ok: true, json: async () => estadoServidor() };
+  if (url === '/api/capacidades') return { ok: true, json: async () => ({ perfil: perfilActual, sin_internet: false,
+    herramientas: [{ nombre: 'ejecutar_comando', descripcion: 'Ejecuta un comando.', perfil_permite_base: perfilActual === 'desarrollo', confirmacion: 'si' },
+      { nombre: 'probar_http', descripcion: 'Consulta HTTP.', perfil_permite_base: true, confirmacion: 'depende' }] }) };
   if (url === '/api/proyectos') return { ok: true, json: async () => [proyecto] };
   if (url === '/api/tareas') return { ok: true, json: async () => [] };
   if (url.startsWith('/api/conversaciones') && !opts.body) return { ok: true, json: async () => ({
@@ -39,7 +44,7 @@ w.fetch = async (url, opts = {}) => {
   if (url.startsWith('/api/historial')) return { ok: true, json: async () => [] };
   if (url === '/api/proyecto/memoria?id=p1') return { ok: true, json: async () => ({ texto: 'Usa pytest y mantiene compatibilidad.' }) };
   if (url === '/api/proyecto/memoria') return { ok: true, json: async () => ({ ok: true }) };
-  if (url === '/api/config') { if (typeof body.modo_tutor === 'boolean') modoTutor = body.modo_tutor; return { ok: true, json: async () => ({ ok: true }) }; }
+  if (url === '/api/config') { if (typeof body.modo_tutor === 'boolean') modoTutor = body.modo_tutor; if (body.permisos) perfilActual = body.permisos; return { ok: true, json: async () => ({ ok: true }) }; }
   if (url === '/api/bitacora') return { ok: true, json: async () => ({
     verificacion: { valida: true, eventos: 2, ultimo_hash: 'a'.repeat(64) },
     eventos: [{ secuencia: 2, accion: 'turno_finalizado', utc: '2026-11-17T12:00:00Z', detalles: { cerebro: 'local' }, hash: 'b'.repeat(64) }],
@@ -75,6 +80,16 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
 (async () => {
   await tick(); await tick();
 
+  $('btnCapacidades').click(); await tick();
+  assert($('dlgCapacidades').hasAttribute('open'));
+  assert($('capLista').textContent.includes('ejecutar_comando'));
+  assert($('capLista').textContent.includes('aprobación según la acción'));
+  $('capPerfil').value = 'lectura';
+  $('btnGuardarCapPerfil').click(); await tick(); await tick();
+  assert.equal(perfilActual, 'lectura');
+  assert($('capEstado').textContent.includes('lectura'));
+  assert($('capLista').textContent.includes('Bloqueada con argumentos básicos'));
+  $('btnCerrarCapacidades').click();
   $('btnTutor').click(); await tick(); await tick();
   assert.equal(modoTutor, true);
   assert.equal($('btnTutor').getAttribute('aria-pressed'), 'true');
