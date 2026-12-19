@@ -157,10 +157,38 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
 
 (async () => {
   await tick(); await tick();
+  $('btnGuia').click();
+  assert($('dlgGuia').hasAttribute('open'));
+  assert($('dlgGuia').textContent.includes('no leen archivos'));
+  $('btnCerrarGuia').click();
+  const totalAntes = requests.length;
+  $('ajPresetCompatible').value = 'openrouter';
+  $('ajPresetCompatible').dispatchEvent(new w.Event('change'));
+  assert.equal($('ajCompatibleUrl').value, 'https://openrouter.ai/api/v1');
+  assert.equal($('ajCompatibleModelo').value, 'openrouter/free');
+  assert.equal(requests.length, totalAntes, 'elegir proveedor no guarda ni conecta');
   $('btnCowork').click(); await tick(); await tick();
   assert($('dlgCowork').hasAttribute('open'));
   assert.equal($('coEquipo').querySelectorAll('.co-agente').length, 3);
   assert($('coRutaRegistro').textContent.includes('cowork.json'));
+  $('btnCoworkSintesis').click();
+  assert.equal($('coEquipo').querySelectorAll('.co-agente').length, 4);
+  assert.equal($('coRol4').value, 'sintesis');
+  assert($('btnCoworkSintesis').disabled);
+  $('coEquipo').querySelectorAll('.co-quitar')[3].click();
+  $('coPlantilla').value = 'plan';
+  $('btnCoPlantilla').click();
+  assert($('coObjetivo').value.includes('Restricciones:'));
+  $('coConfirmarNube').checked = true;
+  respuestasConfirmacion.push(false);
+  $('coPlantilla').value = 'decision';
+  $('btnCoPlantilla').click();
+  assert($('coObjetivo').value.includes('Restricciones:'));
+  assert.equal($('coConfirmarNube').checked, true);
+  respuestasConfirmacion.push(true);
+  $('btnCoPlantilla').click();
+  assert($('coObjetivo').value.includes('Alternativas:'));
+  assert.equal($('coConfirmarNube').checked, false);
 
   $('coEquipo').querySelectorAll('.co-quitar')[2].click();
   assert.equal($('coEquipo').querySelectorAll('.co-agente').length, 2);

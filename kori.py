@@ -14,6 +14,8 @@ Uso:  python kori.py            (abre el navegador solo)
 """
 import ast
 import bitacora
+import diagnostico_sistema
+import politica_permisos
 import adaptadores_ia
 import diagnostico_ia
 import busqueda
@@ -24,8 +26,8 @@ from texto import sin_tildes as _sin_tildes
 from version import VERSION
 from catalogo_herramientas import crear_catalogo
 from redes import (
-    _RE_DESTINO, _PUERTOS, _ejecutar_fijo, _equipos_red, _hosts_utiles,
-    _iface_router, _interfaz, _kv_params, _num_p, _puertos_switch, _requisitos,
+    _RE_DESTINO, _PUERTOS, _ejecutar_fijo, _equipos_red, _hosts_utiles,  # noqa: F401 - compatibilidad
+    _iface_router, _interfaz, _kv_params, _num_p, _puertos_switch, _requisitos,  # noqa: F401 - compatibilidad
     h_calcular_subred, h_calcular_telecom, h_calcular_vlsm, h_diagnosticar_red,
     h_generar_acl, h_generar_router_on_a_stick, h_generar_servicios_red,
     h_probar_conexion,
@@ -49,7 +51,6 @@ import platform
 import re
 import secrets
 import shutil
-import socket
 import subprocess
 import sys
 import threading
@@ -419,7 +420,10 @@ def diagnosticar_proveedor(proveedor, datos=None):
         compatible = cfg.get("compatible", {})
         url = datos.get("compatible_url", compatible.get("url", ""))
         modelo = datos.get("compatible_modelo", compatible.get("modelo", "")) or ""
-        clave = datos.get("api_key_compatible") or api_key_compatible()
+        clave_nueva = datos.get("api_key_compatible")
+        # No enviar una credencial guardada a una URL nueva por accidente.
+        misma_url = str(url or "").strip().rstrip("/") == str(compatible.get("url") or "").strip().rstrip("/")
+        clave = clave_nueva or (api_key_compatible() if misma_url else "")
         return diagnostico_ia.probar_compatible(
             base_url=url, modelo=modelo.strip() if isinstance(modelo, str) else "",
             clave=clave.strip() if isinstance(clave, str) else "",
@@ -1908,10 +1912,14 @@ def _fase_flujo(nueva, accion):
 
 
 def _es_comando_prueba(comando):
-    texto = str(comando or "").lower()
-    return bool(re.search(r"(?:\bpytest\b|\bpython\s+-m\s+unittest\b|\bnpm\s+(?:run\s+)?test\b|"
-                          r"\bpnpm\s+(?:run\s+)?test\b|\byarn\s+(?:run\s+)?test\b|\bdotnet\s+test\b|"
-                          r"\bcargo\s+test\b|\bgo\s+test\b|\bruff\s+check\b|\bmypy\b|\bcompileall\b)", texto))
+    # No reconocer palabras incrustadas en otro comando ni sintaxis de shell.
+    # Esto NO es un sandbox: las pruebas y scripts del proyecto pueden modificar
+    # archivos o usar la red, y siguen requiriendo aprobación individual.
+    texto = str(comando or "").strip().lower()
+    if not texto or not re.fullmatch(r"[a-z0-9_./:=,+@\\ -]+", texto):
+        return False
+    return bool(re.match(r"^(?:pytest|python(?:3)?\s+-m\s+(?:unittest|pytest|compileall)|(?:npm|pnpm|yarn)\s+(?:run\s+)?test|"
+                         r"dotnet\s+test|cargo\s+test|go\s+test|ruff\s+check|mypy|compileall)(?:\s|$)", texto))
 
 
 def registrar_prueba_flujo(comando, ok, salida):
@@ -3123,15 +3131,7 @@ HERRAMIENTAS, SE_MUESTRAN, NOTA_MOSTRADO, REQUIEREN_CONFIRMACION, CAMBIAN_TAREAS
 }, ES_WINDOWS)
 
 def necesita_confirmacion(nombre, args):
-    if nombre == "taller_informes":
-        return args.get("accion") not in {"listar", "abrir", "buscar", "fuente", "contenido", "comparar", "salud", "gramatica", "descargar"}
-    if nombre == "probar_http" and args.get("permitir_local"):
-        return True
-    if nombre in REQUIEREN_CONFIRMACION:
-        return True
-    if nombre == "probar_http" and _es_http_mutante(args):
-        return True
-    return False
+    return politica_permisos.requiere_confirmacion(nombre, args, REQUIEREN_CONFIRMACION)
 
 
 def detalle_confirmacion(nombre, args):
@@ -3189,18 +3189,9 @@ def detalle_confirmacion(nombre, args):
 
 def validar_permisos(nombre, args):
     cfg = config()
-    perfil = cfg.get("permisos", "desarrollo")
-    mutacion = nombre in REQUIEREN_CONFIRMACION or nombre in CAMBIAN_TAREAS or nombre == "guardar_nota"
-    if nombre == "taller_informes":
-        mutacion = necesita_confirmacion(nombre, args)
-    if perfil == "lectura" and nombre == "probar_http" and (_es_http_mutante(args) or args.get("permitir_local")):
-        raise ErrorHerramienta("Solo lectura: petición HTTP mutante o privada bloqueada.")
-    if perfil == "lectura" and (mutacion or nombre in {"ejecutar_comando", "abrir"}):
-        raise ErrorHerramienta("El perfil de solo lectura bloquea esta acción.")
-    if perfil == "documentos" and nombre in {"ejecutar_comando", "probar_http", "abrir"}:
-        raise ErrorHerramienta("El perfil documentos no permite comandos, HTTP ni abrir programas.")
-    if cfg.get("sin_internet") and nombre in {"probar_http", "ejecutar_comando", "abrir", "probar_conexion", "diagnosticar_red"}:
-        raise ErrorHerramienta("HTTP desactivado en modo sin internet.")
+    politica_permisos.validar(nombre, args, perfil=cfg.get("permisos", "desarrollo"),
+                              sin_internet=cfg.get("sin_internet", False), catalogo=HERRAMIENTAS,
+                              confirmables=REQUIEREN_CONFIRMACION, cambian_tareas=CAMBIAN_TAREAS)
 
 
 _CLAUDE_RUTAS_SENSIBLES = {".ssh", ".aws", ".azure", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".kube"}
@@ -3231,6 +3222,10 @@ def _ruta_herramienta_claude(ruta, raiz, escritura=False):
 
 def validar_herramienta_claude(nombre, args, raiz):
     """Política de Kori para las solicitudes de permiso del CLI; falla cerrada."""
+    if config().get("sin_internet"):
+        raise ErrorHerramienta("Modo sin internet: Claude Code está bloqueado.")
+    # También verificar el perfil en solicitudes de lectura y de plan.
+    validar_permisos("leer_archivo", {})
     args = args if isinstance(args, dict) else {}
     if nombre == "Bash":
         comando = args.get("command")
@@ -3947,7 +3942,11 @@ def despertar_ollama(esperar=25):
             return True
         url = config()["local"]["url"]
         exe = ruta_ollama()
-        if not exe or not any(h in url for h in ("127.0.0.1", "localhost")):
+        try:
+            host = urllib.parse.urlsplit(url).hostname
+        except ValueError:
+            return False
+        if not exe or host not in {"127.0.0.1", "localhost", "::1"}:
             return False
         opciones = {}
         if ES_WINDOWS:
@@ -4998,10 +4997,12 @@ def _ejecutar_cowork(sesion, emitir, reanudar=False):
                 texto, llamadas = modelo_local(sistema, mensajes, retransmitir, _COWORK_CANCELAR.is_set,
                                                modelo=paso["modelo"], habilitar_herramientas=False,
                                                usar_prompt_kori=False)
-            else:
+            elif paso["proveedor"] == "anthropic":
                 texto, llamadas = modelo_nube(sistema, mensajes, retransmitir, _COWORK_CANCELAR.is_set,
                                              modelo=paso["modelo"], habilitar_herramientas=False,
                                              habilitar_busqueda=False)
+            else:
+                raise ErrorModelo("Proveedor Cowork no permitido; no se envió información a ningún modelo.")
             if llamadas:
                 raise ErrorModelo("Cowork solo permite respuestas de texto; se bloqueó una llamada a herramienta no esperada.")
             if _COWORK_CANCELAR.is_set():
@@ -5101,6 +5102,7 @@ class Conversacion:
         self.ident, mensajes = historial_chat.iniciar(DATA, mensajes)
         self.mensajes = mensajes
         self.pendientes = {}
+        self._lock_pendientes = threading.Lock()
         self.detener = threading.Event()
         self.turno_id = ""
         self._reparar()
@@ -5223,31 +5225,70 @@ class Conversacion:
             ventana, usado = turno + ventana, usado + peso(turno)
         return ventana
 
+    def _registrar_confirmacion(self, cid):
+        with self._lock_pendientes:
+            if cid in self.pendientes:
+                raise ErrorHerramienta("Ya existe una confirmación pendiente con ese identificador.")
+            pendiente = {"evento": threading.Event(), "aprobado": False,
+                         "limite": time.monotonic() + ESPERA_CONFIRMACION}
+            self.pendientes[cid] = pendiente
+            return pendiente
+
+    def _emitir_confirmacion(self, evento, emitir):
+        cid = uuid.uuid4().hex
+        pendiente = self._registrar_confirmacion(cid)
+        evento["confirmacion_id"] = cid
+        try:
+            emitir(evento)
+        except BaseException:
+            with self._lock_pendientes:
+                if self.pendientes.get(cid) is pendiente:
+                    self.pendientes.pop(cid, None)
+            raise
+        return cid
+
     def responder_confirmacion(self, cid, aprobado):
-        p = self.pendientes.get(cid)
-        if not p:
+        if not isinstance(cid, str) or not isinstance(aprobado, bool):
             return False
-        p["aprobado"] = bool(aprobado)
-        p["evento"].set()
-        return True
+        with self._lock_pendientes:
+            p = self.pendientes.get(cid)
+            if not p or p["evento"].is_set() or self.detener.is_set() or time.monotonic() >= p["limite"]:
+                return False
+            p["aprobado"] = aprobado
+            p["evento"].set()
+            return True
+
+    def cancelar_confirmaciones(self):
+        """Despierta todas las solicitudes al cerrar; detener prevalece sobre una aprobación."""
+        self.detener.set()
+        with self._lock_pendientes:
+            for pendiente in self.pendientes.values():
+                pendiente["aprobado"] = False
+                pendiente["evento"].set()
 
     def _esperar_confirmacion(self, cid, emitir):
-        p = {"evento": threading.Event(), "aprobado": False}
-        self.pendientes[cid] = p
+        with self._lock_pendientes:
+            p = self.pendientes.get(cid)
+        if p is None:
+            return "tiempo"
         try:
-            limite = time.time() + ESPERA_CONFIRMACION
             vueltas = 0
-            while time.time() < limite:
-                if p["evento"].wait(0.5):
-                    return "si" if p["aprobado"] else "no"
+            while True:
                 if self.detener.is_set():
                     return "detenido"
+                restante = p["limite"] - time.monotonic()
+                if p["evento"].is_set():
+                    return "si" if p["aprobado"] else "no"
+                if restante <= 0:
+                    return "tiempo"
+                p["evento"].wait(min(0.5, restante))
                 vueltas += 1
-                if vueltas % 6 == 0:
-                    emitir({"t": "latido"})   # si la pestana se cerro, esto corta la espera
-            return "tiempo"
+                if vueltas % 6 == 0 and not p["evento"].is_set():
+                    emitir({"t": "latido"})
         finally:
-            self.pendientes.pop(cid, None)
+            with self._lock_pendientes:
+                if self.pendientes.get(cid) is p:
+                    self.pendientes.pop(cid, None)
 
     def conversar(self, texto, cerebro, emitir, archivos=(), contexto_archivos="", fuentes_archivos=()):
         self.detener.clear()
@@ -5294,6 +5335,7 @@ class Conversacion:
 
                 rutas_pedidas_cli = {}
                 rutas_aprobadas_cli = set()
+                confirmaciones_cli = {}
 
                 def emitir_claude(ev):
                     if ev.get("t") == "herr":
@@ -5313,10 +5355,16 @@ class Conversacion:
                         auditar("herramienta_resultado", {"cerebro": cerebro, "id": ev.get("id"),
                                                              "ok": bool(ev.get("ok")), "rechazada": bool(ev.get("rechazada")),
                                                              "salida_sha256": hashlib.sha256(str(ev.get("salida") or "").encode()).hexdigest()})
-                    emitir(ev)
+                    if ev.get("t") == "herr" and ev.get("confirmar"):
+                        confirmaciones_cli[ev["id"]] = self._emitir_confirmacion(ev, emitir)
+                    else:
+                        emitir(ev)
 
                 def confirmar_claude(cid, enviar_evento):
-                    decision = self._esperar_confirmacion(cid, enviar_evento)
+                    token = confirmaciones_cli.pop(cid, None)
+                    decision = self._esperar_confirmacion(token, enviar_evento) if token else "tiempo"
+                    if self.detener.is_set():
+                        decision = "detenido"
                     try:
                         auditar("permiso_decision", {"cerebro": cerebro, "id": cid, "decision": decision})
                     except ErrorHerramienta:
@@ -5437,11 +5485,15 @@ class Conversacion:
                         self.mensajes.append({"role": "tool", "tool_call_id": c["id"], "name": c["name"], "content": str(e), "ok": False})
                         emitir({"t": "aviso", "v": str(e)})
                         continue
-                    emitir({"t": "herr", "id": c["id"], "nombre": c["name"], "args": c["args"],
-                            "confirmar": necesita,
-                            "detalle": detalle_confirmacion(c["name"], c["args"]) if necesita else {}})
+                    evento_herramienta = {"t": "herr", "id": c["id"], "nombre": c["name"], "args": c["args"],
+                                          "confirmar": necesita,
+                                          "detalle": detalle_confirmacion(c["name"], c["args"]) if necesita else {}}
                     if necesita:
-                        decision = self._esperar_confirmacion(c["id"], emitir)
+                        token_confirmacion = self._emitir_confirmacion(evento_herramienta, emitir)
+                    else:
+                        emitir(evento_herramienta)
+                    if necesita:
+                        decision = self._esperar_confirmacion(token_confirmacion, emitir)
                         try:
                             auditar("permiso_decision", {"cerebro": cerebro, "id": c["id"],
                                                           "herramienta": c["name"], "decision": decision})
@@ -5457,6 +5509,8 @@ class Conversacion:
                                     "salida": motivo})
                             continue
                     try:
+                        if self.detener.is_set():
+                            raise ErrorHerramienta("La conversación fue detenida; la acción no se ejecutó.")
                         if necesita and sello != sello_aprobacion(c["name"], c["args"]):
                             raise ErrorHerramienta("El archivo o expediente cambió desde la vista previa. Solicita una nueva aprobación.")
                         ok, salida = ejecutar_herramienta(c["name"], c["args"])
@@ -5795,6 +5849,28 @@ class Manejador(BaseHTTPRequestHandler):
                                          for e in ESPECIALIDADES]},
                 "proyecto_activo": fijo["id"] if fijo else "",
                 "total_herramientas": len(HERRAMIENTAS)})
+        elif ruta == "/api/capacidades":
+            cfg = config()
+            perfil = cfg.get("permisos", "desarrollo")
+            capacidades = []
+            for nombre, (_, meta) in sorted(HERRAMIENTAS.items()):
+                argumentos = {"accion": "listar"} if nombre == "taller_informes" else {}
+                try:
+                    politica_permisos.validar(nombre, argumentos, perfil=perfil,
+                                              sin_internet=cfg.get("sin_internet", False), catalogo=HERRAMIENTAS,
+                                              confirmables=REQUIEREN_CONFIRMACION, cambian_tareas=CAMBIAN_TAREAS)
+                    permitido = True
+                except ErrorHerramienta:
+                    permitido = False
+                confirmacion = ("depende" if nombre in {"taller_informes", "probar_http"}
+                                else ("si" if necesita_confirmacion(nombre, argumentos) else "no"))
+                capacidades.append({"nombre": nombre, "descripcion": meta.get("descripcion", ""),
+                                    "perfil_permite_base": permitido, "confirmacion": confirmacion})
+            self._json(200, {"perfil": perfil, "sin_internet": bool(cfg.get("sin_internet")),
+                             "herramientas": capacidades,
+                             "limites": "Evaluación orientativa con argumentos básicos. El proyecto, el flujo, los argumentos y otras políticas pueden bloquear una acción. No es un aislamiento del sistema operativo."})
+        elif ruta == "/api/sistema/resumen":
+            self._json(200, diagnostico_sistema.resumen(ram_bytes))
         elif ruta == "/api/obsidian":
             self._json(200, estado_obsidian())
         elif ruta == "/api/proyectos":
@@ -6224,6 +6300,13 @@ class Manejador(BaseHTTPRequestHandler):
             compatible = nuevo["compatible"] = dict(CONFIG_BASE["compatible"])
         if isinstance(d.get("compatible_url"), str):
             valor_url = d["compatible_url"].strip()
+            url_anterior = str(compatible.get("url") or "").strip().rstrip("/")
+            cambio_url = valor_url.rstrip("/") != url_anterior
+            if cambio_url and api_key_compatible():
+                if os.environ.get("KORI_OPENAI_COMPAT_API_KEY"):
+                    raise ErrorHerramienta("Para cambiar de proveedor, elimina primero KORI_OPENAI_COMPAT_API_KEY del entorno y reinicia Kori.")
+                if not str(d.get("api_key_compatible") or "").strip() and not (d.get("quitar_clave_compatible") and d.get("api_key_compatible") == ""):
+                    raise ErrorHerramienta("Para cambiar la URL, introduce la clave del nuevo proveedor o quita primero la clave compatible guardada.")
             if valor_url:
                 try:
                     compatible["url"] = adaptadores_ia.normalizar_base_url(valor_url)

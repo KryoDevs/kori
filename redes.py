@@ -5,6 +5,7 @@ import ipaddress
 import math
 import platform
 import re
+import shutil
 import socket
 import subprocess
 import time
@@ -401,14 +402,18 @@ def h_diagnosticar_red(a):
                    "Select-Object LocalAddress,LocalPort,OwningProcess,"
                    "@{n='Proceso';e={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName}} | "
                    "Sort-Object LocalPort -Unique | Select-Object -First 35 | Format-Table -AutoSize | Out-String")
-            return "Puertos TCP escuchando en este PC:\n" + _ps_fijo(cmd)
-        return "Puertos TCP escuchando en este PC:\n" + _ps_fijo("ss -tulpn 2>/dev/null | head -n 35 || netstat -tulpn 2>/dev/null | head -n 35")
+            return "Puertos TCP escuchando en este PC:\n" + _ejecutar_fijo(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], 20)
+        comando = ["ss", "-tulpn"] if shutil.which("ss") else ["netstat", "-tulpn"]
+        salida = _ejecutar_fijo(comando, 20)
+        return "Puertos TCP escuchando en este PC:\n" + "\n".join(salida.splitlines()[:35])
     if modo == "rutas":
         if ES_WINDOWS:
-            return "Tabla de rutas IPv4:\n" + _ps_fijo(
-                "Get-NetRoute -AddressFamily IPv4 | Where-Object { $_.NextHop -ne '0.0.0.0' -or $_.DestinationPrefix -eq '0.0.0.0/0' } | "
-                "Select-Object -First 25 DestinationPrefix,NextHop,InterfaceAlias,RouteMetric | Format-Table -AutoSize | Out-String")
-        return "Tabla de rutas:\n" + _ps_fijo("ip route 2>/dev/null || netstat -rn 2>/dev/null | head -n 30")
+            cmd = ("Get-NetRoute -AddressFamily IPv4 | Where-Object { $_.NextHop -ne '0.0.0.0' -or $_.DestinationPrefix -eq '0.0.0.0/0' } | "
+                   "Select-Object -First 25 DestinationPrefix,NextHop,InterfaceAlias,RouteMetric | Format-Table -AutoSize | Out-String")
+            return "Tabla de rutas IPv4:\n" + _ejecutar_fijo(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], 20)
+        comando = ["ip", "route"] if shutil.which("ip") else ["netstat", "-rn"]
+        salida = _ejecutar_fijo(comando, 20)
+        return "Tabla de rutas:\n" + "\n".join(salida.splitlines()[:30])
     raise ErrorHerramienta("modo debe ser: dns, puertos_remotos, puertos_locales o rutas.")
 
 

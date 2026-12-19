@@ -74,10 +74,7 @@ class PuenteKori:
                 return
             self._cerrado = True
         if kori.CONV:
-            kori.CONV.detener.set()
-            for pendiente in list(kori.CONV.pendientes.values()):
-                pendiente["aprobado"] = False
-                pendiente["evento"].set()
+            kori.CONV.cancelar_confirmaciones()
         self.servidor.shutdown()
         self.servidor.server_close()
 

@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 test('crear, versionar y descargar un informe real sin modelo', async ({ page }) => {
   const errores = []; page.on('pageerror', (e) => errores.push(e.message));
   await page.goto('/');
+  await page.locator('#menuHerramientas summary').click();
   await page.getByRole('button', { name: 'Taller de informes', exact: true }).click();
   await page.getByText('Nuevo informe guiado', { exact: true }).click();
   await page.locator('#tlNombre').fill('Laboratorio de redes');
@@ -30,10 +31,12 @@ test('dashboard con carga real, barra compacta y composición móvil', async ({ 
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.screenshot({ path: testInfo.outputPath('dashboard-escritorio.png'), fullPage: true });
-  await page.getByRole('button', { name: 'Tema oscuro', exact: true }).click();
+  await page.getByRole('button', { name: 'Cambiar a tema oscuro', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('#btnGuia')).toBeInViewport();
+  await expect(page.locator('#menuHerramientas summary')).toBeInViewport();
   await page.locator('#btnInicioVerTareas').click();
   await expect(page.locator('#lado')).toHaveClass(/abierto/);
   await expect(page.locator('#panelTareas')).toBeVisible();
@@ -44,7 +47,37 @@ test('dashboard con carga real, barra compacta y composición móvil', async ({ 
   await expect(page.locator('#dlgTransparencia')).toBeVisible();
   await page.locator('#btnCerrarTransparencia').click();
   await page.screenshot({ path: testInfo.outputPath('dashboard-movil.png'), fullPage: true });
-  const ancho = await page.evaluate(() => ({ documento: document.documentElement.scrollWidth, ventana: window.innerWidth }));
-  expect(ancho.documento).toBeLessThanOrEqual(ancho.ventana);
+  const ancho = await page.evaluate(() => ({
+    documento: document.documentElement.scrollWidth,
+    ventana: window.innerWidth,
+    desplazamiento: window.scrollX,
+    desbordados: [...document.querySelectorAll('body *')].map((el) => {
+      const caja = el.getBoundingClientRect();
+      return { elemento: el.tagName, id: el.id, clase: String(el.className), derecha: Math.round(caja.right + window.scrollX), ancho: Math.round(caja.width) };
+    }).filter((el) => el.ancho && el.derecha > window.innerWidth + 1).slice(0, 25),
+  }));
+  expect(ancho.documento, JSON.stringify({ desplazamiento: ancho.desplazamiento, desbordados: ancho.desbordados })).toBeLessThanOrEqual(ancho.ventana);
   expect(errores).toEqual([]);
+});
+
+
+test('movimiento reducido desactiva el cursor y las animaciones de la mascota', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const animaciones = await page.evaluate(() => {
+    const cursor = document.createElement('div');
+    cursor.className = 'escribiendo';
+    document.body.append(cursor);
+    const marco = document.createElement('div');
+    marco.className = 'kori-pip__frame';
+    marco.dataset.estado = 'pensando';
+    marco.innerHTML = '<img class="kori-pip__image">';
+    document.body.append(marco);
+    return {
+      cursor: getComputedStyle(cursor, '::after').animationName,
+      mascota: getComputedStyle(marco.firstElementChild).animationName,
+      portada: getComputedStyle(document.querySelector('.inicio-personaje img')).animationName,
+    };
+  });
+  expect(animaciones).toEqual({ cursor: 'none', mascota: 'none', portada: 'none' });
 });

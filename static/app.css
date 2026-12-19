@@ -370,7 +370,7 @@ dialog label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
   .cerebro button{padding:5px 8px;font-size:12px}
   .barra-contexto .sel-modelo{max-width:118px;font-size:11px}
   .barra-contexto .sel-proy{max-width:116px}
-  .barra-acciones{justify-content:space-between}
+  .barra-acciones{justify-content:space-between;flex-wrap:wrap;min-width:0}
   .barra-acciones>#btnHistorial,.barra-acciones>#btnNueva{flex:1}
   .barra-acciones>#btnNueva{max-width:190px}
   .barra-herramientas-menu{position:fixed;top:auto;right:10px;bottom:82px;width:min(280px,calc(100vw - 20px));max-height:65vh}
@@ -390,7 +390,7 @@ dialog label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
 }
 @media (hover:none){.bloque .copiar{opacity:1}}
 @media (prefers-reduced-motion:reduce){
-  *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
 
 /* ---------- Ajustes ---------- */
@@ -664,3 +664,17 @@ dialog.experto{width:min(760px,calc(100vw - 24px))}
 @keyframes kori-pip-bob{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-3px) scale(1.008)}}
 @keyframes kori-pip-pulso{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--copper) 6%,transparent)}}
 @media(prefers-reduced-motion:reduce){.kori-pip__image,.kori-pip__signal{animation:none}}
+
+/* Movimiento suave del personaje; no desplaza el diseño ni impide interactuar. */
+.inicio-personaje img{transform-origin:center bottom;animation:kori-respirar 5s ease-in-out infinite}
+.kori-pip__frame[data-estado="pensando"] .kori-pip__image{animation:kori-pensar 2.2s ease-in-out infinite}
+.kori-pip__frame[data-estado="respondiendo"] .kori-pip__image{animation:kori-hablar 1.5s ease-in-out infinite}
+@keyframes kori-respirar{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-4px) scale(1.015)}}
+@keyframes kori-pensar{0%,100%{transform:rotate(0)}50%{transform:translateY(-3px) rotate(-3deg)}}
+@keyframes kori-hablar{0%,100%{transform:scale(1)}50%{transform:translateY(-3px) scale(1.025)}}
+@media(prefers-reduced-motion:reduce){.inicio-personaje img,.kori-pip__frame .kori-pip__image{animation:none}}
+
+/* Guía integrada en el programa de escritorio. */
+.guia-kori section{line-height:1.6}
+.guia-kori section p{color:var(--muted);margin-top:8px}
+.guia-kori strong{color:var(--fg)}

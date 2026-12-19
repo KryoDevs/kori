@@ -54,6 +54,19 @@
   function coInvalidarConsentimientoNube() {
     $('coConfirmarNube').checked = false;
   }
+  const plantillas = {
+    plan: 'Objetivo: [qué quiero lograr]\nContexto: [datos disponibles]\nRestricciones: [tiempo, recursos o requisitos]\nEntrega esperada: un plan por pasos con riesgos y verificaciones.',
+    revision: 'Propuesta a revisar: [pega aquí el texto]\nContexto: [para quién y para qué]\nCriterios: busca errores, supuestos débiles y aspectos que requieren evidencia.',
+    decision: 'Decisión: [qué debo elegir]\nAlternativas: [opciones]\nCriterios: [coste, tiempo, riesgos]\nEntrega: compara opciones, indica incertidumbres y sugiere próximos pasos.',
+  };
+  $('btnCoPlantilla').addEventListener('click', () => {
+    const plantilla = plantillas[$('coPlantilla').value];
+    if (!plantilla) return;
+    if ($('coObjetivo').value.trim() && !window.confirm('La plantilla reemplazará el objetivo escrito. ¿Continuar?')) return;
+    $('coObjetivo').value = plantilla;
+    coInvalidarConsentimientoNube();
+    $('coObjetivo').focus();
+  });
   $('coObjetivo').addEventListener('input', coInvalidarConsentimientoNube);
   $('coEquipo').addEventListener('input', coInvalidarConsentimientoNube);
   $('coEquipo').addEventListener('change', coInvalidarConsentimientoNube);
@@ -72,7 +85,7 @@
       const descRol = el('p', { class: 'ayuda co-rol-desc' });
       const pintarDesc = () => { descRol.textContent = coUI.data?.roles?.find((r) => r.id === rol.value)?.descripcion || ''; };
       pintarDesc();
-      rol.addEventListener('change', pintarDesc);
+      rol.addEventListener('change', () => { pintarDesc(); coActualizarControles(); });
 
       const proveedor = el('select', { class: 'co-proveedor', id: `coProveedor${n}` },
         el('option', { value: 'local', text: 'Ollama local' }),
@@ -113,6 +126,7 @@
     $('btnCoworkAgregar').disabled = agentes.length >= 4 || !!coUI.activeId;
     $('btnCoworkGuardar').disabled = !!coUI.activeId;
     coActualizarNube();
+    coActualizarControles();
   }
 
   function coPintarHistorial(sesiones = []) {
@@ -226,9 +240,12 @@
     $('btnCoworkEliminar').disabled = bloqueado;
     for (const boton of $('coHistorial').querySelectorAll('.co-reanudar')) boton.disabled = bloqueado;
     $('coObjetivo').disabled = bloqueado;
+    $('coPlantilla').disabled = bloqueado;
+    $('btnCoPlantilla').disabled = bloqueado;
     $('coConfirmarNube').disabled = bloqueado;
     $('btnCoworkAgregar').disabled = bloqueado || cantidad >= 4;
     $('btnCoworkGuardar').disabled = bloqueado;
+    $('btnCoworkSintesis').disabled = bloqueado || cantidad >= 4 || !!equipo.querySelector('.co-rol option:checked[value="sintesis"]');
     for (const campo of equipo.querySelectorAll('input,select,textarea')) campo.disabled = bloqueado;
     for (const boton of equipo.querySelectorAll('button')) {
       boton.disabled = bloqueado || (boton.classList.contains('co-quitar') && cantidad <= 2);
@@ -304,6 +321,17 @@
     agentes.push({ id: coIdNuevo(), nombre: `Agente ${agentes.length + 1}`, rol: 'especialista',
       proveedor: 'local', modelo: '', enfoque: '' });
     coPintarEquipo(agentes);
+  });
+  $('btnCoworkSintesis').addEventListener('click', () => {
+    const agentes = coLeerEquipo();
+    if (agentes.length >= 4 || agentes.some((a) => a.rol === 'sintesis') || coUI.activeId || coUI.iniciando || coUI.enCurso) return;
+    const usados = new Set(agentes.map((a) => a.nombre.toLocaleLowerCase()));
+    let nombre = 'Coordinador de síntesis';
+    for (let n = 2; usados.has(nombre.toLocaleLowerCase()); n++) nombre = `Síntesis ${n}`;
+    agentes.push({ id: coIdNuevo(), nombre, rol: 'sintesis', proveedor: 'local', modelo: '', enfoque: '' });
+    coPintarEquipo(agentes);
+    coActualizarControles();
+    $('coEquipoEstado').textContent = 'Coordinador añadido al final. Revisa el equipo y guárdalo antes de ejecutar.';
   });
   $('btnCoworkGuardar').addEventListener('click', async () => {
     const boton = $('btnCoworkGuardar');

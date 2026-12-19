@@ -129,7 +129,14 @@ class MascotaKori:
         self._posicion_pet_base = 0.35
         self._temporizador_pet = None
         self._usa_clave_transparencia = True
+        preferencias = kori.leer_json("mascota_escritorio.json", {})
+        self.mascota_visible = preferencias.get("visible", True) is not False if isinstance(preferencias, dict) else True
+        self.boton_mascota = None
         self._crear_mascota()
+        if not self.mascota_visible:
+            self.pet.withdraw()
+            self._programar_animacion(0)
+            self.abrir_chat()
         self._procesar_cola()
         self.root.protocol("WM_DELETE_WINDOW", self.salir)
 
@@ -243,9 +250,30 @@ class MascotaKori:
     def _guardar_posicion(self, _evento=None):
         self._arrastre = None
         try:
-            kori.guardar_json("mascota_escritorio.json", {"x": self.pet.winfo_x(), "y": self.pet.winfo_y()})
+            kori.guardar_json("mascota_escritorio.json", {"x": self.pet.winfo_x(), "y": self.pet.winfo_y(),
+                                                        "visible": self.mascota_visible})
         except OSError:
             pass
+
+    def alternar_visibilidad_mascota(self):
+        """Oculta la mascota sin cerrar el chat; la preferencia se conserva."""
+        self.mascota_visible = not self.mascota_visible
+        if self.mascota_visible:
+            self.pet.deiconify()
+            self._programar_animacion(80)
+        else:
+            self.abrir_chat()  # Mantener una vía visible para volver a activarla.
+            self.pet.withdraw()
+            self._programar_animacion(0)
+        if self.boton_mascota:
+            self.boton_mascota.configure(text="Ocultar mascota" if self.mascota_visible else "Mostrar mascota")
+        self._guardar_posicion()
+
+    def _cerrar_chat(self):
+        if self.mascota_visible:
+            self.ventana_chat.withdraw()
+        else:
+            self.salir()
 
     def _animar_pet(self):
         self._temporizador_pet = None
@@ -275,7 +303,7 @@ class MascotaKori:
             except tk.TclError:
                 pass
             self._temporizador_pet = None
-        if (self.pet.winfo_exists() and not self.animacion_pausada and not self.descanso_manual
+        if (self.pet.winfo_exists() and self.mascota_visible and not self.animacion_pausada and not self.descanso_manual
                 and self.estado_mascota == "lista"):
             self._temporizador_pet = self.pet.after(milisegundos, self._animar_pet)
 
@@ -315,7 +343,7 @@ class MascotaKori:
         self.animacion_pausada = not self.animacion_pausada
         if self.animacion_pausada:
             if self.pet_icono and self.pet_icono.winfo_exists():
-                self.pet_icono.configure(image=self._imagen_pet)
+                self.pet_icono.configure(image=self._imagen_sueno if self.descanso_manual else self._imagen_pet)
                 self.pet_icono.place_configure(rely=self._posicion_pet_base)
             self._programar_animacion(0)
         elif self.estado_mascota == "lista" and not self.descanso_manual:
@@ -334,6 +362,7 @@ class MascotaKori:
                          command=self.alternar_descanso)
         menu.add_command(label="Reanudar animación" if self.animacion_pausada else "Pausar animación",
                          command=self.alternar_animacion)
+        menu.add_command(label="Ocultar mascota", command=self.alternar_visibilidad_mascota)
         menu.add_separator()
         menu.add_command(label="Salir de Kori", command=self.salir)
         x = evento.x_root if evento else self.pet.winfo_rootx() + 170
@@ -520,7 +549,7 @@ class MascotaKori:
             ventana.iconbitmap(str(Path(kori.STATIC) / "img" / "kori.ico"))
         except tk.TclError:
             pass
-        ventana.protocol("WM_DELETE_WINDOW", ventana.withdraw)
+        ventana.protocol("WM_DELETE_WINDOW", self._cerrar_chat)
         self.ventana_chat = ventana
         marco = ttk.Frame(ventana, padding=16)
         marco.pack(fill="both", expand=True)
@@ -536,6 +565,9 @@ class MascotaKori:
         ttk.Label(titulo, text="Kori", style="Brand.TLabel").pack(anchor="w")
         ttk.Label(titulo, text="Chat local · modelos y documentos privados", style="Panel.Muted.TLabel").pack(anchor="w")
         ttk.Button(encabezado, text="Ajustes", command=self.abrir_ajustes).pack(side="right", padx=(8, 0))
+        self.boton_mascota = ttk.Button(encabezado, text="Ocultar mascota" if self.mascota_visible else "Mostrar mascota",
+                                        command=self.alternar_visibilidad_mascota)
+        self.boton_mascota.pack(side="right", padx=(8, 0))
         etiqueta_tema = "Tema claro" if self.tema_oscuro else "Tema oscuro"
         self.boton_tema = ttk.Button(encabezado, text=etiqueta_tema, command=self.cambiar_tema)
         self.boton_tema.pack(side="right", padx=(8, 0))
@@ -1776,7 +1808,7 @@ class MascotaKori:
             for control in hijo.winfo_children():
                 if isinstance(control, ttk.Button):
                     control.configure(state="disabled")
-        payload = {"id": evento.get("id"), "aprobado": aprobado, "conversacion_id": self.conversacion_id}
+        payload = {"id": evento.get("confirmacion_id") or evento.get("id"), "aprobado": aprobado, "conversacion_id": self.conversacion_id}
         def trabajo():
             try:
                 resultado = self.puente.solicitud("POST", "/api/confirmar", payload)
@@ -2276,7 +2308,7 @@ def main():
     puente = None
     try:
         puente = PuenteKori()
-        app = MascotaKori(root, puente)
+        app = MascotaKori(root, puente)  # noqa: F841 - conserva la aplicación durante mainloop
     except Exception as exc:
         if puente:
             threading.Thread(target=puente.cerrar, daemon=True).start()

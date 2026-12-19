@@ -1,0 +1,58 @@
+# Guía de Kori para escritorio
+
+Actualizada: 19 de diciembre de 2026. Esta guía también se puede abrir desde **Guía de uso** dentro de Kori. La aplicación instalada abre una ventana propia con WebView2; usa un servidor local para comunicar su interfaz y su motor. La modalidad Tk (`desktop.py`) es distinta y no es la que empaqueta el instalador actual.
+
+## Primeros pasos
+
+1. Para trabajar en tu equipo, instala y ejecuta Ollama; descarga y selecciona un modelo compatible desde Ajustes. Necesitarás espacio y memoria. Prueba con un modelo pequeño y aumenta si tu PC lo soporta.
+2. Abre Kori y selecciona **Local**. Escribe un objetivo, el contexto, tus restricciones y el formato deseado. Comprueba que el estado indique que el modelo está disponible.
+3. Usa **Nueva conversación** para separar temas, el selector de proyecto para dar contexto, y el historial para recuperar sesiones. Al adjuntar documentos revisa qué extractos se envían al proveedor. Verifica las respuestas con fuentes o pruebas.
+4. En **Herramientas** encontrarás Tutor, Experto, Flujo seguro, Cowork, Transparencia y Taller. En Herramientas → Permisos y herramientas puedes revisar un inventario orientativo del chat y cambiar el perfil con confirmación. Esos perfiles no son un sandbox y no cubren todos los controles de la aplicación. Diagnóstico muestra el estado y ayuda de conexión. Su botón «Consultar equipo» muestra métricas puntuales de sistema, CPU lógica, memoria y espacio del volumen del usuario, sin leer archivos ni enviar el resumen a una IA. Una IA puede inventar información, fallar o ignorar instrucciones: no sustituye el criterio profesional.
+
+### Modos de IA
+
+- **Local:** Ollama ejecuta el modelo en tu equipo. Sin coste por petición, aunque consume electricidad y recursos. Algunas funciones de red deben desactivarse con el modo sin internet; este no sustituye un firewall ni aísla procesos externos.
+- **Nube:** Anthropic mediante API propia; necesita una clave y puede cobrar por uso. Una suscripción de chat no equivale necesariamente a saldo de API.
+- **API:** un único proveedor a la vez, compatible con Chat Completions de OpenAI. Puede ser local o remoto. Compatibilidad de conexión no garantiza streaming, herramientas o calidad equivalentes.
+- **Code:** usa Claude Code instalado y el proyecto elegido. Comprueba el alcance, los permisos y las aprobaciones; las condiciones del servicio pueden generar cargos.
+
+## Configurar modelos gratuitos para el chat
+
+En **Ajustes → Proveedor compatible**, selecciona una sugerencia. Solo rellena los campos: no guarda, no llama al servicio ni activa el modo. Crea una cuenta y una clave en el proveedor, comprueba los precios y las condiciones de datos, introduce la clave en Kori y selecciona **Probar conexión** y **Guardar proveedor**. Después selecciona **API**. La prueba consulta `/models` y no garantiza que el modelo responda, soporte herramientas o tenga saldo. No pegues claves en el chat ni las compartas. Kori intenta usar el almacén seguro del sistema; si no está disponible, solo guarda en configuración local si así lo eliges.
+
+- **Ollama:** local, sin clave ni cuota de API; limitado por tu hardware y los modelos instalados.
+- **OpenRouter:** URL `https://openrouter.ai/api/v1`, modelo sugerido `openrouter/free`. Su router elige entre modelos gratuitos disponibles; la calidad y las características varían. Las variantes `:free` solo existen para modelos que las publiquen. No configures alternativas de pago si quieres mantener el uso gratuito. El límite y la disponibilidad cambian. [Router gratuito](https://openrouter.ai/docs/guides/routing/routers/free-router), [límites y privacidad](https://openrouter.ai/docs/faq).
+- **Groq:** URL `https://api.groq.com/openai/v1`, ejemplo `openai/gpt-oss-20b`. Confirma en tu cuenta que el modelo esté en el plan gratuito y consulta cuota y términos. [Compatibilidad](https://console.groq.com/docs/openai), [límites](https://console.groq.com/docs/rate-limits).
+- **Google Gemini:** URL `https://generativelanguage.googleapis.com/v1beta/openai`, ejemplo `gemini-3.5-flash-lite`. Confirma que tu proyecto y modelo tengan cuota gratuita: los límites se muestran en AI Studio y pueden cambiar. Revisa especialmente la política de uso de datos del plan gratuito y evita información sensible. [Compatibilidad](https://ai.google.dev/gemini-api/docs/openai), [precios y datos](https://ai.google.dev/gemini-api/docs/pricing), [límites](https://ai.google.dev/gemini-api/docs/rate-limits).
+
+Las solicitudes de herramientas que requieren permiso muestran una aprobación individual, de un solo uso y con caducidad; al cambiar el perfil durante la espera, Kori vuelve a comprobarlo antes de ejecutar. No garantizan reversión de acciones ni aíslan procesos.
+
+Una respuesta 429 suele indicar cuota o límite de velocidad: espera o revisa la cuenta y modelo. Los planes, precios, regiones, herramientas y límites pueden cambiar sin previo aviso; Kori no puede garantizar gratuidad, funcionamiento ni disponibilidad. No hay cambio automático a servicios de pago. El modo API del chat **no añade estos proveedores a Cowork**.
+
+**Al cambiar de proveedor:** la clave anterior no se usa automáticamente para probar una URL distinta. Introduce la nueva clave antes de guardar o elimina explícitamente la antigua. Si configuraste `KORI_OPENAI_COMPAT_API_KEY` en el entorno, retírala y reinicia antes de cambiar la URL. El campo de clave vacío no significa que no exista una clave guardada.
+
+## Agencia, herramientas y Cowork
+
+**Flujo seguro** ayuda a planificar cambios en un proyecto enfocado: plan → aprobación → cambios con diff y respaldo → pruebas aprobadas → resumen o reversión. La aprobación del plan no aprueba cada acción: examina cada escritura y comando individualmente. Los procesos aprobados pueden tener los permisos de tu usuario y producir efectos externos que un respaldo no revierte. No ejecutes comandos que no entiendas. En la fase de pruebas no se admiten comandos encadenados ni redirecciones; aun así, las pruebas y scripts del proyecto pueden ejecutar código y modificar el equipo con los permisos de tu usuario.
+
+**Cowork** hace pasadas secuenciales de texto, no una empresa de agentes autónomos. El equipo puede tener entre dos y cuatro agentes: analista (planifica), especialista (propone), revisor (cuestiona) y síntesis (integra). El botón **Añadir síntesis final** incorpora un coordinador local al final, sin guardar automáticamente. Mismo modelo en distintos roles no equivale a revisiones independientes.
+
+1. Abre Herramientas → Cowork IA y revisa roles y proveedores. Puedes añadir la síntesis final. Guarda los cambios del equipo.
+2. Escribe el objetivo con contexto y límites, o elige una plantilla. Cada agente ve el objetivo y extractos acotados de los pasos previos, no toda la conversación. No lee archivos ni navega. Pega únicamente contenido permitido.
+3. Para Anthropic, acepta explícitamente el envío y los posibles cargos antes de cada ejecución; si cambias el objetivo o el equipo debes volver a aceptarlo. Inicia y revisa cada paso. Se puede detener, pero una petición externa ya enviada podría finalizar o generar cargos.
+4. Las sesiones se guardan localmente. Puedes consultar o eliminar una sesión; los eventos de auditoría no se eliminan con ella. Si una sesión queda interrumpida, reanudar puede repetir un paso y su coste; revisa la confirmación.
+
+Los agentes no comprueban automáticamente hechos, no acceden a archivos, no ejecutan comandos y no navegan. El contexto previo está limitado y puede perder detalles; las respuestas se influyen entre sí. Solo admite Ollama y Anthropic, no el proveedor compatible del chat.
+
+**Taller** organiza la redacción y revisión de documentos, pero no certifica fuentes, formato ni nota. La disponibilidad de OCR, PDF y corrector depende de herramientas opcionales. **Experto** cambia el enfoque; **Tutor** fomenta aprendizaje guiado; **Transparencia** expone datos de la ejecución, no garantiza que sean correctos.
+
+## Ideas de APIs para futuras versiones
+
+1. **Catálogo de capacidades** `GET /api/capacidades`: proveedor, herramientas compatibles, límites conocidos y última comprobación. Evitar prometer compatibilidad sin una prueba real.
+2. **Diagnóstico normalizado** `GET /api/salud`: estado resumido sin secretos y códigos para conexión, clave, modelo y cuota. El diagnóstico actual ya dispone de pruebas de proveedores; ampliarlo en lugar de duplicarlo.
+3. **Operaciones de larga duración** `GET /api/operaciones/{id}` y cancelación para descargas, importaciones y flujos; estados persistentes, límites y caducidad.
+4. **Eventos locales** `GET /api/eventos` con SSE para progreso y reconexión, con control de recursos y autenticación.
+5. **Perfiles de proveedor**: varias configuraciones y claves asociadas a su destino, prueba explícita, costes y consentimiento. Para Cowork necesitaría validar compatibilidad y proteger datos, cancelación y reanudación antes de admitir más proveedores.
+6. **Biblioteca de plantillas** locales versionadas: objetivos, criterios y roles editables sin ejecutar nada al seleccionarlos; importación/exportación con validación.
+
+Prioridades profesionales: pruebas reales en Windows del instalador y WebView2, accesibilidad y teclado, registro de errores sin datos sensibles, recuperación tras caídas, y separación gradual del motor y la interfaz. Toda API nueva debe conservar token local, validación de origen, límites de tamaño, permisos y confirmaciones; no exponerla a internet por defecto.

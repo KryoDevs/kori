@@ -405,7 +405,10 @@ function tarjetaConfirmar(ev) {
 
   const responder = async (aprobado) => {
     tarjeta.querySelectorAll('button').forEach((b) => { b.disabled = true; });
-    try { await api('/api/confirmar', { id: ev.id, aprobado, conversacion_id: estado.conversacionId }); } catch { /* el flujo avisará */ }
+    try {
+      const r = await api('/api/confirmar', { id: ev.confirmacion_id || ev.id, aprobado, conversacion_id: estado.conversacionId });
+      if (!r.ok) $('notaPie').textContent = 'La solicitud de aprobación ya no está disponible.';
+    } catch (e) { $('notaPie').textContent = `No se pudo enviar la aprobación: ${e.message}`; }
     tarjeta.remove();
   };
   const tarjeta = el('div', { class: 'confirma', role: 'group', 'aria-label': titulos[ev.nombre] },
@@ -1669,6 +1672,31 @@ function pintarDiagnostico() {
 
 $('estado').addEventListener('click', () => { pintarDiagnostico(); $('dlgDiagnostico').showModal(); });
 $('btnCerrarDiagnostico').addEventListener('click', () => $('dlgDiagnostico').close());
+$('btnEstadoEquipo').addEventListener('click', async () => {
+  const boton = $('btnEstadoEquipo');
+  boton.disabled = true;
+  $('equipoEstado').textContent = 'Consultando el equipo…';
+  $('equipoResultados').replaceChildren();
+  const gib = (n) => `${(Number(n) / 1073741824).toFixed(1)} GiB`;
+  try {
+    const resumen = await api('/api/sistema/resumen');
+    const d = resumen.datos || {};
+    const filas = [
+      ['Sistema', d.sistema ? `${d.sistema.nombre} ${d.sistema.version}` : 'No disponible'],
+      ['Procesadores lógicos', d.procesadores_logicos != null ? String(d.procesadores_logicos) : 'No disponible'],
+      ['Memoria', d.memoria ? `${gib(d.memoria.disponible_bytes)} disponibles de ${gib(d.memoria.total_bytes)} (${d.memoria.porcentaje_usado}% en uso)` : 'No disponible'],
+      ['Volumen del usuario', d.disco_usuario ? `${gib(d.disco_usuario.libre_bytes)} libres de ${gib(d.disco_usuario.total_bytes)} (${d.disco_usuario.porcentaje_usado}% en uso)` : 'No disponible'],
+    ];
+    $('equipoResultados').replaceChildren(...filas.map(([nombre, valor]) =>
+      el('li', { class: 'diagnostico-item' }, el('span', { 'aria-hidden': 'true', text: '•' }),
+        el('div', {}, el('strong', { text: nombre }), el('span', { text: valor })))));
+    $('equipoEstado').textContent = [resumen.limites, ...(resumen.avisos || [])].filter(Boolean).join(' ');
+  } catch (e) {
+    $('equipoEstado').textContent = `No se pudo consultar el equipo: ${e.message}`;
+  } finally {
+    boton.disabled = false;
+  }
+});
 $('btnDiagnosticoAjustes').addEventListener('click', () => { $('dlgDiagnostico').close(); abrirAjustes(); });
 $('btnCopiarDiagnostico').addEventListener('click', async () => {
   const i = estado.info || {};
@@ -2107,6 +2135,61 @@ async function abrirAjustes(foco) {
 }
 $('btnAjustes').addEventListener('click', () => abrirAjustes());
 $('btnCerrarAjustes').addEventListener('click', () => $('dlgAjustes').close());
+let perfilCapActual = '';
+async function cargarCapacidades() {
+  $('btnGuardarCapPerfil').disabled = true;
+  $('capLista').replaceChildren();
+  $('capEstado').textContent = 'Consultando permisos…';
+  const datos = await api('/api/capacidades');
+  const perfil = ['lectura', 'documentos', 'desarrollo'].includes(datos.perfil) ? datos.perfil : '';
+  perfilCapActual = perfil;
+  if (perfil) $('capPerfil').value = perfil;
+  $('capEstado').textContent = perfil
+    ? `Perfil actual: ${perfil}. Modo sin internet: ${datos.sin_internet ? 'activado' : 'desactivado'}.`
+    : 'El perfil configurado no es válido: las herramientas quedan bloqueadas hasta elegir uno válido.';
+  $('capLista').replaceChildren(...(Array.isArray(datos.herramientas) ? datos.herramientas : []).map((h) => {
+    const permiso = h.perfil_permite_base ? 'Permitida con argumentos básicos' : 'Bloqueada con argumentos básicos';
+    const confirmacion = h.confirmacion === 'si' ? 'requiere aprobación' : h.confirmacion === 'depende'
+      ? 'aprobación según la acción' : 'sin aprobación adicional en el caso básico';
+    return el('li', { class: 'diagnostico-item' }, el('span', { 'aria-hidden': 'true', text: '•' }),
+      el('div', {}, el('strong', { text: h.nombre }), el('span', { text: `${permiso} · ${confirmacion}` }),
+        el('span', { text: h.descripcion || '' })));
+  }));
+  $('btnGuardarCapPerfil').disabled = false;
+}
+$('btnCapacidades').addEventListener('click', async () => {
+  if (!$('dlgCapacidades').open) $('dlgCapacidades').showModal();
+  try { await cargarCapacidades(); } catch (e) { $('capEstado').textContent = `No se pudo consultar: ${e.message}`; }
+});
+$('btnCerrarCapacidades').addEventListener('click', () => $('dlgCapacidades').close());
+$('btnGuardarCapPerfil').addEventListener('click', async () => {
+  const boton = $('btnGuardarCapPerfil');
+  const nuevo = $('capPerfil').value;
+  if (nuevo === perfilCapActual) { $('capEstado').textContent = 'Ese perfil ya está activo.'; return; }
+  if (!window.confirm(`¿Cambiar el perfil de herramientas a ${nuevo}? El perfil no aísla procesos externos ni sustituye la revisión de acciones.`)) return;
+  boton.disabled = true;
+  try {
+    await api('/api/config', { permisos: nuevo });
+    await cargarCapacidades();
+    await refrescarEstado();
+  } catch (e) { $('capEstado').textContent = `No se pudo cambiar o consultar el perfil: ${e.message}. Vuelve a abrir este panel para actualizar.`; }
+});
+$('btnGuia').addEventListener('click', () => $('dlgGuia').showModal());
+$('btnCerrarGuia').addEventListener('click', () => $('dlgGuia').close());
+const presetsCompatibles = {
+  openrouter: { url: 'https://openrouter.ai/api/v1', modelo: 'openrouter/free', aviso: 'OpenRouter elige un modelo gratuito disponible. La calidad, privacidad y límites varían. Revisa las condiciones y no actives alternativas de pago sin querer.' },
+  groq: { url: 'https://api.groq.com/openai/v1', modelo: 'openai/gpt-oss-20b', aviso: 'Verifica que el modelo y tu cuenta tengan cuota gratuita; los límites cambian y el proveedor recibe tus datos.' },
+  gemini: { url: 'https://generativelanguage.googleapis.com/v1beta/openai', modelo: 'gemini-3.5-flash-lite', aviso: 'Comprueba disponibilidad y cuota gratuita en Google AI Studio. El contenido enviado puede usarse para mejorar productos según las condiciones del plan.' },
+  lmstudio: { url: 'http://localhost:1234/v1', modelo: '', aviso: 'Inicia el servidor local de LM Studio y escribe el identificador del modelo cargado.' },
+};
+$('ajPresetCompatible').addEventListener('change', () => {
+  const preset = presetsCompatibles[$('ajPresetCompatible').value];
+  if (!preset) return;
+  $('ajCompatibleUrl').value = preset.url;
+  $('ajCompatibleModelo').value = preset.modelo;
+  $('ajCompatibleClave').value = '';
+  $('ajPresetAviso').textContent = `${preset.aviso} Esto no guarda ni conecta. Introduce la clave de este proveedor; para usar uno sin clave, elimina primero la clave guardada.`;
+});
 $('dlgAjustes').addEventListener('close', () => { clearInterval(aj.sondeoDescarga); aj.sondeoDescarga = null; });
 
 function pintarEstadoObsidian(d) {
