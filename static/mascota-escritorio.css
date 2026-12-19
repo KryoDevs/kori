@@ -1,0 +1,17 @@
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;background:transparent;font-family:system-ui,"Segoe UI",sans-serif}
+.mascota{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;padding:2px 5px 8px}
+.mascota-arrastrar{display:grid;place-items:center;flex:1;min-height:0;width:100%;cursor:grab}
+.mascota-arrastrar:active{cursor:grabbing}
+.mascota-imagen{display:block;max-height:100%;max-width:100%;object-fit:contain;user-select:none;animation:respirar 4.2s ease-in-out infinite;filter:drop-shadow(0 5px 5px #0003)}
+.mascota[data-estado="pensando"] .mascota-imagen{animation:pensar 2.2s ease-in-out infinite}
+.mascota[data-estado="respondiendo"] .mascota-imagen{animation:hablar 1.5s ease-in-out infinite}
+.mascota[data-estado="descanso"] .mascota-imagen{animation:none}
+.mascota-estado{margin:0 0 5px;padding:3px 10px;border-radius:20px;background:#26221f;color:#fff;font-size:12px;font-weight:600}
+.mascota-acciones{display:flex;gap:3px;padding:4px;border:1px solid #53483e;border-radius:14px;background:#26221f}
+.mascota-acciones button{border:0;border-radius:8px;background:transparent;color:#fff;font:600 11px system-ui,sans-serif;padding:7px;cursor:pointer}
+.mascota-acciones button:hover,.mascota-acciones button:focus-visible{background:#55483d;outline:2px solid #f08643;outline-offset:-2px}
+@keyframes respirar{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes pensar{0%,100%{transform:rotate(0)}50%{transform:translateY(-3px) rotate(-3deg)}}
+@keyframes hablar{0%,100%{transform:scale(1)}50%{transform:translateY(-3px) scale(1.02)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

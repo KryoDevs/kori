@@ -81,3 +81,27 @@ test('movimiento reducido desactiva el cursor y las animaciones de la mascota', 
   });
   expect(animaciones).toEqual({ cursor: 'none', mascota: 'none', portada: 'none' });
 });
+
+
+test('mascota de escritorio muestra estados, descanso y respeta movimiento reducido', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    window.accionesMascota = [];
+    window.pywebview = { api: {
+      mascota_abrir_chat: () => window.accionesMascota.push('chat'),
+      mascota_ocultar: () => window.accionesMascota.push('ocultar'),
+    } };
+  });
+  await page.setViewportSize({ width: 220, height: 260 });
+  await page.goto('/mascota-escritorio.html');
+  await expect(page.locator('#mascotaEstado')).toHaveText('Aquí contigo');
+  await expect(page.locator('#mascotaImagen')).toHaveCSS('animation-name', 'none');
+  await page.getByRole('button', { name: 'Descansar' }).click();
+  await expect(page.locator('#mascotaEstado')).toHaveText('Descansando');
+  await page.evaluate(() => window.koriActualizarEstado('pensando'));
+  await expect(page.locator('#mascotaEstado')).toHaveText('Pensando…');
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Ocultar', exact: true }).click();
+  expect(await page.evaluate(() => window.accionesMascota)).toEqual(['chat', 'ocultar']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(220);
+});

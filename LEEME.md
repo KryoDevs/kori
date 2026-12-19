@@ -2,7 +2,7 @@
 
 Consulta la **Guía de uso** dentro del programa o [GUIA_USO_Y_APIS.md](GUIA_USO_Y_APIS.md) para conocer sus funciones, limitaciones, proveedores y propuestas de API.
 
-Kori ofrece una mascota flotante nativa para Windows, un chat de escritorio y un puente local MCP de solo lectura para Codex, Claude Code y otros clientes compatibles. El chat admite Ollama, Claude API, Claude Code y endpoints compatibles con OpenAI, como LM Studio o vLLM. La interfaz web local sigue disponible como alternativa.
+Kori ofrece una mascota flotante para Windows, un chat de escritorio y un puente local MCP de solo lectura para Codex, Claude Code y otros clientes compatibles. El chat admite Ollama, Claude API, Claude Code y endpoints compatibles con OpenAI, como LM Studio o vLLM. La interfaz web local sigue disponible como alternativa.
 
 El análisis de las APIs, el diagnóstico de conexión y la comparación con Ollama, Open WebUI, AnythingLLM y LM Studio están en [ANALISIS_APIS_Y_COMPARACION.md](ANALISIS_APIS_Y_COMPARACION.md).
 
@@ -17,11 +17,11 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 El resultado queda en `dist\Kori.exe`, `dist\kori-mcp.exe` y los scripts de instalación y desinstalación. La versión única está en `version.py` y se incorpora al servidor y a los metadatos de los ejecutables e instalador. Para instalarlo por usuario sin herramientas extra, ejecuta `dist\instalar_kori.ps1` con PowerShell. Prepara ambos ejecutables antes de sustituir la versión anterior, crea accesos directos en Inicio y Escritorio, y no activa el inicio automático. Cierra Kori y las sesiones de Codex/Claude que la estén usando antes de actualizarla. Para desinstalar, usa **Inicio → Kori → Desinstalar Kori**; tus conversaciones y ajustes de `%LOCALAPPDATA%\Kori` se conservan. Si tienes Inno Setup Compiler, ejecuta primero `build_windows.ps1` y después compila `kori-installer.iss` para crear `Kori-Setup.exe`; ese instalador incluye su propio desinstalador en Inicio y en Configuración de Windows.
 
-La mascota queda siempre visible, se arrastra con el mouse y muestra el estado de Kori en una pastilla. La barra flotante abre el chat, la biblioteca de documentos o un menú rápido con los modelos locales, ajustes, descanso y salida. El chat nativo usa colores cálidos a juego con la interfaz web, ofrece accesos rápidos y permite alternar entre tema claro y oscuro; la preferencia queda guardada. También admite Ollama, Anthropic, Claude Code y endpoints compatibles con OpenAI. Muestra el estado de cada proveedor, permite reintentar si el chat no inicia, elegir el proyecto enfocado para Claude Code, copiar la conversación y revisar las aprobaciones antes de ejecutar acciones.
+La aplicación instalada en Windows abre una mascota flotante sobre el escritorio. Puedes arrastrarla y usar sus botones para volver al chat, descansar u ocultarla; el botón junto al nombre de Kori permite mostrarla de nuevo. La mascota refleja estados como «Pensando» y «Espera tu aprobación», y se cierra al cerrar Kori. El chat completo integrado admite Ollama, Anthropic, Claude Code y endpoints compatibles con OpenAI.
 
 ## Asistente local y documentos
 
-Kori usa **Ollama** como motor para ejecutar modelos en tu PC; Ollama se instala por separado. Abre el menú rápido de la mascota y elige **Modelos locales** para ver modelos instalados, seleccionar el que usará Kori, descargar otro o cancelar una descarga. Las descargas comienzan solo cuando las solicitas. Kori no cambia a un proveedor en la nube si Ollama no está disponible.
+Kori usa **Ollama** como motor para ejecutar modelos en tu PC; Ollama se instala por separado. Abre **Ajustes** en la ventana principal y elige los modelos locales para ver modelos instalados, seleccionar el que usará Kori, descargar otro o cancelar una descarga. Las descargas comienzan solo cuando las solicitas. Kori no cambia a un proveedor en la nube si Ollama no está disponible.
 
 En el chat, **Adjuntar documentos** importa hasta cinco archivos por mensaje (1 MB cada uno; DOCX, TXT, MD, BIB, PDF, PNG y JPG). **Biblioteca local** permite importar documentos para consultarlos después, buscar texto y eliminar entradas. Kori extrae y conserva el texto en `%LOCALAPPDATA%\Kori`; no guarda el archivo original. Al pedirle que busque información en la biblioteca, usa búsqueda local y puede mostrar los nombres y páginas de origen. En **Ajustes**, activa **Modo solo local** para bloquear Anthropic, Claude Code, proveedores remotos y herramientas web. Los modelos pequeños pueden equivocarse o no seguir correctamente llamadas a herramientas; si pasa, elige un modelo con soporte de herramientas.
 
@@ -53,9 +53,9 @@ Usa Chrome o Edge si necesitas el dictado de voz de la interfaz web.
 
 En la interfaz web, el botón con el icono de ventana abre o cierra la mascota en Picture-in-Picture sobre otras aplicaciones cuando el navegador o WebView es compatible. Puedes moverla, ponerla a descansar y volver al chat desde su barra de acciones. Kori abre la interfaz web completa en una ventana integrada de Edge WebView2; si falta ese runtime, presenta el mismo panel en el navegador y permite instalarlo.
 
-La mascota nativa se ejecuta por separado con `python desktop.py` (requiere las dependencias de `requirements-desktop.txt`); no es la aplicación empaquetada por el instalador actual. Puedes ocultarla desde su menú o desde el botón del chat y volver a mostrarla desde el chat. La preferencia se conserva al reiniciar. Si cierras el chat mientras está oculta, Kori pregunta si quieres salir.
+La aplicación instalada abre una mascota de escritorio propia en Windows; no necesita Picture-in-Picture. Desde el botón junto al nombre de Kori puedes ocultarla o volver a mostrarla. Cerrar Kori también cierra la mascota. El chat alternativo de Tk sigue disponible por separado con `python desktop.py` y conserva sus propios controles y preferencias.
 
-La mascota nativa no depende del navegador y no se agrega al inicio automático. El Picture-in-Picture web sí requiere un navegador compatible y se cierra al cerrar su pestaña.
+La mascota de la aplicación instalada usa WebView2 y no se agrega al inicio automático. El Picture-in-Picture en un navegador requiere soporte compatible y se cierra al cerrar su pestaña.
 
 ## Conectar un proveedor compatible con OpenAI
 

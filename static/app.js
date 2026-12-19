@@ -2562,7 +2562,7 @@ async function probarProveedor(proveedor, botonId, estadoId, extras = {}) {
       ? ` Modelos detectados: ${resultado.modelos.slice(0, 6).join(', ')}${resultado.modelos.length > 6 ? '…' : ''}.`
       : '';
     estadoPrueba.textContent = `${resultado.detalle || 'No se recibió un diagnóstico.'}${resultado.modelo_disponible === null ? detectados : ''}`;
-    estadoPrueba.className = `aj-carga ${resultado.ok ? 'ok' : 'mal'}`;
+    estadoPrueba.className = `aj-carga ${resultado.ok ? 'ok' : resultado.advertencia ? 'aviso' : 'mal'}`;
   } catch (error) {
     estadoPrueba.textContent = error.message;
     estadoPrueba.className = 'aj-carga mal';

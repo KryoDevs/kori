@@ -8,6 +8,7 @@
   let aperturaPendiente = false;
   let dormida = false;
   let estadoChat = 'lista';
+  let mascotaNativa = { disponible: false, visible: false };
   const etiquetasEstado = {
     lista: 'Aquí contigo', pensando: 'Pensando…', respondiendo: 'Te está respondiendo',
     aprobacion: 'Espera tu aprobación', error: 'Revisa la conexión',
@@ -34,7 +35,7 @@
   };
 
   const sincronizarBoton = () => {
-    const abierta = !!ventanaMascota && !ventanaMascota.closed;
+    const abierta = mascotaNativa.disponible ? mascotaNativa.visible : !!ventanaMascota && !ventanaMascota.closed;
     boton.setAttribute('aria-pressed', String(abierta));
     boton.setAttribute('aria-label', abierta ? 'Cerrar la ventana flotante de Kori' : 'Mostrar a Kori en una ventana flotante');
     boton.title = abierta ? 'Cerrar la ventana flotante de Kori' : 'Mantener a Kori visible sobre otras ventanas';
@@ -120,8 +121,36 @@
     }, { once: true });
   }
 
+  const apiNativa = () => window.pywebview?.api;
+  window.addEventListener('pywebviewready', async () => {
+    try {
+      if (apiNativa()?.mascota_estado) mascotaNativa = await apiNativa().mascota_estado();
+      sincronizarBoton();
+    } catch { /* Si la ventana nativa no está disponible, se conserva el modo PiP. */ }
+  });
+  window.addEventListener('kori:mascota-nativa', (evento) => {
+    if (!evento.detail || typeof evento.detail.visible !== 'boolean') return;
+    mascotaNativa = evento.detail;
+    sincronizarBoton();
+  });
+
   boton.addEventListener('click', async () => {
     if (aperturaPendiente) return;
+    if (mascotaNativa.disponible && apiNativa()?.mascota_alternar) {
+      aperturaPendiente = true;
+      boton.disabled = true;
+      try {
+        mascotaNativa = await apiNativa().mascota_alternar();
+        sincronizarBoton();
+        avisar(mascotaNativa.visible ? 'Kori está en tu escritorio.' : 'Mascota oculta. Puedes volver a mostrarla con este botón.');
+      } catch {
+        avisar('No pude cambiar la visibilidad de la mascota. Vuelve a intentarlo.');
+      } finally {
+        aperturaPendiente = false;
+        boton.disabled = false;
+      }
+      return;
+    }
     if (ventanaMascota && !ventanaMascota.closed) {
       ventanaMascota.close();
       return;
@@ -160,11 +189,18 @@
   window.addEventListener('kori:estado-mascota', (evento) => {
     const nuevo = evento.detail;
     if (!Object.hasOwn(etiquetasEstado, nuevo)) return;
+    const cambio = estadoChat !== nuevo;
     estadoChat = nuevo;
+    if (cambio && mascotaNativa.disponible && apiNativa()?.mascota_actualizar_estado) {
+      apiNativa().mascota_actualizar_estado(nuevo).catch(() => {});
+    }
     if (nuevo !== 'lista') dormida = false;
     imagenes();
   });
   window.addEventListener('kori:dormir', () => {
+    if (mascotaNativa.disponible && apiNativa()?.mascota_actualizar_estado) {
+      apiNativa().mascota_actualizar_estado('descanso').catch(() => {});
+    }
     dormida = true;
     imagenes();
   });

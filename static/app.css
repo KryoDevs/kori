@@ -433,6 +433,7 @@ input[type=range]{width:100%;accent-color:var(--copper);margin:8px 0 2px}
 .aj-carga{font-size:13px;color:var(--muted);margin:0}
 .aj-carga.ok{color:var(--moss);font-weight:600}
 .aj-carga.mal{color:var(--danger);font-weight:600}
+.aj-carga.aviso{color:var(--amber);font-weight:600}
 p.aj-carga:empty{display:none}
 .modelos{display:grid;gap:6px}
 .modelos li{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--surface);border-radius:var(--r-chico);padding:8px 10px}

@@ -34,6 +34,7 @@ let items = [
 ];
 let modo = 'local';
 let falloChat = true;
+let resultadoProveedor = { ok: false, conectado: true, modelo_disponible: null, advertencia: true, modelos: [], detalle: 'Router gratuito; disponibilidad no comprobada.' };
 const archivos = [{ id: 'f1', nombre: 'pauta.pdf', paginas: 3, caracteres: 430 }];
 w.sessionStorage.setItem(`kori-borrador-v1:${idActual}`, JSON.stringify({ texto: 'Borrador que debe volver', archivos: ['f1'] }));
 w.sessionStorage.setItem(`kori-borrador-v1:${idAnterior}`, JSON.stringify({ texto: 'Borrador del chat anterior', archivos: [] }));
@@ -50,6 +51,7 @@ const respuesta = (data, status = 200) => ({ ok: status < 400, status, json: asy
 w.fetch = async (url, opts = {}) => {
   const body = JSON.parse(opts.body || '{}');
   if (url === '/api/estado') return respuesta(estadoServidor());
+  if (url === '/api/proveedores/probar') return respuesta(resultadoProveedor);
   if (url === '/api/sistema/resumen') return respuesta({ datos: { sistema: { nombre: 'Windows', version: '11' },
     procesadores_logicos: 8, memoria: { disponible_bytes: 2147483648, total_bytes: 4294967296, porcentaje_usado: 50 },
     disco_usuario: { libre_bytes: 10737418240, total_bytes: 21474836480, porcentaje_usado: 50 } },
@@ -95,6 +97,15 @@ const tick = (n = 2) => new Promise((resolve) => setTimeout(resolve, n * 25));
 (async () => {
   await tick(4);
   assert.equal(estadoServidor().cerebro, 'local');
+  $('ajCompatibleUrl').value = 'https://openrouter.ai/api/v1';
+  $('ajCompatibleModelo').value = 'openrouter/free';
+  $('btnProbarCompatible').click(); await tick();
+  assert.equal($('ajPruebaCompatible').className, 'aj-carga aviso');
+  assert($('ajPruebaCompatible').textContent.includes('disponibilidad no comprobada'));
+  resultadoProveedor = { ok: false, conectado: false, modelo_disponible: null, detalle: 'Error HTTP 401' };
+  $('btnProbarCompatible').click(); await tick();
+  assert.equal($('ajPruebaCompatible').className, 'aj-carga mal');
+  assert($('ajPruebaCompatible').textContent.includes('HTTP 401'));
   assert.equal($('entrada').value, 'Borrador que debe volver');
   assert($('adjuntosPendientes').textContent.includes('pauta.pdf'));
   assert($('privacidadTexto').textContent.includes('no se envía a Anthropic'));
