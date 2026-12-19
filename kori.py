@@ -25,6 +25,7 @@ from errores import ErrorHerramienta
 from texto import sin_tildes as _sin_tildes
 from version import VERSION
 from catalogo_herramientas import crear_catalogo
+from riesgos_comandos import RIESGOS, riesgos_de  # noqa: F401 - compatibilidad
 from redes import (
     _RE_DESTINO, _PUERTOS, _ejecutar_fijo, _equipos_red, _hosts_utiles,  # noqa: F401 - compatibilidad
     _iface_router, _interfaz, _kv_params, _num_p, _puertos_switch, _requisitos,  # noqa: F401 - compatibilidad
@@ -318,28 +319,13 @@ ARCHIVO_SENSIBLE = re.compile(
     r"^id_(rsa|ed25519|ecdsa)|credentials?|secret|serviceaccount|\.keystore$|\.kdbx$|"
     r"(?:^|[._-])tokens?(?:[._-]|$)|^auth(?:entication)?\.(json|ya?ml|toml|env)$|"
     r"\.tfstate(?:\..*)?$|\.tfvars$)", re.I)
-RIESGOS = [(re.compile(rx, re.I), motivo) for rx, motivo in [
-    (r"remove-item|\brm\b|\bdel\b|\brmdir\b|\brd\b|clear-content|\berase\b|git\s+clean", "puede borrar archivos"),
-    (r"format-volume|\bformat\b|diskpart|clear-disk|\bmkfs|\bdd\b|cipher\s+/w", "puede borrar un disco completo"),
-    (r"reg\s+(delete|add)|remove-itemproperty|set-itemproperty|bcdedit|set-executionpolicy|takeown|icacls|"
-     r"net\s+user|netsh\s+.*\bset\b", "cambia la configuración o los permisos del sistema"),
-    (r"shutdown|restart-computer|stop-computer", "apaga o reinicia el PC"),
-    (r"stop-process|taskkill|\bkill\b|stop-service", "cierra programas o servicios"),
-    (r"invoke-expression|\biex\b|downloadstring|invoke-webrequest|\biwr\b|\bcurl\b|\bwget\b|start-bitstransfer",
-     "descarga o ejecuta algo de internet"),
-    (r"git\s+push|npm\s+publish|vercel\b.*(--prod|deploy)|firebase\s+deploy", "publica cambios en internet"),
-    (r"git\s+(reset\s+--hard|rebase|checkout\s+--|restore|pull|merge)", "mezcla o reescribe el historial de Git"),
-]]
-
-
-def riesgos_de(comando):
-    return [motivo for rx, motivo in RIESGOS if rx.search(comando or "")]
 
 
 # --------------------------------------------------------------------------
 # Almacenamiento
 # --------------------------------------------------------------------------
 _lock_datos = threading.RLock()
+_lock_config_api = threading.RLock()  # serializa cambios de ajustes por la API
 _lock_flujo = threading.RLock()
 _lock_cowork = threading.RLock()
 _COWORK_CANCELAR = threading.Event()
@@ -6283,6 +6269,11 @@ class Manejador(BaseHTTPRequestHandler):
             self._json(400, {"error": str(e)})
 
     def _guardar_config(self, d):
+        # No sustituye la coordinación con otras operaciones que modifican config.json.
+        with _lock_config_api:
+            return Manejador._guardar_config_bajo_lock(self, d)
+
+    def _guardar_config_bajo_lock(self, d):
         actual = mezclar(CONFIG_BASE, leer_json("config.json", {}))
         nuevo = json.loads(json.dumps(actual))
         loc = nuevo["local"]
@@ -6290,8 +6281,6 @@ class Manejador(BaseHTTPRequestHandler):
             nuevo["sin_internet"] = d["sin_internet"]
             if d["sin_internet"]:
                 nuevo["cerebro"] = "local"
-                if CONV:
-                    CONV.detener.set()
         if "permisos" in d:
             if d["permisos"] not in {"lectura", "documentos", "desarrollo"}:
                 raise ErrorHerramienta("Perfil de permisos inválido.")
@@ -6333,6 +6322,15 @@ class Manejador(BaseHTTPRequestHandler):
             valor_url = d["compatible_url"].strip()
             url_anterior = str(compatible.get("url") or "").strip().rstrip("/")
             cambio_url = valor_url.rstrip("/") != url_anterior
+            # JSON y keyring no forman una transacción conjunta: no cambiar URL y
+            # escribir una clave de keyring en el mismo paso podría asociarla a
+            # la URL anterior si falla la escritura de config.json.
+            if cambio_url and str(d.get("api_key_compatible") or "").strip():
+                guardar_segura = d.get("guardar_clave_compatible")
+                if guardar_segura is None:
+                    guardar_segura = ES_WINDOWS and taller.capacidades()["keyring"]
+                if guardar_segura:
+                    raise ErrorHerramienta("Para cambiar la URL con almacén seguro, quita primero la clave anterior, guarda la URL sin clave y luego guarda la clave nueva.")
             if cambio_url and api_key_compatible():
                 if os.environ.get("KORI_OPENAI_COMPAT_API_KEY"):
                     raise ErrorHerramienta("Para cambiar de proveedor, elimina primero KORI_OPENAI_COMPAT_API_KEY del entorno y reinicia Kori.")
@@ -6350,6 +6348,47 @@ class Manejador(BaseHTTPRequestHandler):
             if len(modelo_compatible_cfg) > 200 or any(ord(c) < 32 for c in modelo_compatible_cfg):
                 raise ErrorHerramienta("El nombre del modelo compatible es demasiado largo o contiene caracteres de control.")
             compatible["modelo"] = modelo_compatible_cfg
+        for campo, opciones in (("idioma_respuesta", IDIOMAS_RESPUESTA),
+                                ("detalle_respuesta", DETALLES_RESPUESTA)):
+            if campo in d:
+                valor = d[campo]
+                if not isinstance(valor, str) or valor not in opciones:
+                    raise ErrorHerramienta(f"Valor no válido para {campo}.")
+                nuevo[campo] = valor
+        if isinstance(d.get("modo_tutor"), bool):
+            nuevo["modo_tutor"] = d["modo_tutor"]
+        if isinstance(d.get("preguntar_modelo"), bool):
+            nuevo["preguntar_modelo"] = d["preguntar_modelo"]
+        if isinstance(d.get("buscar_web"), bool):
+            nuevo["nube"]["buscar_web"] = d["buscar_web"]
+        if d.get("modo_experto") in ("combinado", "seleccion"):
+            nuevo["modo_experto"] = d["modo_experto"]
+        if isinstance(d.get("areas_experto"), list):
+            limpias = [str(x) for x in d["areas_experto"] if str(x) in _ESPECIALIDADES_POR_ID]
+            nuevo["areas_experto"] = limpias
+            if not limpias:
+                nuevo["modo_experto"] = "combinado"
+        if isinstance(d.get("proyecto_activo"), str):
+            ref_p = d["proyecto_activo"].strip()
+            if ref_p and not any(p["id"] == ref_p or p["nombre"].lower() == ref_p.lower() for p in proyectos()):
+                raise ErrorHerramienta("Ese proyecto no existe.")
+            flujo = _flujo_actual()
+            if flujo and ref_p.lower() not in {flujo["proyecto_id"].lower(), flujo["proyecto"].lower()}:
+                raise ErrorHerramienta("No cambies el proyecto en foco mientras el flujo seguro está abierto.")
+            nuevo["proyecto_activo"] = ref_p
+        if nuevo.get("sin_internet"):
+            nuevo["cerebro"] = "local"
+        campos_cambiados = [k for k in ("cerebro", "permisos", "sin_internet", "modo_tutor", "idioma_respuesta", "detalle_respuesta", "modo_experto", "areas_experto", "proyecto_activo", "preguntar_modelo")
+                            if actual.get(k) != nuevo.get(k)]
+        if isinstance(d.get("api_key"), str):
+            campos_cambiados.append("api_key_actualizada")
+        if actual.get("compatible") != nuevo.get("compatible"):
+            campos_cambiados.append("proveedor_compatible_configurado")
+        if isinstance(d.get("api_key_compatible"), str):
+            campos_cambiados.append("api_key_compatible_actualizada")
+        if campos_cambiados:
+            auditar("config_actualizada", {"campos": sorted(set(campos_cambiados))})
+        # Solo tocar keyring tras validar todos los campos y registrar la intención.
         if isinstance(d.get("api_key_compatible"), str):
             clave_compatible = d["api_key_compatible"].strip()
             if clave_compatible:
@@ -6404,49 +6443,11 @@ class Manejador(BaseHTTPRequestHandler):
                         pass
                     except Exception as e:
                         raise ErrorHerramienta("No se pudo borrar la clave del almacén del sistema.") from e
-        for campo, opciones in (("idioma_respuesta", IDIOMAS_RESPUESTA),
-                                ("detalle_respuesta", DETALLES_RESPUESTA)):
-            if campo in d:
-                valor = d[campo]
-                if not isinstance(valor, str) or valor not in opciones:
-                    raise ErrorHerramienta(f"Valor no válido para {campo}.")
-                nuevo[campo] = valor
-        if isinstance(d.get("modo_tutor"), bool):
-            nuevo["modo_tutor"] = d["modo_tutor"]
-        if isinstance(d.get("preguntar_modelo"), bool):
-            nuevo["preguntar_modelo"] = d["preguntar_modelo"]
-        if isinstance(d.get("buscar_web"), bool):
-            nuevo["nube"]["buscar_web"] = d["buscar_web"]
-        if d.get("modo_experto") in ("combinado", "seleccion"):
-            nuevo["modo_experto"] = d["modo_experto"]
-        if isinstance(d.get("areas_experto"), list):
-            limpias = [str(x) for x in d["areas_experto"] if str(x) in _ESPECIALIDADES_POR_ID]
-            nuevo["areas_experto"] = limpias
-            if not limpias:
-                nuevo["modo_experto"] = "combinado"
-        if isinstance(d.get("proyecto_activo"), str):
-            ref_p = d["proyecto_activo"].strip()
-            if ref_p and not any(p["id"] == ref_p or p["nombre"].lower() == ref_p.lower() for p in proyectos()):
-                raise ErrorHerramienta("Ese proyecto no existe.")
-            flujo = _flujo_actual()
-            if flujo and ref_p.lower() not in {flujo["proyecto_id"].lower(), flujo["proyecto"].lower()}:
-                raise ErrorHerramienta("No cambies el proyecto en foco mientras el flujo seguro está abierto.")
-            nuevo["proyecto_activo"] = ref_p
+        guardar_json("config.json", nuevo)
         if d.get("eleccion_inicial"):
             ELECCION["hecha"] = True
-        if nuevo.get("sin_internet"):
-            nuevo["cerebro"] = "local"
-        campos_cambiados = [k for k in ("cerebro", "permisos", "sin_internet", "modo_tutor", "idioma_respuesta", "detalle_respuesta", "modo_experto", "areas_experto", "proyecto_activo", "preguntar_modelo")
-                            if actual.get(k) != nuevo.get(k)]
-        if isinstance(d.get("api_key"), str):
-            campos_cambiados.append("api_key_actualizada")
-        if actual.get("compatible") != nuevo.get("compatible"):
-            campos_cambiados.append("proveedor_compatible_configurado")
-        if isinstance(d.get("api_key_compatible"), str):
-            campos_cambiados.append("api_key_compatible_actualizada")
-        if campos_cambiados:
-            auditar("config_actualizada", {"campos": sorted(set(campos_cambiados))})
-        guardar_json("config.json", nuevo)
+        if d.get("sin_internet") is True and CONV:
+            CONV.detener.set()
         a, n = actual["local"], loc
         cambio_local = any(a.get(k) != n.get(k) for k in ("modelo", "contexto", "hilos", "mantener"))
         aplicando = nuevo["cerebro"] == "local" and (cambio_local or d.get("cerebro") == "local" or bool(d.get("forzar")))

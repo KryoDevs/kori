@@ -3,7 +3,7 @@
 ## Componentes y alcance
 
 - `desktop_web.py` inicia la aplicación instalada y el servidor local mediante `desktop_bridge.py`. La mascota integrada usa `mascota_ventana.py` y `static/mascota-escritorio.*`; `desktop.py` es una alternativa Tk separada.
-- `kori.py` implementa conversación, rutas internas y orquestación. `politica_permisos.py` evalúa los perfiles; `diagnostico_sistema.py` contiene métricas locales acotadas. `static/` contiene la interfaz de la aplicación.
+- `kori.py` implementa conversación, rutas internas y orquestación. `politica_permisos.py` evalúa los perfiles; `riesgos_comandos.py` genera advertencias orientativas y `diagnostico_sistema.py` contiene métricas locales acotadas. `static/` contiene la interfaz de la aplicación.
 - `adaptadores_ia.py` implementa transporte compatible con Chat Completions; `cowork.py` conserva el flujo secuencial de texto, actualmente Ollama/Anthropic. No asumir que todo proveedor admite las mismas herramientas.
 - Para integrar agentes locales, el puente MCP de solo lectura es el punto de partida documentado en [Conectar Codex, Claude y otros agentes](LEEME.md#conectar-codex-claude-y-otros-agentes). El catálogo MCP también se descubre desde el cliente conectado. No hay API pública estable de Chat Completions de Kori.
 
@@ -41,3 +41,9 @@ Antes de afirmar una mejora de rendimiento, mide tiempos comparables con el mism
 ## Secretos y límites de la redacción
 
 Los errores HTTP y de stream de Anthropic y del proveedor compatible, y los errores del diagnóstico de proveedores, ocultan la clave conocida en el mensaje antes de mostrarlo; también se eliminan algunos formatos comunes de token. Esto es una protección limitada: no detecta todos los secretos, transformaciones ni datos personales que un servidor pueda reflejar, y no cubre las respuestas normales del modelo. Revisa siempre cualquier contenido antes de compartirlo. `.gitignore` excluye archivos de entorno y algunas extensiones de claves nuevas, pero no elimina ni protege archivos ya rastreados. Ante una filtración, revoca y reemplaza la credencial.
+
+## Ajustes y credenciales: límites de consistencia
+
+La ruta de configuración valida campos antes de modificar keyring y serializa solicitudes simultáneas a esa ruta dentro del proceso. Otras operaciones que escriben `config.json` usan mecanismos distintos, por lo que esto no constituye una transacción global. JSON y el almacén del sistema no comparten transacciones: al cambiar la URL compatible con una clave en keyring se exige quitar la clave anterior, guardar la URL y guardar la nueva clave en pasos separados. Un fallo del disco o del almacén durante otros cambios todavía puede exigir revisar los ajustes; la auditoría se registra antes de aplicar el cambio y no prueba que haya terminado. No se ofrece garantía ante cortes de energía ni otros procesos escribiendo archivos.
+
+CI comprueba además mínimos de cobertura en `politica_permisos.py` y `privacidad_errores.py`. Son barreras para regresiones, no una certificación de seguridad. Bandit sigue siendo informativo y sus alertas necesitan revisión.

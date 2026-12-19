@@ -7,7 +7,7 @@ extend-exclude = ["skills"]
 select = ["F", "E9"]
 
 [tool.coverage.run]
-source = ["kori", "documentos", "seguridad", "taller", "bitacora", "busqueda", "historial_chat", "herramientas_codigo", "claude_code", "adaptadores_ia", "diagnostico_sistema", "politica_permisos", "privacidad_errores", "mascota_ventana", "cowork", "redes", "catalogo_herramientas", "errores", "texto", "version", "evaluar_modelo", "evaluar_busqueda"]
+source = ["kori", "documentos", "seguridad", "taller", "bitacora", "busqueda", "historial_chat", "herramientas_codigo", "claude_code", "adaptadores_ia", "diagnostico_sistema", "politica_permisos", "privacidad_errores", "riesgos_comandos", "mascota_ventana", "cowork", "redes", "catalogo_herramientas", "errores", "texto", "version", "evaluar_modelo", "evaluar_busqueda"]
 
 [tool.coverage.report]
 show_missing = true

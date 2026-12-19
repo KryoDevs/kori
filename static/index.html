@@ -323,7 +323,7 @@
       <label class="check"><input type="checkbox" id="ajBuscarWeb"> Permitir que Claude busque en internet (cada búsqueda se cobra aparte en tu cuenta de la API)</label>
       <label class="check"><input type="checkbox" id="ajClaveSegura" checked> Guardar en el almacén seguro del sistema</label>
       <p class="ayuda">La prueba consulta la API de modelos; no genera contenido ni verifica el saldo de la cuenta.</p>
-      <p class="ayuda">En Windows, Kori guarda sus datos en la carpeta local de tu usuario y prefiere el almacén de credenciales del sistema. Si ese almacén no está disponible, puedes desmarcar la opción para guardar la clave en la configuración local. También puedes usar ANTHROPIC_API_KEY.</p>
+      <p class="ayuda">En Windows, Kori guarda sus datos en la carpeta local de tu usuario y prefiere el almacén de credenciales del sistema. Si ese almacén no está disponible, puedes desmarcar la opción para guardar la clave en texto legible en la configuración local; quien pueda leer ese archivo podrá verla. También puedes usar ANTHROPIC_API_KEY.</p>
       <div class="acciones">
         <button class="btn fantasma" type="button" id="btnQuitarClave">Quitar clave</button>
         <span class="espacio"></span>
@@ -361,7 +361,8 @@
         </div>
       </div>
       <label class="check"><input type="checkbox" id="ajCompatibleClaveSegura" checked> Guardar esta clave en el almacén seguro del sistema</label>
-      <p class="ayuda">Solo se permite HTTP en localhost. Los servidores remotos deben usar HTTPS. El proveedor recibe los mensajes, el historial y los extractos de archivos que Kori use.</p>
+      <p class="ayuda">Si desmarcas el almacén seguro, la clave se guarda en texto legible en la configuración local. Solo se permite HTTP en localhost. Los servidores remotos deben usar HTTPS. El proveedor recibe los mensajes, el historial y los extractos de archivos que Kori use.</p>
+      <p class="ayuda">Para cambiar de proveedor usando el almacén seguro: quita la clave anterior, guarda la nueva URL sin clave y después guarda la nueva clave.</p>
       <p class="ayuda">La prueba consulta <code>/models</code>; no envía un prompt ni confirma streaming o llamadas a herramientas.</p>
       <div class="acciones">
         <button class="btn fantasma" type="button" id="btnQuitarCompatible">Quitar clave</button>
@@ -430,6 +431,8 @@
       <label for="inicioClave">API key de Anthropic</label>
       <input id="inicioClave" type="password" autocomplete="off" placeholder="sk-ant-…">
       <p class="ayuda">Se crea en console.anthropic.com. Es distinta de tu plan de Claude y se cobra aparte por uso.</p>
+      <label class="check"><input type="checkbox" id="inicioClaveSegura" checked> Guardar en el almacén seguro del sistema</label>
+      <p class="ayuda">Si desmarcas esta opción, la clave se guardará en texto legible en la configuración local. Si el almacén seguro no funciona, puedes cambiar esta opción o usar ANTHROPIC_API_KEY.</p>
     </div>
     <label class="check"><input type="checkbox" id="inicioNoPreguntar"> No volver a preguntar al iniciar (se cambia en Ajustes)</label>
     <div class="acciones">

@@ -16,6 +16,7 @@ w.TextEncoder = TextEncoder;
 
 let cerebro = 'local';
 const confirmaciones = [];
+const configuraciones = [];
 const esperas = new Map();
 for (const id of ['token-p1', 'token-p2']) {
   let resolver;
@@ -54,6 +55,7 @@ w.fetch = async (url, opts = {}) => {
   if (url === '/api/perfil') return { ok: true, json: async () => ({ texto: '' }) };
   if (url === '/api/skills') return { ok: true, json: async () => [] };
   if (url === '/api/config') {
+    configuraciones.push(body);
     if (body.cerebro) cerebro = body.cerebro;
     return { ok: true, json: async () => ({ ok: true }) };
   }
@@ -98,6 +100,15 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
 (async () => {
   await tick(); await tick();
   assert($('dlgInicio').hasAttribute('open'), 'selector inicial abierto');
+  assert.equal($('inicioClaveSegura').checked, true, 'almacén seguro seleccionado por defecto');
+  $('inicioNube').querySelector('.perfil').click();
+  $('inicioClave').value = 'clave-de-prueba';
+  $('btnEmpezar').click();
+  await tick(); await tick();
+  const configNube = configuraciones.find((c) => c.cerebro === 'nube');
+  assert.equal(configNube.api_key, 'clave-de-prueba');
+  assert.equal(configNube.guardar_clave_segura, true);
+  $('dlgInicio').showModal();
   const tarjetaCode = $('inicioClaudeCode').querySelector('.perfil');
   assert(tarjetaCode.textContent.includes('Demo'));
   tarjetaCode.click();

@@ -2810,6 +2810,7 @@ $('btnEmpezar').addEventListener('click', async () => {
       if (!aj.datos.nube.configurada) {
         if (!clave) { mostrar('Pega tu API key de Anthropic para usar Claude.', 'mal'); $('inicioClave').focus(); return; }
         cuerpo.api_key = clave;
+        cuerpo.guardar_clave_segura = $('inicioClaveSegura').checked;
       }
       await api('/api/config', cuerpo);
       await refrescarEstado();

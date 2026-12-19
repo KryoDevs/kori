@@ -24,7 +24,7 @@ En **Estado y diagnóstico → Estado del equipo**, consulta una muestra local d
 
 ## Configurar modelos gratuitos para el chat
 
-En **Ajustes → Proveedor compatible**, selecciona una sugerencia. Solo rellena los campos: no guarda, no llama al servicio ni activa el modo. Crea una cuenta y una clave en el proveedor, comprueba los precios y las condiciones de datos, introduce la clave en Kori y selecciona **Probar conexión** y **Guardar proveedor**. Después selecciona **API**. La prueba consulta `/models` y no garantiza que el modelo responda, soporte herramientas o tenga saldo. No pegues claves en el chat ni las compartas. Kori intenta usar el almacén seguro del sistema; si no está disponible, solo guarda en configuración local si así lo eliges.
+En **Ajustes → Proveedor compatible**, selecciona una sugerencia. Solo rellena los campos: no guarda, no llama al servicio ni activa el modo. Crea una cuenta y una clave en el proveedor, comprueba los precios y las condiciones de datos, introduce la clave en Kori y selecciona **Probar conexión**. Para usar el almacén seguro, guarda primero la URL sin clave y después introduce y guarda la clave. Después selecciona **API**. La prueba consulta `/models` y no garantiza que el modelo responda, soporte herramientas o tenga saldo. No pegues claves en el chat ni las compartas. Kori intenta usar el almacén seguro del sistema; si no está disponible, solo guarda en configuración local si así lo eliges.
 
 - **Ollama:** local, sin clave ni cuota de API; limitado por tu hardware y los modelos instalados.
 - **OpenRouter:** URL `https://openrouter.ai/api/v1`, modelo sugerido `openrouter/free`. Su router elige entre modelos gratuitos disponibles; la calidad y las características varían. Las variantes `:free` solo existen para modelos que las publiquen. No configures alternativas de pago si quieres mantener el uso gratuito. El límite y la disponibilidad cambian. [Router gratuito](https://openrouter.ai/docs/guides/routing/routers/free-router), [límites y privacidad](https://openrouter.ai/docs/faq).
@@ -36,7 +36,7 @@ Las solicitudes de herramientas que requieren permiso muestran una aprobación i
 
 Una respuesta 429 suele indicar cuota o límite de velocidad: espera o revisa la cuenta y modelo. Los planes, precios, regiones, herramientas y límites pueden cambiar sin previo aviso; Kori no puede garantizar gratuidad, funcionamiento ni disponibilidad. No hay cambio automático a servicios de pago. El modo API del chat **no añade estos proveedores a Cowork**.
 
-**Al cambiar de proveedor:** la clave anterior no se usa automáticamente para probar una URL distinta. Introduce la nueva clave antes de guardar o elimina explícitamente la antigua. Si configuraste `KORI_OPENAI_COMPAT_API_KEY` en el entorno, retírala y reinicia antes de cambiar la URL. El campo de clave vacío no significa que no exista una clave guardada.
+**Al cambiar de proveedor:** la clave anterior no se usa automáticamente para probar una URL distinta. Si usas el almacén seguro, elimina la clave anterior, guarda la URL nueva sin clave y luego guarda la nueva clave. Si eliges guardar en configuración local, la clave se almacena en texto legible. Si configuraste `KORI_OPENAI_COMPAT_API_KEY` en el entorno, retírala y reinicia antes de cambiar la URL. El campo de clave vacío no significa que no exista una clave guardada.
 
 ## Agencia, herramientas y Cowork
 
