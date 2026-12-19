@@ -370,7 +370,7 @@ dialog label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
   .cerebro button{padding:5px 8px;font-size:12px}
   .barra-contexto .sel-modelo{max-width:118px;font-size:11px}
   .barra-contexto .sel-proy{max-width:116px}
-  .barra-acciones{justify-content:space-between}
+  .barra-acciones{justify-content:space-between;flex-wrap:wrap;min-width:0}
   .barra-acciones>#btnHistorial,.barra-acciones>#btnNueva{flex:1}
   .barra-acciones>#btnNueva{max-width:190px}
   .barra-herramientas-menu{position:fixed;top:auto;right:10px;bottom:82px;width:min(280px,calc(100vw - 20px));max-height:65vh}

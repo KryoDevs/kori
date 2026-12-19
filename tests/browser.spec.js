@@ -35,6 +35,8 @@ test('dashboard con carga real, barra compacta y composición móvil', async ({ 
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('#btnGuia')).toBeInViewport();
+  await expect(page.locator('#menuHerramientas summary')).toBeInViewport();
   await page.locator('#btnInicioVerTareas').click();
   await expect(page.locator('#lado')).toHaveClass(/abierto/);
   await expect(page.locator('#panelTareas')).toBeVisible();
