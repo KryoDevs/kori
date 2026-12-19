@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import re
 import urllib.error
 import urllib.parse
 import urllib.request
 
 import adaptadores_ia
+import privacidad_errores
 
 
 _LIMITE_RESPUESTA = 1_000_000
@@ -26,20 +26,7 @@ def _loopback(host: str) -> bool:
 
 
 def _mensaje_error(texto: str, clave: str) -> str:
-    if clave:
-        texto = texto.replace(clave, "[clave oculta]")
-    texto = re.sub(r"(?i)(authorization\s*:\s*bearer\s+)\S+", r"\1[oculta]", texto)
-    texto = re.sub(r"(?i)(sk-ant-)[A-Za-z0-9_-]{12,}", r"\1[oculta]", texto)
-    try:
-        dato = json.loads(texto)
-        error = dato.get("error") if isinstance(dato, dict) else None
-        if isinstance(error, dict):
-            texto = str(error.get("message") or error.get("type") or texto)
-        elif isinstance(error, str):
-            texto = error
-    except (ValueError, TypeError):
-        pass
-    return texto.strip()[:700] or "respuesta vacía"
+    return privacidad_errores.mensaje_proveedor(texto, clave, limite=700)
 
 
 def _leer_json(abrir, solicitud, clave: str):
@@ -62,7 +49,8 @@ def _leer_json(abrir, solicitud, clave: str):
         motivo = getattr(exc, "reason", exc)
         if isinstance(exc, TimeoutError) or isinstance(motivo, TimeoutError):
             return False, 0, None, f"El proveedor tardó más de {_TIMEOUT} segundos en responder."
-        return False, 0, None, f"No pude conectar con el proveedor: {str(motivo)[:400]}"
+        detalle = privacidad_errores.ocultar_clave(motivo, clave, limite=400)
+        return False, 0, None, f"No pude conectar con el proveedor: {detalle}"
 
     if len(crudo) > _LIMITE_RESPUESTA:
         return False, codigo, None, "El catálogo del proveedor superó el límite de 1 MB."

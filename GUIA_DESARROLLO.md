@@ -37,3 +37,7 @@ En la aplicación abre **Estado y diagnóstico → Copiar diagnóstico seguro** 
 ## Rendimiento, idiomas y aprendizaje
 
 Antes de afirmar una mejora de rendimiento, mide tiempos comparables con el mismo modelo, equipo y carga. El panel muestra métricas disponibles del último turno registrado y permite muestreo local opcional cada 10 segundos; pueden faltar métricas o corresponder a una ejecución anterior. Las preferencias de idioma no equivalen a localización completa. No se añade entrenamiento automático, recopilación de feedback ni predicción de fallos del equipo: exigirían consentimiento, evaluación, privacidad y pruebas propias.
+
+## Secretos y límites de la redacción
+
+Los errores HTTP y de stream de Anthropic y del proveedor compatible, y los errores del diagnóstico de proveedores, ocultan la clave conocida en el mensaje antes de mostrarlo; también se eliminan algunos formatos comunes de token. Esto es una protección limitada: no detecta todos los secretos, transformaciones ni datos personales que un servidor pueda reflejar, y no cubre las respuestas normales del modelo. Revisa siempre cualquier contenido antes de compartirlo. `.gitignore` excluye archivos de entorno y algunas extensiones de claves nuevas, pero no elimina ni protege archivos ya rastreados. Ante una filtración, revoca y reemplaza la credencial.

@@ -4625,7 +4625,7 @@ def modelo_nube(sistema, mensajes, emitir, cancelado, *, modelo=None, habilitar_
             resp = SIN_PROXY.open(req, timeout=300)
             break
         except urllib.error.HTTPError as e:
-            msg = str(_cuerpo_error(e))
+            msg = diagnostico_ia._mensaje_error(e.read(16_000).decode("utf-8", "replace"), clave)
             if e.code == 400 and "web_search" in msg and any(t.get("name") == "web_search" for t in cuerpo.get("tools", [])):
                 cuerpo["tools"] = [t for t in cuerpo["tools"] if t.get("name") != "web_search"]
                 emitir({"t": "aviso", "v": "La busqueda web no esta habilitada para tu API key (se activa en "
@@ -4637,7 +4637,8 @@ def modelo_nube(sistema, mensajes, emitir, cancelado, *, modelo=None, habilitar_
                 raise ErrorModelo(f"El modelo en la nube '{cfg['modelo']}' no existe. Cambialo en Ajustes. ({msg})")
             raise ErrorModelo(f"La API en la nube respondio {e.code}: {msg}")
         except (urllib.error.URLError, OSError) as e:
-            raise ErrorModelo(f"No pude conectar con la API en la nube (¿hay internet?): {e}")
+            detalle = diagnostico_ia._mensaje_error(str(e), clave)
+            raise ErrorModelo(f"No pude conectar con la API en la nube (¿hay internet?): {detalle}") from None
     if resp is None:
         raise ErrorModelo("La API en la nube rechazo la solicitud.")
 
@@ -4713,7 +4714,8 @@ def modelo_nube(sistema, mensajes, emitir, cancelado, *, modelo=None, habilitar_
                 if "output_tokens" in uso:
                     uso_tokens["salida"] = int(uso.get("output_tokens") or 0)
             elif tipo == "error":
-                raise ErrorModelo("API en la nube: " + str((d.get("error") or {}).get("message")))
+                raise ErrorModelo("API en la nube: " + diagnostico_ia._mensaje_error(
+                    json.dumps(d, ensure_ascii=False), clave))
             elif tipo == "message_stop":
                 break
     SALUD_IA.update(proveedor="Anthropic", modelo=cfg["modelo"], contexto=0,

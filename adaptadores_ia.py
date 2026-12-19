@@ -11,6 +11,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import privacidad_errores
+
 
 class ErrorProveedor(RuntimeError):
     """Error legible durante la validación, solicitud o lectura de la API."""
@@ -85,18 +87,8 @@ def mensajes_chat(sistema: str, mensajes: list[dict]) -> list[dict]:
     return salida
 
 
-def _mensaje_error(crudo: bytes) -> str:
-    texto = crudo.decode("utf-8", errors="replace")[:2000]
-    try:
-        dato = json.loads(texto)
-        error = dato.get("error") if isinstance(dato, dict) else None
-        if isinstance(error, dict):
-            return str(error.get("message") or error.get("type") or texto)[:1000]
-        if isinstance(error, str):
-            return error[:1000]
-    except (ValueError, TypeError):
-        pass
-    return texto or "respuesta vacía"
+def _mensaje_error(crudo: bytes, clave: str = "") -> str:
+    return privacidad_errores.mensaje_proveedor(crudo.decode("utf-8", errors="replace"), clave)
 
 
 def chat_completions(*, base_url: str, clave: str, modelo: str, mensajes: list[dict],
@@ -117,9 +109,11 @@ def chat_completions(*, base_url: str, clave: str, modelo: str, mensajes: list[d
     try:
         respuesta = abrir(solicitud, timeout=timeout)
     except urllib.error.HTTPError as exc:
-        raise ErrorProveedor(f"La API compatible respondió HTTP {exc.code}: {_mensaje_error(exc.read(16_000))}") from exc
+        detalle = _mensaje_error(exc.read(16_000), clave)
+        raise ErrorProveedor(f"La API compatible respondió HTTP {exc.code}: {detalle}") from None
     except (urllib.error.URLError, OSError) as exc:
-        raise ErrorProveedor(f"No pude conectar con el proveedor compatible: {exc}") from exc
+        detalle = privacidad_errores.ocultar_clave(exc, clave)
+        raise ErrorProveedor(f"No pude conectar con el proveedor compatible: {detalle}") from None
 
     fragmentos = []
     llamadas = {}
@@ -146,7 +140,7 @@ def chat_completions(*, base_url: str, clave: str, modelo: str, mensajes: list[d
             if not isinstance(evento, dict):
                 raise ErrorProveedor("El proveedor compatible envió un evento SSE con formato inesperado.")
             if evento.get("error"):
-                raise ErrorProveedor(_mensaje_error(json.dumps(evento).encode("utf-8")))
+                raise ErrorProveedor(_mensaje_error(json.dumps(evento).encode("utf-8"), clave))
             if isinstance(evento.get("usage"), dict):
                 uso = evento["usage"]
             opciones = evento.get("choices") or []

@@ -226,3 +226,15 @@ Los nombres y contratos deben validarse contra las rutas existentes para evitar 
 6. Recién después diseñar y revisar las operaciones elevadas de fase 5.
 
 No se estiman plazos hasta cerrar el inventario, probar Windows y decidir qué acciones concretas deben ser compatibles. Cada fase puede dividirse en entregas pequeñas sin desbloquear automáticamente la siguiente.
+
+## 8. Solicitudes de evolución: decisiones antes de infraestructura
+
+Kori sigue siendo principalmente un programa instalado. Estas líneas son propuestas, no servicios activos:
+
+- **Arquitectura y despliegue:** continuar separando módulos y contratos locales; justificar microservicios con una necesidad medible. La CI existente prueba y produce artefactos Windows, pero no despliega a desarrollo, pruebas ni producción. Antes de automatizar publicación: definir entornos, responsables, aprobación, firma, rollback y protección de secretos.
+- **Almacenamiento y nube:** Redis/Cassandra, replicación y autoescalamiento requieren selección de proveedor, costes, ubicación y retención de datos, consentimiento, copias y prueba de recuperación. No se migran datos locales automáticamente.
+- **IA y aprendizaje:** evaluar recomendaciones con datos de prueba y métricas antes de entrenamiento continuo; definir consentimiento explícito y posibilidad de borrar datos. No hay entrenamiento ni recolección automática implementados.
+- **Seguridad:** revisar gestión de credenciales y protección local antes de contemplar MFA, que requiere un modelo de cuentas y recuperación. La redacción de errores no sustituye cifrado de datos ni un gestor seguro de secretos. Monitoreo de riesgos y alertas aún requieren diseño y límites de privacidad.
+- **Experiencia y soporte:** las preferencias actuales cambian instrucciones al modelo, no traducen toda la interfaz. Revisar accesibilidad, escalado y diseños en Windows; priorizar traducciones verificadas. GitHub Issues es el canal documentado, no existe soporte en vivo o por correo garantizado.
+- **Integraciones y rendimiento:** definir un caso concreto antes de exponer APIs o webhooks, con autenticación, protección de datos, reintentos y revocación; no abrir el servidor local a internet. Medir rendimiento y carga antes de introducir cachés o escalar.
+- **Revisión:** mantener los cambios en ramas con PR, pruebas automáticas y revisión humana cuando esté disponible; la CI exitosa no sustituye pruebas reales de instalación y flujos externos.
