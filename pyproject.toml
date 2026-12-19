@@ -1,0 +1,13 @@
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+extend-exclude = ["skills"]
+
+[tool.ruff.lint]
+select = ["F", "E9"]
+
+[tool.coverage.run]
+source = ["kori", "documentos", "seguridad", "taller", "bitacora", "busqueda", "historial_chat", "herramientas_codigo", "claude_code", "adaptadores_ia", "cowork", "redes", "catalogo_herramientas", "errores", "texto", "version", "evaluar_modelo", "evaluar_busqueda"]
+
+[tool.coverage.report]
+show_missing = true

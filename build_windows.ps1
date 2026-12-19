@@ -1,0 +1,94 @@
+$ErrorActionPreference = "Stop"
+Set-Location -LiteralPath $PSScriptRoot
+
+$pythonDesktop = Join-Path $PSScriptRoot ".venv-desktop\Scripts\python.exe"
+if (-not (Test-Path -LiteralPath $pythonDesktop)) {
+  python -m venv (Join-Path $PSScriptRoot ".venv-desktop")
+  if ($LASTEXITCODE -ne 0) { throw "No pude preparar el entorno aislado de compilación." }
+}
+
+& $pythonDesktop -m pip install -r requirements-desktop.txt
+if ($LASTEXITCODE -ne 0) { throw "No pude instalar las dependencias de escritorio." }
+
+$versionKori = (& $pythonDesktop -c "from version import VERSION; print(VERSION)").Trim()
+if ($LASTEXITCODE -ne 0 -or $versionKori -notmatch '^\d+\.\d+\.\d+$') {
+  throw "La versión en version.py debe tener formato mayor.menor.parche."
+}
+$buildDir = Join-Path $PSScriptRoot "build"
+New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
+$partesVersion = $versionKori.Split('.')
+$versionBinaria = "($($partesVersion[0]), $($partesVersion[1]), $($partesVersion[2]), 0)"
+Set-Content -LiteralPath (Join-Path $buildDir "version.iss") -Value @(
+  ('#define MyAppVersion "' + $versionKori + '"'),
+  ('#define MyAppFileVersion "' + $versionKori + '.0"')
+) -Encoding ascii
+$archivoVersion = @"
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=$versionBinaria,
+    prodvers=$versionBinaria,
+    mask=0x3f,
+    flags=0x0,
+    OS=0x4,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable('040904B0', [
+        StringStruct('CompanyName', 'Kryo'),
+        StringStruct('FileDescription', 'Kori - asistente personal local'),
+        StringStruct('FileVersion', '$versionKori'),
+        StringStruct('InternalName', 'Kori'),
+        StringStruct('OriginalFilename', 'Kori.exe'),
+        StringStruct('ProductName', 'Kori'),
+        StringStruct('ProductVersion', '$versionKori')
+      ])
+    ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+"@
+Set-Content -LiteralPath (Join-Path $buildDir "windows_version.txt") -Value $archivoVersion -Encoding ascii
+$archivoVersionMcp = $archivoVersion.Replace("'Kori - asistente personal local'", "'Puente MCP de Kori'")
+$archivoVersionMcp = $archivoVersionMcp.Replace("'Kori.exe'", "'kori-mcp.exe'")
+$archivoVersionMcp = $archivoVersionMcp.Replace("'InternalName', 'Kori'", "'InternalName', 'kori-mcp'")
+Set-Content -LiteralPath (Join-Path $buildDir "mcp_version.txt") -Value $archivoVersionMcp -Encoding ascii
+
+& $pythonDesktop -m PyInstaller --noconfirm --clean --onefile --windowed --name Kori `
+  --icon "static/img/kori.ico" `
+  --version-file "build\windows_version.txt" `
+  --add-data "static;static" `
+  --add-data "skills;skills" `
+  --collect-all webview `
+  --collect-all pythonnet `
+  --collect-all clr_loader `
+  --collect-all keyring `
+  desktop_web.py
+if ($LASTEXITCODE -ne 0) { throw "No pude generar Kori.exe." }
+
+& $pythonDesktop -m PyInstaller --noconfirm --clean --onefile --console --name kori-mcp `
+  --version-file "build\mcp_version.txt" `
+  --add-data "skills;skills" `
+  --collect-all mcp `
+  --collect-all keyring `
+  kori_mcp.py
+if ($LASTEXITCODE -ne 0) { throw "No pude generar kori-mcp.exe." }
+
+Copy-Item -LiteralPath "instalar_kori.ps1" -Destination "dist\instalar_kori.ps1" -Force
+Copy-Item -LiteralPath "desinstalar_kori.ps1" -Destination "dist\desinstalar_kori.ps1" -Force
+foreach ($archivo in @("dist\Kori.exe", "dist\kori-mcp.exe", "dist\instalar_kori.ps1", "dist\desinstalar_kori.ps1")) {
+  if (-not (Test-Path -LiteralPath $archivo) -or (Get-Item -LiteralPath $archivo).Length -le 0) {
+    throw "Falta un artefacto de distribución válido: $archivo"
+  }
+}
+$versionKoriBinaria = [Diagnostics.FileVersionInfo]::GetVersionInfo("dist\Kori.exe").ProductVersion
+$versionMcpBinaria = [Diagnostics.FileVersionInfo]::GetVersionInfo("dist\kori-mcp.exe").ProductVersion
+if ($versionKoriBinaria -ne $versionKori -or $versionMcpBinaria -ne $versionKori) {
+  throw "La versión de los ejecutables no coincide con version.py ($versionKori)."
+}
+Write-Host "Listo: dist\Kori.exe y dist\kori-mcp.exe"
+Write-Host "Versión: $versionKori"
+Write-Host "Para instalar sin Inno Setup, ejecuta dist\instalar_kori.ps1 con PowerShell."
+Write-Host "Si tienes Inno Setup, también puedes compilar kori-installer.iss para crear Kori-Setup.exe."

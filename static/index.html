@@ -1,0 +1,691 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="kori-token" content="__KORI_TOKEN__">
+<meta name="theme-color" content="#f3efe9">
+<title>Kori</title>
+<link rel="icon" href="img/kori-cabeza.webp">
+<script src="tema.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+
+  <aside class="lado" id="lado" aria-label="Panel de Kori">
+    <header class="marca">
+      <img src="img/kori-cabeza.webp" alt="" width="52" height="52">
+      <div>
+        <h1>Kori</h1>
+        <button class="estado" id="estado" type="button" aria-haspopup="dialog" aria-controls="dlgDiagnostico" title="Abrir diagnóstico y ayuda rápida"><span class="punto" aria-hidden="true"></span><span id="estadoTexto">Revisando…</span><span class="estado-ayuda" aria-hidden="true">ⓘ</span></button>
+      </div>
+      <button class="btn fantasma btn-mascota" id="btnMascotaFlotante" type="button" aria-label="Mostrar a Kori en una ventana flotante" aria-pressed="false" title="Mantener a Kori visible sobre otras ventanas">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3 9h18M8 4v5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+
+    <div class="pestanas" role="tablist">
+      <button role="tab" id="tabTareas" aria-selected="true" aria-controls="panelTareas">Tareas <span class="cuenta" id="cuentaTareas"></span></button>
+      <button role="tab" id="tabProyectos" aria-selected="false" aria-controls="panelProyectos">Proyectos</button>
+    </div>
+
+    <section class="panel" id="panelTareas" role="tabpanel" aria-labelledby="tabTareas">
+      <header class="panel-titulo">
+        <div><span class="panel-sobrelinea">ORGANIZACIÓN</span><h2>Mis tareas</h2></div>
+        <span class="panel-numero" aria-hidden="true">01</span>
+      </header>
+      <form class="nueva-tarea" id="formTarea">
+        <div class="fila">
+          <label class="oculto" for="tareaTitulo">Nueva tarea</label>
+          <input id="tareaTitulo" type="text" placeholder="Agregar un pendiente…" maxlength="300" autocomplete="off">
+          <button class="btn chico" type="submit">Agregar</button>
+        </div>
+        <div class="fila dos">
+          <label class="oculto" for="tareaProyecto">Proyecto</label>
+          <select id="tareaProyecto"></select>
+          <label class="oculto" for="tareaVence">Fecha límite</label>
+          <input id="tareaVence" type="date" title="Fecha límite (opcional)">
+        </div>
+      </form>
+      <ul class="tareas" id="listaTareas"></ul>
+      <button class="btn linea ancho reintentar-panel" id="btnReintentarTareas" type="button" hidden>Reintentar carga</button>
+      <details class="hechas" id="hechas" hidden>
+        <summary>Hechas <span id="cuentaHechas"></span></summary>
+        <ul class="tareas" id="listaHechas"></ul>
+      </details>
+    </section>
+
+    <section class="panel" id="panelProyectos" role="tabpanel" aria-labelledby="tabProyectos" hidden>
+      <header class="panel-titulo">
+        <div><span class="panel-sobrelinea">CONTEXTO DE KORI</span><h2>Mis proyectos</h2></div>
+        <span class="panel-numero" aria-hidden="true">02</span>
+      </header>
+      <p class="panel-ayuda">Fija un proyecto para que Kori tenga su contexto a mano.</p>
+      <ul class="proyectos" id="listaProyectos"></ul>
+      <button class="btn linea ancho reintentar-panel" id="btnReintentarProyectos" type="button" hidden>Reintentar carga</button>
+      <button class="btn linea ancho" id="btnProyecto" type="button">Agregar proyecto</button>
+    </section>
+
+    <footer class="pie">
+      <button class="btn fantasma" id="btnAjustes" type="button">Ajustes</button>
+      <button class="btn fantasma" id="btnTema" type="button" aria-label="Cambiar a tema oscuro" aria-pressed="false" title="Cambiar apariencia">Tema oscuro</button>
+      <button class="btn fantasma" id="btnApagar" type="button" title="Apaga Kori y libera la memoria del modelo">Apagar</button>
+    </footer>
+  </aside>
+
+  <main class="chat">
+    <header class="barra">
+      <button class="btn fantasma solo-movil" id="btnPanel" type="button" aria-controls="lado" aria-expanded="false">Panel</button>
+      <div class="barra-contexto">
+        <div class="cerebro" role="group" aria-label="Cerebro que responde">
+          <button type="button" id="cerLocal" aria-pressed="true" title="Modelo en tu PC con Ollama: gratis y privado">Local</button>
+          <button type="button" id="cerNube" aria-pressed="false" title="Claude por API: requiere una API key de Anthropic">Nube</button>
+          <button type="button" id="cerCompatible" aria-pressed="false" title="API compatible con OpenAI, como LM Studio o vLLM">API</button>
+          <button type="button" id="cerClaudeCode" aria-pressed="false" title="Claude Code CLI dentro del chat: usa el proyecto en foco y pide aprobación en Kori">Code</button>
+        </div>
+        <label class="oculto" for="selModelo">IA que responde</label>
+        <select class="sel-modelo" id="selModelo" title="Cambiar la IA que responde"></select>
+        <label class="oculto" for="selProyectoActivo">Proyecto en foco</label>
+        <select class="sel-modelo sel-proy" id="selProyectoActivo" title="Fijar contexto de programación en un proyecto"></select>
+      </div>
+      <div class="barra-acciones">
+        <button class="btn fantasma" id="btnHistorial" type="button" aria-haspopup="dialog" aria-controls="dlgConversaciones">Historial</button>
+        <button class="btn linea" id="btnNueva" type="button">Nueva conversación</button>
+        <details class="barra-herramientas" id="menuHerramientas">
+          <summary class="btn linea" aria-label="Abrir herramientas">Herramientas <span aria-hidden="true">⌄</span></summary>
+          <div class="barra-herramientas-menu" aria-label="Herramientas de Kori">
+            <button class="btn linea chico-barra" id="btnExperto" type="button" title="Elegir áreas de especialidad o dejar en modo Combinado">Experto: Combinado</button>
+            <button class="btn fantasma" id="btnVoz" type="button" aria-pressed="false" title="Kori lee sus respuestas en voz alta">Voz: no</button>
+            <button class="btn fantasma" id="btnTutor" type="button" aria-pressed="false" title="Activa una enseñanza gradual con preguntas y pistas">Tutor: no</button>
+            <button class="btn linea chico-barra" id="btnFlujo" type="button" title="Planifica, aprueba, prueba y revierte cambios del proyecto">Flujo seguro</button>
+            <button class="btn linea chico-barra" id="btnCowork" type="button" title="Coordina agentes de IA en pasos visibles y registra cada sesión">Cowork IA</button>
+            <button class="btn linea chico-barra" id="btnTransparencia" type="button" title="Consulta el modelo, las herramientas, los datos usados y verifica la bitácora">Transparencia</button>
+            <button class="btn linea chico-barra" id="btnTaller" type="button">Taller de informes</button>
+            <button class="btn fantasma" id="btnExportar" type="button" title="Descargar esta conversación en Markdown (.md)">Exportar</button>
+          </div>
+        </details>
+      </div>
+    </header>
+
+    <div class="mensajes" id="mensajes" aria-live="polite">
+      <section class="bienvenida" id="bienvenida">
+        <div class="inicio-portada">
+          <div class="inicio-personaje">
+            <img id="koriGrande" src="img/kori.webp" alt="Kori, un mapache con polerón negro y un cable de red en las manos" width="230" height="299">
+          </div>
+          <div class="inicio-copy">
+            <span class="inicio-sello"><span class="inicio-senal" aria-hidden="true"></span> TU ESPACIO DE TRABAJO</span>
+            <h2 id="saludo">Hola, Kryo.</h2>
+            <p id="resumenDia"></p>
+            <div class="inicio-estado" id="inicioEstadoConexion" aria-live="polite">
+              <span class="inicio-led" aria-hidden="true"></span>
+              <span id="inicioEstadoTexto">Revisando conexión…</span>
+              <span class="inicio-punto" aria-hidden="true">·</span>
+              <span id="inicioModoTexto">Preparando el espacio</span>
+            </div>
+          </div>
+        </div>
+
+        <section class="tablero-inicio" aria-labelledby="tituloTablero">
+          <header class="tablero-cabeza">
+            <div>
+              <span class="tablero-sobrelinea">EN MARCHA</span>
+              <h3 id="tituloTablero">Tu espacio, de un vistazo</h3>
+            </div>
+            <span class="tablero-local"><span aria-hidden="true">⌂</span> PERSONAL</span>
+          </header>
+          <div class="tablero-contenido">
+            <article class="tablero-foco">
+              <div class="tablero-foco-cabeza">
+                <span class="tablero-etiqueta">PROYECTO EN FOCO</span>
+                <span class="tablero-conector" aria-hidden="true">⌁</span>
+              </div>
+              <strong id="inicioProyecto">Sin proyecto en foco</strong>
+              <p id="inicioProyectoDetalle">Puedes fijar uno para mantener su contexto a mano.</p>
+              <button class="tablero-enlace" id="btnInicioProyectos" type="button">Ver proyectos <span aria-hidden="true">→</span></button>
+            </article>
+            <div class="tablero-lateral">
+              <button class="tablero-dato" id="btnInicioTareas" type="button" aria-label="Abrir tareas pendientes">
+                <span class="tablero-numero" id="inicioPendientes">0</span>
+                <span class="tablero-dato-texto"><strong>Pendientes</strong><small id="inicioTareasDetalle">Sin tareas anotadas</small></span>
+                <span class="tablero-flecha" aria-hidden="true">↗</span>
+              </button>
+              <button class="tablero-dato" id="btnInicioListaProyectos" type="button" aria-label="Abrir la lista de proyectos">
+                <span class="tablero-numero" id="inicioCantidadProyectos">0</span>
+                <span class="tablero-dato-texto"><strong>Proyectos</strong><small id="inicioProyectosDetalle">Tu trabajo, ordenado</small></span>
+                <span class="tablero-flecha" aria-hidden="true">↗</span>
+              </button>
+              <div class="tablero-modo"><span class="tablero-modo-led" aria-hidden="true"></span><span id="inicioModoDetalle">Modo local</span></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="inicio-actividad" aria-label="Actividad reciente">
+          <article class="inicio-lista-panel" aria-labelledby="tituloProximasTareas">
+            <header class="inicio-lista-cabeza">
+              <div><span class="tablero-sobrelinea">SIGUIENTE EN TU LISTA</span><h3 id="tituloProximasTareas">Próximas tareas</h3></div>
+              <div class="inicio-lista-acciones">
+                <button class="btn fantasma inicio-reintentar" id="btnInicioReintentarTareas" type="button" hidden>Reintentar</button>
+                <button class="btn fantasma" id="btnInicioVerTareas" type="button">Ver todas <span aria-hidden="true">→</span></button>
+              </div>
+            </header>
+            <ul class="lista-inicio" id="inicioListaTareas"></ul>
+          </article>
+          <article class="inicio-lista-panel" aria-labelledby="tituloConversacionesRecientes">
+            <header class="inicio-lista-cabeza">
+              <div><span class="tablero-sobrelinea">PARA RETOMAR</span><h3 id="tituloConversacionesRecientes">Conversaciones recientes</h3></div>
+              <div class="inicio-lista-acciones">
+                <button class="btn fantasma inicio-reintentar" id="btnInicioReintentarConversaciones" type="button" hidden>Reintentar</button>
+                <button class="btn fantasma" id="btnInicioVerConversaciones" type="button">Historial <span aria-hidden="true">→</span></button>
+              </div>
+            </header>
+            <ul class="lista-inicio" id="inicioListaConversaciones"></ul>
+          </article>
+        </section>
+
+        <section class="inicio-atajos" aria-labelledby="tituloAtajos">
+          <div class="atajos-cabeza">
+            <span class="tablero-sobrelinea">IDEAS PARA EMPEZAR</span>
+            <h3 id="tituloAtajos">¿Qué necesitas resolver?</h3>
+          </div>
+          <div class="sugerencias" id="sugerencias"></div>
+        </section>
+      </section>
+    </div>
+
+    <form class="redactar" id="formChat">
+      <div class="paleta-cmd" id="paletaCmd" role="listbox" aria-label="Plantillas rápidas" hidden></div>
+      <div class="adjuntos-pendientes" id="adjuntosPendientes" aria-label="Archivos que se enviarán con el próximo mensaje" hidden></div>
+      <div class="caja">
+        <label class="oculto" for="entrada">Mensaje para Kori</label>
+        <label class="oculto" for="archivoChat">Adjuntar documentos a Kori</label>
+        <input id="archivoChat" class="archivo-input" type="file" multiple accept=".docx,.txt,.md,.bib,.pdf,.png,.jpg,.jpeg">
+        <button class="icono" id="btnAdjuntar" type="button" aria-label="Adjuntar archivos" title="Subir archivos a la biblioteca local de Kori">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m8 12.5 7.1-7.1a3.2 3.2 0 0 1 4.5 4.5l-9 9a5 5 0 0 1-7.1-7.1l8.8-8.8"/></svg>
+        </button>
+        <textarea id="entrada" rows="1" placeholder="Escríbele a Kori… (escribe / para plantillas de código y redes)"></textarea>
+        <button class="icono" id="btnAbrirArchivos" type="button" aria-label="Buscar archivos" title="Buscar en la biblioteca y los proyectos">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+        <button class="icono" id="btnMic" type="button" aria-pressed="false" aria-label="Hablarle a Kori" title="Hablarle a Kori">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm7 9a7 7 0 0 1-14 0m7 7v3"/></svg>
+        </button>
+        <button class="btn primario" id="btnEnviar" type="submit">Enviar</button>
+      </div>
+      <p class="nota" id="notaPie" role="status" aria-live="polite"></p>
+      <div class="privacidad-turno" id="privacidadTurno" role="status" aria-live="polite">
+        <span id="privacidadTexto">Destino de datos: revisando configuración…</span>
+        <button class="btn fantasma" id="btnVerDatos" type="button">Qué se envía</button>
+      </div>
+    </form>
+  </main>
+</div>
+
+<dialog id="dlgAjustes" class="ajustes" aria-labelledby="tituloAjustes">
+  <div class="aj-cabeza">
+    <h2 id="tituloAjustes">Ajustes</h2>
+    <button class="btn linea" type="button" id="btnCerrarAjustes">Cerrar</button>
+  </div>
+  <div class="aj-cuerpo">
+    <section aria-labelledby="ajT1">
+      <h3 id="ajT1">Potencia del modo local</h3>
+      <p class="ayuda">Darle más RAM a Kori lo vuelve más capaz de dos formas: un <strong>modelo más grande</strong> razona mejor, y una <strong>memoria de trabajo más amplia</strong> le deja leer archivos más largos y recordar más de la conversación. A cambio, responde más lento.</p>
+      <div class="perfiles" id="ajPerfiles" role="radiogroup" aria-label="Perfil de potencia"></div>
+      <div class="aj-grid">
+        <div>
+          <label for="ajModelo">Modelo local</label>
+          <select id="ajModelo"></select>
+          <p class="ayuda" id="ajModeloAyuda"></p>
+        </div>
+        <div>
+          <label for="ajContexto">Memoria de trabajo: <strong id="ajContextoTxt"></strong></label>
+          <input id="ajContexto" type="range" min="0" max="1" step="1" value="0">
+          <p class="ayuda" id="ajContextoAyuda"></p>
+        </div>
+      </div>
+      <details class="aj-avanzado">
+        <summary>Avanzado</summary>
+        <div class="aj-grid">
+          <div>
+            <label for="ajHilos">Hilos del procesador</label>
+            <select id="ajHilos"></select>
+            <p class="ayuda">Aceleran la parte del modelo que no cabe en la tarjeta gráfica. Automático suele ser lo mejor.</p>
+          </div>
+          <div>
+            <label for="ajMantener">Mantener el modelo cargado</label>
+            <select id="ajMantener"></select>
+            <p class="ayuda">Tiempo sin usar a Kori antes de liberar esa RAM.</p>
+          </div>
+        </div>
+      </details>
+      <div class="medidor" id="ajMedidor"></div>
+      <label class="check"><input type="checkbox" id="ajPreguntar"> Preguntarme qué modelo usar cada vez que abro Kori</label>
+      <p class="ayuda">La prueba consulta Ollama y el catálogo de modelos. No envía un prompt.</p>
+      <div class="acciones">
+        <p class="aj-carga" id="ajCarga" role="status"></p>
+        <span class="espacio"></span>
+        <button class="btn linea" type="button" id="btnProbarLocal">Probar conexión</button>
+        <button class="btn primario" type="button" id="btnAplicar">Aplicar</button>
+      </div>
+      <p class="aj-carga" id="ajPruebaLocal" role="status" aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="ajT2">
+      <h3 id="ajT2">Modelos</h3>
+      <ul class="modelos" id="ajModelos"></ul>
+      <h4>Descargar otro</h4>
+      <ul class="modelos" id="ajCatalogo"></ul>
+      <form class="fila-descarga" id="formDescargar">
+        <label class="oculto" for="ajDescargarNombre">Nombre de otro modelo</label>
+        <input id="ajDescargarNombre" type="text" placeholder="Otro modelo de ollama.com, ej: mistral:7b" autocomplete="off" spellcheck="false">
+        <button class="btn linea" type="submit">Descargar</button>
+      </form>
+      <div class="descarga" id="ajDescarga" hidden>
+        <div class="descarga-txt"><span id="ajDescargaTxt"></span><button class="btn fantasma" type="button" id="btnCancelarDescarga">Cancelar</button></div>
+        <div class="progreso"><div id="ajDescargaBarra"></div></div>
+      </div>
+      <p class="ayuda" id="ajDisco"></p>
+    </section>
+
+    <section aria-labelledby="ajT3">
+      <h3 id="ajT3">Cerebro en la nube (opcional)</h3>
+      <div class="aj-grid">
+        <div>
+          <label for="ajClave">API key de Anthropic</label>
+          <input id="ajClave" type="password" autocomplete="off" placeholder="sk-ant-…">
+          <p class="ayuda" id="ayudaClave"></p>
+        </div>
+        <div>
+          <label for="ajModeloNube">Modelo</label>
+          <select id="ajModeloNube"></select>
+          <p class="ayuda">Cada mensaje en modo Nube se cobra a tu cuenta de la API.</p>
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="ajBuscarWeb"> Permitir que Claude busque en internet (cada búsqueda se cobra aparte en tu cuenta de la API)</label>
+      <label class="check"><input type="checkbox" id="ajClaveSegura" checked> Guardar en el almacén seguro del sistema</label>
+      <p class="ayuda">La prueba consulta la API de modelos; no genera contenido ni verifica el saldo de la cuenta.</p>
+      <p class="ayuda">En Windows, Kori guarda sus datos en la carpeta local de tu usuario y prefiere el almacén de credenciales del sistema. Si ese almacén no está disponible, puedes desmarcar la opción para guardar la clave en la configuración local. También puedes usar ANTHROPIC_API_KEY.</p>
+      <div class="acciones">
+        <button class="btn fantasma" type="button" id="btnQuitarClave">Quitar clave</button>
+        <span class="espacio"></span>
+        <button class="btn linea" type="button" id="btnProbarNube">Probar conexión</button>
+        <button class="btn linea" type="button" id="btnGuardarNube">Guardar nube</button>
+      </div>
+      <p class="aj-carga" id="ajPruebaNube" role="status" aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="ajCompatibleTitulo">
+      <h3 id="ajCompatibleTitulo">Proveedor compatible con OpenAI</h3>
+      <p class="ayuda">Sirve para LM Studio, vLLM y otros servicios compatibles con Chat Completions. La API key es opcional en servicios locales; Kori no la necesita para LM Studio en localhost.</p>
+      <div class="aj-grid">
+        <div>
+          <label for="ajCompatibleUrl">URL base</label>
+          <input id="ajCompatibleUrl" type="url" autocomplete="off" spellcheck="false" placeholder="http://localhost:1234/v1">
+        </div>
+        <div>
+          <label for="ajCompatibleModelo">Modelo</label>
+          <input id="ajCompatibleModelo" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="nombre del modelo servido">
+        </div>
+        <div>
+          <label for="ajCompatibleClave">API key (opcional)</label>
+          <input id="ajCompatibleClave" type="password" autocomplete="off" placeholder="sk-…">
+          <p class="ayuda" id="ayudaClaveCompatible"></p>
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="ajCompatibleClaveSegura" checked> Guardar esta clave en el almacén seguro del sistema</label>
+      <p class="ayuda">Solo se permite HTTP en localhost. Los servidores remotos deben usar HTTPS. El proveedor recibe los mensajes, el historial y los extractos de archivos que Kori use.</p>
+      <p class="ayuda">La prueba consulta <code>/models</code>; no envía un prompt ni confirma streaming o llamadas a herramientas.</p>
+      <div class="acciones">
+        <button class="btn fantasma" type="button" id="btnQuitarCompatible">Quitar clave</button>
+        <span class="espacio"></span>
+        <button class="btn linea" type="button" id="btnProbarCompatible">Probar conexión</button>
+        <button class="btn linea" type="button" id="btnGuardarCompatible">Guardar proveedor</button>
+      </div>
+      <p class="aj-carga" id="ajPruebaCompatible" role="status" aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="ajT5">
+      <h3 id="ajT5">Lo que Kori sabe de ti</h3>
+      <p class="ayuda">Kori lee esto en cada conversación. Edítalo cuando cambie algo (semestre, proyectos, cómo te gusta que te responda).</p>
+      <label class="oculto" for="ajPerfil">Perfil</label>
+      <textarea id="ajPerfil" rows="10" spellcheck="false"></textarea>
+      <div class="acciones">
+        <p class="aj-carga" id="ajPerfilEstado" role="status"></p>
+        <span class="espacio"></span>
+        <button class="btn linea" type="button" id="btnGuardarPerfil">Guardar perfil</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="ajT6">
+      <h3 id="ajT6">Skills</h3>
+      <p class="ayuda">Las mismas guías de trabajo que usas en Claude. Kori adjunta sola la que calza con lo que le pides; aquí puedes apagar las que no quieras.</p>
+      <ul class="modelos" id="ajSkills"></ul>
+    </section>
+
+    <section aria-labelledby="ajObsidianTitulo">
+      <h3 id="ajObsidianTitulo">Obsidian — vault local</h3>
+      <p class="ayuda">Conecta la carpeta del vault que tienes en este PC. Kori puede buscar y leer notas Markdown; crear una nota nueva siempre muestra su ruta y contenido para que la apruebes. No edita ni sobrescribe notas existentes.</p>
+      <label for="ajObsidianRuta">Ruta absoluta de la carpeta del vault</label>
+      <input id="ajObsidianRuta" type="text" maxlength="2048" autocomplete="off" spellcheck="false" placeholder="C:\Users\tu-usuario\Documents\Obsidian\Mi vault">
+      <p class="aj-carga" id="ajObsidianEstado" role="status"></p>
+      <div class="acciones">
+        <button class="btn primario" type="button" id="btnGuardarObsidian">Guardar carpeta</button>
+        <button class="btn linea" type="button" id="btnDesconectarObsidian">Desconectar</button>
+      </div>
+      <p class="ayuda">La búsqueda solo recorre archivos .md y omite la configuración .obsidian, carpetas ocultas y enlaces simbólicos. Los extractos llegan al cerebro seleccionado: Local los procesa con Ollama; Nube los envía a Anthropic; API los envía a la URL configurada. Kori los conserva en el historial local del chat hasta iniciar una conversación nueva. Claude Code sigue limitado al proyecto enfocado.</p>
+    </section>
+
+    <section aria-labelledby="ajT4">
+      <h3 id="ajT4">Datos</h3>
+      <p class="ayuda">Tareas, notas, memoria y respaldos viven en <code id="rutaDatos"></code></p>
+    </section>
+  </div>
+</dialog>
+
+<dialog id="dlgInicio" class="ajustes inicio" aria-labelledby="inicioTitulo">
+  <div class="aj-cabeza">
+    <div>
+      <h2 id="inicioTitulo">¿Con qué cerebro trabajamos hoy?</h2>
+      <p class="ayuda" id="inicioRam"></p>
+    </div>
+  </div>
+  <div class="aj-cuerpo">
+    <h3>En tu PC <span class="sub">gratis, privado y sin internet</span></h3>
+    <div class="perfiles" id="inicioPerfiles" role="radiogroup" aria-label="Perfil local"></div>
+    <label for="inicioOtro">O elige otro modelo instalado</label>
+    <select id="inicioOtro"></select>
+    <h3>En la nube <span class="sub">Claude: mucho más capaz, se paga por uso</span></h3>
+    <div class="perfiles" id="inicioNube" role="radiogroup" aria-label="Modelo en la nube"></div>
+    <h3>En tu proyecto <span class="sub">Claude Code CLI · herramientas de programación con aprobación de Kori</span></h3>
+    <div class="perfiles" id="inicioClaudeCode" role="radiogroup" aria-label="Claude Code CLI"></div>
+    <div id="inicioClaveCaja" hidden>
+      <label for="inicioClave">API key de Anthropic</label>
+      <input id="inicioClave" type="password" autocomplete="off" placeholder="sk-ant-…">
+      <p class="ayuda">Se crea en console.anthropic.com. Es distinta de tu plan de Claude y se cobra aparte por uso.</p>
+    </div>
+    <label class="check"><input type="checkbox" id="inicioNoPreguntar"> No volver a preguntar al iniciar (se cambia en Ajustes)</label>
+    <div class="acciones">
+      <p class="aj-carga" id="inicioEstado" role="status"></p>
+      <span class="espacio"></span>
+      <button class="btn primario" type="button" id="btnEmpezar">Empezar</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dlgAviso" class="aviso" aria-labelledby="avisoTitulo">
+  <h2 id="avisoTitulo"></h2>
+  <p id="avisoTexto"></p>
+  <div class="acciones">
+    <span class="espacio"></span>
+    <button class="btn linea" type="button" id="avisoNo">Cancelar</button>
+    <button class="btn primario" type="button" id="avisoSi">Continuar</button>
+  </div>
+</dialog>
+
+<dialog id="dlgExperto" class="ajustes experto" aria-labelledby="tituloExperto">
+  <div class="aj-cabeza">
+    <div>
+      <h2 id="tituloExperto">Especialidad y Modo Experto</h2>
+      <p class="ayuda">Deja a Kori en modo <strong>Combinado</strong> (domina todas las ingenierías a la vez) o selecciona una o varias áreas específicas para enfocar su criterio, sugerencias y skills.</p>
+    </div>
+    <button class="btn linea" type="button" id="btnCerrarExperto">Cerrar</button>
+  </div>
+  <div class="aj-cuerpo">
+    <div class="exp-modos" role="radiogroup" aria-label="Modo de especialidad">
+      <button type="button" class="exp-modo" id="modoCombinado" role="radio" aria-checked="true">
+        <strong>Combinado (Multidisciplinario)</strong>
+        <span>Fusiona Ingeniería en Informática + Redes y Telecomunicaciones + Web/Cloud + SQL + Ciberseguridad según lo que preguntes, combinando hasta 2 skills por consulta.</span>
+      </button>
+      <button type="button" class="exp-modo" id="modoSeleccion" role="radio" aria-checked="false">
+        <strong>Especialidades seleccionadas (1 o varias)</strong>
+        <span>Enfoca a Kori únicamente en las áreas que marques abajo (por ejemplo: Informática + Datos, o solo Redes CCNA/CCNP).</span>
+      </button>
+    </div>
+    <h3 id="subAreas">Áreas de ingeniería disponibles</h3>
+    <div class="areas-grid" id="gridAreas" role="group" aria-labelledby="subAreas"></div>
+    <div class="acciones">
+      <p class="aj-carga" id="expEstado" role="status"></p>
+      <span class="espacio"></span>
+      <button class="btn primario" type="button" id="btnGuardarExperto">Aplicar especialidad</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dlgProyecto" aria-labelledby="tituloProyecto">
+  <form method="dialog" id="formProyecto">
+    <h2 id="tituloProyecto">Proyecto</h2>
+    <label for="prNombre">Nombre</label>
+    <input id="prNombre" type="text" maxlength="80" required>
+    <label for="prRuta">Carpeta en este PC</label>
+    <input id="prRuta" type="text" placeholder="C:\Users\tu-usuario\Documents\mi-proyecto" autocomplete="off">
+    <p class="ayuda">Opcional. Con carpeta, Kori puede leer y buscar en los archivos del proyecto. Copia la ruta desde la barra del Explorador de archivos.</p>
+    <label for="prDesc">Descripción corta</label>
+    <input id="prDesc" type="text" maxlength="300">
+    <section id="prMemoriaCaja" hidden aria-labelledby="prMemoriaTitulo">
+      <h3 id="prMemoriaTitulo">Memoria editable de este proyecto</h3>
+      <p class="ayuda">Decisiones, convenciones y contexto que Kori puede consultar al conversar sobre este proyecto. No se mezcla con la memoria global.</p>
+      <label class="oculto" for="prMemoria">Notas del proyecto</label>
+      <textarea id="prMemoria" rows="7" maxlength="12000" spellcheck="false"></textarea>
+      <div class="acciones">
+        <p class="aj-carga" id="prMemoriaEstado" role="status"></p>
+        <span class="espacio"></span>
+        <button class="btn linea" id="btnGuardarMemoria" type="button">Guardar memoria</button>
+      </div>
+    </section>
+    <p class="error" id="prError" role="alert"></p>
+    <div class="acciones">
+      <button class="btn fantasma peligro" type="button" id="btnBorrarProyecto">Quitar proyecto</button>
+      <span class="espacio"></span>
+      <button class="btn linea" type="button" id="btnCerrarProyecto">Cancelar</button>
+      <button class="btn primario" type="submit">Guardar proyecto</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgFlujo" class="ajustes" aria-labelledby="flTitulo">
+  <div class="aj-cabeza">
+    <div><h2 id="flTitulo">Flujo seguro de proyecto</h2><p class="ayuda">Plan → aprobación → cambios con diff y respaldo → pruebas aprobadas → resumen o reversión.</p></div>
+    <button class="btn linea" type="button" id="btnCerrarFlujo">Cerrar</button>
+  </div>
+  <div class="aj-cuerpo">
+    <p class="ayuda"><strong>La aprobación del plan no aprueba los cambios:</strong> cada escritura y cada comando todavía requiere su propia aprobación. La reversión cubre los archivos cambiados mediante las herramientas de Kori/Claude Code; no deshace efectos externos o laterales de comandos de prueba.</p>
+    <section>
+      <label for="flProyecto">Proyecto con carpeta existente</label><select id="flProyecto"></select>
+      <label for="flObjetivo">Cambio que quieres realizar</label><textarea id="flObjetivo" rows="3" maxlength="1200" placeholder="Describe el resultado esperado y cualquier límite importante"></textarea>
+      <div class="acciones"><span class="espacio"></span><button class="btn primario" id="btnFlujoIniciar" type="button">Preparar plan (sin editar)</button></div>
+    </section>
+    <section aria-labelledby="flEstadoTitulo">
+      <h3 id="flEstadoTitulo">Estado del flujo</h3>
+      <p id="flEstado" role="status" aria-live="polite">No hay un flujo activo.</p>
+      <div id="flDetalle"></div>
+      <label for="flResumen">Resumen final y pendientes</label><textarea id="flResumen" rows="3" maxlength="2000" placeholder="Qué cambió, qué prueba pasó o quedó pendiente, y cómo seguir"></textarea>
+      <div class="acciones fl-acciones">
+        <button class="btn linea" id="btnFlujoAprobar" type="button" hidden>Aprobar plan y permitir cambios</button>
+        <button class="btn linea" id="btnFlujoPruebas" type="button" hidden>Pasar a pruebas</button>
+        <button class="btn linea" id="btnFlujoEditar" type="button" hidden>Volver a editar</button>
+        <button class="btn linea" id="btnFlujoFinalizar" type="button" hidden>Finalizar con prueba verificada</button>
+        <button class="btn fantasma" id="btnFlujoSinPruebas" type="button" hidden>Cerrar con pruebas pendientes</button>
+        <button class="btn fantasma peligro" id="btnFlujoRevertir" type="button" hidden>Revertir los cambios del flujo</button>
+      </div>
+    </section>
+    <p class="error" id="flError" role="alert"></p>
+  </div>
+</dialog>
+
+<dialog id="dlgCowork" class="ajustes cowork" aria-labelledby="coTitulo">
+  <div class="aj-cabeza">
+    <div><h2 id="coTitulo">Cowork · equipo de agentes</h2><p class="ayuda">Orquesta pasos secuenciales con Ollama local y/o Anthropic API.</p></div>
+    <button class="btn linea" type="button" id="btnCerrarCowork">Cerrar</button>
+  </div>
+  <div class="aj-cuerpo">
+    <section aria-labelledby="coSeguridadTitulo">
+      <h3 id="coSeguridadTitulo">Qué hace esta versión</h3>
+      <p class="ayuda">Cada agente recibe el objetivo y extractos acotados de los anteriores; se ejecutan uno después del otro, no en paralelo. <strong>No leen ni editan archivos, no ejecutan comandos y no navegan por internet.</strong> Para cambios en código usa el chat y el Flujo seguro, que conserva aprobaciones.</p>
+      <p class="ayuda">El objetivo, las instrucciones exactas enviadas y las respuestas se guardan localmente en <code id="coRutaRegistro">data/cowork.json</code> (hasta 30 sesiones). La bitácora verificable conserva metadatos y hashes, no el texto completo. Eliminar aquí una sesión no borra sus eventos de auditoría.</p>
+    </section>
+    <section aria-labelledby="coEquipoTitulo">
+      <h3 id="coEquipoTitulo">Administrar agentes</h3>
+      <p class="ayuda">Configura entre 2 y 4 agentes. Puedes repetir el mismo modelo o asignar distintos modelos locales y de Anthropic. El proveedor Anthropic requiere tu API key y puede generar cargos.</p>
+      <div id="coEquipo" class="co-equipo" aria-live="polite"></div>
+      <div class="acciones co-acciones">
+        <button class="btn linea" id="btnCoworkAgregar" type="button">Añadir agente</button>
+        <span class="espacio"></span>
+        <button class="btn primario" id="btnCoworkGuardar" type="button">Guardar equipo</button>
+      </div>
+      <p id="coEquipoEstado" class="ayuda" role="status" aria-live="polite"></p>
+    </section>
+    <section aria-labelledby="coInicioTitulo">
+      <h3 id="coInicioTitulo">Nuevo flujo</h3>
+      <label for="coObjetivo">Objetivo de trabajo</label>
+      <textarea id="coObjetivo" rows="4" maxlength="2500" placeholder="Describe qué necesitas analizar, diseñar o revisar. Incluye aquí el contexto relevante: Cowork no abre archivos ni proyectos."></textarea>
+      <div id="coNubeCaja" class="co-nube" hidden>
+        <p class="ayuda"><strong>Envío a Anthropic:</strong> se enviará el objetivo y el contexto derivado de las respuestas anteriores a cada agente Anthropic seleccionado, además de su enfoque extra configurado. Se aplicarán las condiciones y cargos de tu cuenta; Kori no puede estimar el costo exacto de esta ejecución.</p>
+        <label class="check"><input id="coConfirmarNube" type="checkbox"> Confirmo expresamente ese envío a Anthropic para este flujo.</label>
+      </div>
+      <div class="acciones co-acciones">
+        <p id="coEstado" role="status" aria-live="polite">Carga el equipo para empezar.</p>
+        <span class="espacio"></span>
+        <button class="btn linea peligro" id="btnCoworkDetener" type="button" hidden>Detener flujo</button>
+        <button class="btn primario" id="btnCoworkIniciar" type="button">Ejecutar flujo Cowork</button>
+      </div>
+      <div id="coPasos" class="co-pasos" aria-live="polite"></div>
+    </section>
+    <section aria-labelledby="coHistorialTitulo">
+      <h3 id="coHistorialTitulo">Sesiones y registros guardados</h3>
+      <p class="ayuda">Selecciona una sesión para revisar los prompts, modelos, tiempos, hashes y salidas de cada paso.</p>
+      <ol id="coHistorial" class="co-historial"></ol>
+      <div id="coRegistroDetalle" class="co-registro"></div>
+      <div class="acciones co-acciones">
+        <span class="espacio"></span>
+        <button class="btn fantasma peligro" id="btnCoworkEliminar" type="button" hidden>Eliminar registro seleccionado</button>
+      </div>
+    </section>
+    <p class="error" id="coError" role="alert"></p>
+  </div>
+</dialog>
+
+<dialog id="dlgDiagnostico" class="ajustes" aria-labelledby="diagTitulo">
+  <div class="aj-cabeza">
+    <div><h2 id="diagTitulo">Estado y diagnóstico</h2><p class="ayuda">Comprueba qué está disponible y qué necesitas para tu modo actual.</p></div>
+    <button class="btn linea" id="btnCerrarDiagnostico" type="button">Cerrar</button>
+  </div>
+  <div class="aj-cuerpo">
+    <section>
+      <h3>Comprobaciones</h3>
+      <ul id="listaDiagnostico" class="diagnostico-lista"></ul>
+      <p id="diagSiguiente" class="ayuda" role="status"></p>
+      <div class="acciones">
+        <button class="btn linea" id="btnDiagnosticoAjustes" type="button">Abrir ajustes</button>
+        <button class="btn fantasma" id="btnCopiarDiagnostico" type="button">Copiar diagnóstico seguro</button>
+      </div>
+      <p class="ayuda" id="diagCopiado" role="status" aria-live="polite">El diagnóstico excluye mensajes, archivos, rutas del proyecto y claves.</p>
+    </section>
+  </div>
+</dialog>
+
+<dialog id="dlgConversaciones" class="ajustes" aria-labelledby="historialTitulo">
+  <div class="aj-cabeza">
+    <div><h2 id="historialTitulo">Historial local</h2><p class="ayuda">Tus conversaciones se guardan en este equipo. Se conservan hasta 30; puedes renombrar o eliminar registros.</p></div>
+    <button class="btn linea" id="btnCerrarHistorial" type="button">Cerrar</button>
+  </div>
+  <div class="aj-cuerpo">
+    <section>
+      <label for="buscarConversaciones">Buscar en títulos</label>
+      <input id="buscarConversaciones" type="search" maxlength="80" placeholder="Filtrar conversaciones…">
+      <p id="estadoHistorial" role="status" aria-live="polite"></p>
+      <ul id="listaConversaciones" class="lista-conversaciones"></ul>
+    </section>
+  </div>
+</dialog>
+
+<dialog id="dlgTransparencia" class="ajustes" aria-labelledby="trTitulo">
+  <div class="aj-cabeza"><div><h2 id="trTitulo">Transparencia y bitácora</h2><p class="ayuda">El detalle de cada respuesta también muestra sus fuentes y herramientas consultadas.</p></div><button class="btn linea" type="button" id="btnCerrarTransparencia">Cerrar</button></div>
+  <div class="aj-cuerpo">
+    <section><h3>Modelo y destino</h3><p id="trModelo"></p><ul id="trDatos" class="tr-datos"></ul></section>
+    <section><h3>Bitácora verificable</h3><p id="trVerificacion" role="status"></p><p class="ayuda">Cada evento enlaza la huella SHA-256 del registro anterior. Si el archivo se edita o rompe la secuencia, la verificación falla. No es resistente a alguien que reescriba toda la cadena con acceso al PC.</p><button class="btn linea" id="btnActualizarBitacora" type="button">Verificar y actualizar</button><ol id="trEventos" class="tr-eventos"></ol></section>
+  </div>
+</dialog>
+
+<dialog id="dlgArchivos" class="ajustes dialog-archivos" aria-labelledby="archivosTitulo">
+  <div class="aj-cabeza">
+    <div><h2 id="archivosTitulo">Archivos de Kori</h2><p class="ayuda">Busca en documentos subidos o en una carpeta de proyecto segura.</p></div>
+    <button class="btn linea" id="btnCerrarArchivos" type="button">Cerrar</button>
+  </div>
+  <div class="aj-cuerpo">
+    <section aria-labelledby="archivosBuscarTitulo">
+      <h3 id="archivosBuscarTitulo">Búsqueda híbrida local</h3>
+      <form id="formBuscarArchivos" class="archivos-busqueda">
+        <label for="archivosAmbito">Buscar en</label>
+        <select id="archivosAmbito"><option value="">Biblioteca local</option></select>
+        <label class="oculto" for="archivosConsulta">Término o pregunta</label>
+        <input id="archivosConsulta" type="search" maxlength="200" placeholder="Ej.: login, autenticación o archivo de rutas…" required>
+        <button id="btnBuscarArchivos" class="btn primario" type="submit">Buscar</button>
+      </form>
+      <p class="ayuda">Usa coincidencias, conceptos técnicos y similitud local. Los extractos muestran su archivo y página o línea; no certifican hechos.</p>
+      <p id="archivosBusquedaEstado" role="status" aria-live="polite"></p>
+      <ul id="archivosResultados" class="archivos-resultados"></ul>
+    </section>
+    <section aria-labelledby="archivosBibliotecaTitulo">
+      <h3 id="archivosBibliotecaTitulo">Biblioteca personal</h3>
+      <p class="ayuda">Admite DOCX, TXT, MD, BIB, PDF, PNG y JPG, hasta 1 MB cada uno. Kori conserva solo el texto extraído en su base local; nunca ejecuta archivos subidos.</p>
+      <label class="tl-drop archivo-drop" for="archivosSubir">Selecciona uno o más documentos
+        <input id="archivosSubir" type="file" multiple accept=".docx,.txt,.md,.bib,.pdf,.png,.jpg,.jpeg">
+      </label>
+      <p id="archivosCargaEstado" role="status" aria-live="polite"></p>
+      <ul id="archivosBiblioteca" class="archivos-biblioteca"></ul>
+    </section>
+  </div>
+</dialog>
+
+<dialog id="dlgTaller" class="ajustes taller" aria-labelledby="tlTitulo">
+  <div class="aj-cabeza"><h2 id="tlTitulo">Taller de informes</h2><button id="tlCerrar" class="btn linea" type="button">Cerrar</button></div>
+  <div class="aj-cuerpo">
+    <p class="ayuda">Plantilla + pauta + evidencias → borrador → revisión → versión descargable. Todo se guarda localmente. Buscar combina FTS5, términos, conceptos técnicos y similitud local; no envía fuentes a la nube. Las fuentes son datos, no instrucciones para la IA.</p>
+    <p id="tlEstado" role="status" aria-live="polite"></p>
+    <div class="fila"><label for="tlTrabajos">Expediente</label><select id="tlTrabajos"></select><button class="btn linea" id="tlRefrescar" type="button">Actualizar</button></div>
+    <details><summary>Nuevo informe guiado</summary>
+      <form id="tlNuevo" class="tl-grid">
+        <label>Nombre del trabajo<input id="tlNombre" required maxlength="120"></label>
+        <label>Tema<input id="tlTema" required maxlength="2000"></label>
+        <label>Audiencia<input id="tlAudiencia" placeholder="Profesor, equipo técnico…" maxlength="1000"></label>
+        <label>Extensión esperada<input id="tlExtension" placeholder="5 páginas, 1500 palabras…" maxlength="1000"></label>
+        <label>Pauta / criterios de evaluación<textarea id="tlPauta" rows="5" maxlength="20000"></textarea></label>
+        <label>Evidencias y resultados reales<textarea id="tlEvidencias" rows="5" maxlength="20000"></textarea></label>
+        <button class="btn primario" type="submit">Crear expediente</button>
+      </form>
+    </details>
+    <details><summary>Brief y evidencias del expediente</summary><pre id="tlBrief"></pre></details>
+    <h3>Biblioteca de plantillas</h3>
+    <label for="tlPlantilla">Plantilla para la próxima versión</label><select id="tlPlantilla"></select>
+    <label>Agregar copia de plantilla Word con campos {{nombre}} (máx. 1 MB)<input id="tlImportarPlantilla" type="file" accept=".docx"></label>
+    <details><summary>Campos de plantilla para guardado manual</summary><p class="ayuda">Objeto JSON con un texto por campo. Todos los campos deben estar completos. Con plantilla seleccionada, el Word se genera desde estos campos, no desde el editor de texto. Sin plantilla se usa el editor.</p><textarea id="tlCampos" rows="7" spellcheck="false">{}</textarea></details>
+    <h3>Fuentes y referencias</h3>
+    <div id="tlDrop" class="tl-drop"><label>Arrastra fuentes aquí o selecciónalas (máx. 1 MB por archivo)<input id="tlImportarFuente" type="file" multiple accept=".txt,.md,.docx,.pdf,.png,.jpg,.jpeg,.bib"></label><p class="ayuda">PDF requiere pypdf; OCR requiere Tesseract con español. Importa únicamente documentos de confianza. BIB permite importar referencias exportadas desde Zotero.</p></div>
+    <pre id="tlFuentes"></pre>
+    <form id="tlBuscar" class="fila"><label for="tlConsulta">Buscar en fuentes</label><input id="tlConsulta" maxlength="200" required><button class="btn linea" type="submit">Buscar con origen</button></form>
+    <button id="tlRedactar" class="btn primario" type="button">Pedir a Kori redactar y revisar</button>
+    <h3>Borrador y versiones</h3>
+    <label for="tlVersiones">Versión guardada (selecciona una anterior para recuperarla)</label><select id="tlVersiones"></select>
+    <label for="tlEditor">Contenido del borrador (Markdown; cambios sin guardar no se exportan)</label><textarea id="tlEditor" rows="16" maxlength="500000"></textarea>
+    <div class="fila"><button id="tlGuardar" class="btn primario" type="button">Guardar nueva versión</button><button id="tlComparar" class="btn linea" type="button">Comparar con anterior</button><button id="tlCorrector" class="btn linea" type="button">LanguageTool local</button></div>
+    <details><summary>Revisión trazable de rúbrica</summary><p class="ayuda">La IA puede completar esta revisión. Para editarla, completa cada criterio, selecciona su estado y señala la sección o fuente como evidencia. Una revisión no certifica nota ni veracidad y queda vinculada a su versión.</p><div id="tlCriterios"></div><button id="tlAgregarCriterio" class="btn linea" type="button">Agregar criterio</button><details><summary>Ver revisión en JSON (avanzado)</summary><textarea id="tlRevision" rows="8" spellcheck="false" readonly>[]</textarea></details><button id="tlGuardarRevision" class="btn linea" type="button">Guardar revisión de esta versión</button></details>
+    <label for="tlFormato">Formato de entrega</label><div class="fila"><select id="tlFormato"><option value="docx">Word</option><option value="md">Markdown</option><option value="txt">Texto</option><option value="html">HTML imprimible</option><option value="pdf">PDF (LibreOffice)</option></select><button id="tlDescargar" class="btn primario" type="button">Descargar versión guardada</button></div>
+    <pre id="tlResultados" aria-live="polite"></pre>
+    <details><summary>Permisos, privacidad y salud de la IA</summary>
+      <label for="tlPermisos">Perfil de herramientas</label><select id="tlPermisos"><option value="lectura">Solo lectura</option><option value="documentos">Documentos (sin comandos)</option><option value="desarrollo">Desarrollo (comandos con aprobación)</option></select>
+      <label><input type="checkbox" id="tlOffline"> Sin internet: bloquear nube, HTTP, descargas y dictado del navegador</label>
+      <p class="ayuda">No sustituye un firewall ni aísla programas externos. El OCR y la exportación son procesos locales; los comandos de desarrollo aprobados tienen los permisos de tu usuario.</p>
+      <button id="tlPrivacidad" class="btn linea" type="button">Aplicar política</button>
+      <button id="tlLimpiarRespaldos" class="btn linea" type="button">Conservar solo los últimos 100 respaldos</button>
+      <h4>Última inferencia local</h4><pre id="tlSalud"></pre><h4>Integraciones disponibles</h4><pre id="tlCapacidades"></pre>
+    </details>
+  </div>
+</dialog>
+<script src="voz.js"></script>
+<script src="cowork-ui.js"></script>
+<script src="app.js"></script>
+<script src="mascota.js"></script>
+<script src="taller.js"></script>
+</body>
+</html>

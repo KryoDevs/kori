@@ -1,0 +1,101 @@
+# Kori
+
+Asistente personal en español con Ollama, Claude y endpoints compatibles con OpenAI. En Windows, la aplicación instalable abre la interfaz web completa en una ventana de escritorio integrada con WebView2; la mascota flotante conserva el modo Picture-in-Picture cuando el motor WebView lo admite. Codex, Claude y otros clientes también pueden consultar Kori mediante su puente MCP de solo lectura.
+
+## Escritorio nativo de Windows
+
+Para generar el instalador, usa Windows con Python 3.10 o posterior y ejecuta:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\build_windows.ps1
+```
+
+Esto prepara `dist\Kori.exe`, `dist\kori-mcp.exe` y los scripts de instalación y desinstalación. La versión única de `version.py` queda incorporada en el servidor local y en los metadatos de ambos ejecutables e instalador. Para instalar por usuario, ejecuta `dist\instalar_kori.ps1` en PowerShell; prepara ambos ejecutables antes de sustituir la versión anterior, crea accesos en Inicio y Escritorio, y no activa el inicio automático. Cierra Kori y las sesiones de Codex/Claude que la estén usando antes de actualizarla. Para desinstalar, usa **Inicio → Kori → Desinstalar Kori**; conserva las conversaciones y los ajustes de `%LOCALAPPDATA%\Kori`. Si tienes Inno Setup Compiler, ejecuta primero este script y después compila `kori-installer.iss` para generar `Kori-Setup.exe`. La compilación descarga dependencias la primera vez.
+
+La mascota flotante incluye una pastilla de estado y una barra rápida para abrir el chat, la biblioteca local o el menú. El chat nativo permite adjuntar documentos y gestionar modelos instalados en Ollama, consultar el progreso de una descarga y cancelar una descarga. **Modelos locales** permite elegir cuál usa Kori; **Biblioteca local** permite importar, buscar y eliminar documentos. Kori extrae el texto localmente y el modelo puede recuperar pasajes al pedírselo. En **Ajustes**, activa **Modo solo local** para bloquear proveedores remotos y herramientas web. Kori es la interfaz y el asistente: Ollama sigue siendo el motor local que ejecuta el modelo y se instala por separado. El chat reutiliza las conversaciones, proveedores y aprobaciones del núcleo actual. Windows usa el almacén de credenciales del sistema cuando está disponible. El historial y la configuración en Windows viven en `%LOCALAPPDATA%\Kori`; si vienes de una carpeta antigua, ejecuta `python kori.py --modelo` una vez desde esa carpeta antes de instalar para migrar los datos y conservar la copia original. `KORI_DATA` permite elegir otra ubicación.
+
+La integración MCP para Codex, Claude y otros agentes ofrece estado, proyectos, tareas, memoria acotada, skills, análisis/búsqueda/lectura limitada de código y comprobaciones de catálogo sin prompts. Los archivos sensibles se bloquean por nombre y el texto pasa por redacción heurística de credenciales comunes; esto no garantiza detectar todos los secretos. No otorga escritura ni ejecución de comandos. Configura `kori-mcp.exe` siguiendo [la guía de conexión](LEEME.md#conectar-codex-claude-y-otros-agentes). Kori también incluye una API interna protegida para su propia interfaz; no expone todavía un servidor público compatible con OpenAI.
+
+La ventana instalable reutiliza la interfaz web completa: chat con respuesta progresiva y trazas de actividad, proyectos, tareas, historial, biblioteca, ajustes, taller de informes, Cowork IA, flujo seguro, transparencia, exportación y tema oscuro. Las respuestas y los adjuntos siguen pasando por el servidor Kori en loopback; la aplicación no necesita abrir una pestaña del navegador. WebView2 permite guardar la apariencia de la interfaz y habilita la descarga de conversaciones. Para usar la mascota flotante, pulsa el botón con el icono de ventana; el runtime de Edge WebView2 debe estar disponible en Windows. Si no se puede crear la ventana integrada, Kori abre la interfaz web en el navegador y mantiene un pequeño panel para controlar el servicio local. Puedes usar Ollama, Claude API, Claude Code o un endpoint compatible con OpenAI como LM Studio/vLLM. **Ajustes → Modo solo local** bloquea Anthropic, Claude Code y herramientas web.
+
+## Ejecutar
+
+Python **3.10+**:
+
+```bash
+python kori.py
+```
+
+En Windows también puedes usar `iniciar_kori.bat`. Para respuestas locales necesitas Ollama y un modelo con soporte de herramientas. El taller manual funciona sin inferencia.
+
+La interfaz recuerda el tema claro u oscuro en el navegador o en la ventana instalada y sigue la apariencia del sistema la primera vez. En el chat puedes cambiarlo desde **Tema oscuro / Tema claro**. La mascota flotante tiene movimiento suave; la interfaz respeta la opción de accesibilidad **Reducir movimiento** del sistema.
+
+## Buscar y adjuntar archivos
+
+En la interfaz web, usa el clip o arrastra hasta cinco archivos (máximo 1 MB cada uno) para extraerlos localmente y adjuntar el texto al siguiente mensaje. El icono de búsqueda permite consultar la biblioteca personal o un proyecto registrado; desde ahí puedes quitar documentos de la biblioteca. Kori conserva el texto extraído localmente, no el archivo original. En Nube o Claude Code, los adjuntos o resultados que uses se envían a Anthropic; consulta la [guía de privacidad y búsqueda](GUIA_TALLER.md#flujos-de-proyecto-aprendizaje-y-transparencia).
+
+## Historial, borradores y diagnóstico
+
+La interfaz web tiene un **Historial** de hasta 30 conversaciones con hasta 200 mensajes cada una; permite buscar títulos, renombrar, reabrir o eliminar. **Nueva conversación** archiva el chat actual en vez de borrarlo. Cada pestaña conserva su propio ID de conversación y sus borradores en `sessionStorage`, por lo que dos pestañas no escriben por accidente en el chat seleccionado por la otra.
+
+En mensajes anteriores aparece **Editar y reenviar**. La corrección crea una rama desde ese turno: conserva intacta la conversación original y sus respuestas posteriores, y vuelve a generar en la rama nueva. Si un turno se interrumpe, Kori recupera el texto y los adjuntos realmente enviados; si ya estabas escribiendo otro borrador, no lo reemplaza y ofrece guardarlo/restaurarlo aparte.
+
+El indicador de estado del panel abre un diagnóstico con los requisitos de Ollama, Anthropic y Claude Code. Si el servidor Kori no responde, el destino de datos figura como **desconocido** y no se atribuye el fallo a Ollama. El diagnóstico solo comprueba que Claude Code CLI está instalado; no verifica autenticación ni sesión. **Copiar diagnóstico seguro** excluye mensajes, archivos, rutas y claves. Bajo el compositor, **Qué se envía** abre el detalle de transparencia.
+
+Las pruebas DOM de estas experiencias también se ejecutan con `npm test` (requiere jsdom de las dependencias del proyecto).
+
+## Revisión de proyectos de software
+
+`analizar_proyecto` detecta lenguajes y toolchains por los manifiestos y archivos del proyecto. Puede validar sintaxis localmente con Python/JSON y, si sus herramientas están instaladas, JavaScript, TypeScript, Go, Rust, PHP, Ruby, Bash y PowerShell. La validación usa parsers; no ejecuta el programa ni instala dependencias. Cuando falta un parser, Kori lo indica en vez de afirmar que el código está correcto.
+
+También propone comandos de prueba, lint o compilación a partir de manifiestos conocidos. Son sugerencias, no ejecuciones: los scripts del proyecto solo se corren si los solicitas mediante el flujo seguro y apruebas la tarjeta de `ejecutar_comando`.
+
+## Obsidian local
+
+Conecta una carpeta de vault desde **Ajustes → Obsidian**. Kori busca y lee notas Markdown locales; crear una nota nueva siempre requiere aprobación con vista previa y no sobrescribe archivos. Consulta la [guía de privacidad y seguridad](LEEME.md#conectar-obsidian).
+
+## Mascota flotante
+
+En la aplicación instalable, pulsa el botón de ventana junto al nombre de Kori para abrir su mascota Picture-in-Picture, que permanece sobre otras aplicaciones mientras el panel esté abierto. Puedes moverla, ponerla a descansar, despertarla y regresar al chat desde su barra. WebView2 requiere el runtime de Microsoft Edge; si falta, Kori abre el mismo panel en tu navegador y muestra un acceso para instalarlo. Consulta [LEEME.md](LEEME.md#mascota-flotante).
+
+## Cowork IA (beta)
+
+El botón **Cowork IA** administra un equipo de 2 a 4 agentes y ejecuta sus pasos secuencialmente. Cada agente puede usar el mismo modelo local de Ollama, otro modelo instalado o Anthropic API. Cowork muestra la entrada, la instrucción, la salida, el modelo, la duración y los hashes de cada paso.
+
+Esta primera versión solo analiza y redacta texto: no lee ni modifica proyectos, no ejecuta comandos, no usa herramientas ni navega. Para cambios reales en archivos, usa el chat y el **Flujo seguro** con sus aprobaciones.
+
+El registro detallado se guarda en `data/cowork.json` (máximo 30 sesiones). Una sesión interrumpida se puede reanudar: los pasos completados se conservan y no se vuelven a ejecutar. Si un paso quedó en curso cuando se perdió la conexión, su resultado es ambiguo; Kori explica que reintentarlo puede duplicar una solicitud/cargo y exige confirmación. Si hay pasos Anthropic por ejecutar, pide consentimiento de envío de nuevo. El objetivo, los enfoques configurados y los aportes previos enviados a esos agentes salen del PC y pueden generar cargos. La bitácora `data/bitacora.jsonl` conserva solo metadatos y hashes; borrar el detalle de una sesión no borra ese evento.
+
+## Taller de informes
+
+En la barra del chat, **Taller de informes** permite:
+
+- Crear expedientes con tema, pauta, evidencias, extensión y audiencia.
+- Importar plantillas Word con campos y fuentes con referencias de origen.
+- Redactar con la IA, revisar criterios, conservar versiones y comparar texto.
+- Descargar Word, Markdown, TXT, HTML y PDF con LibreOffice opcional.
+- Configurar perfiles de permisos y bloqueo de funciones de red.
+
+Los extras PDF, Word avanzado y credenciales del sistema se instalan con:
+
+```bash
+python -m pip install -r requirements-documentos.txt
+```
+
+OCR, PDF de salida y corrección gramatical requieren programas locales adicionales. No se instalan automáticamente ni se garantiza corrección académica sin revisión humana.
+
+## Documentación
+
+- [Guía del taller, seguridad y adaptadores](GUIA_TALLER.md)
+- [Uso general y Windows](LEEME.md)
+- [Auditoría inicial histórica](AUDITORIA_Y_PLAN.md)
+
+## Comprobar
+
+```bash
+python -m unittest discover -s tests -v
+python evaluar_modelo.py --validar
+```
+
+Consulta la guía para análisis estático, cobertura, pruebas generativas y navegador. Los datos personales se guardan en `data/`, excluido de Git. Por defecto el servidor escucha solo en loopback; no lo expongas directamente a internet.

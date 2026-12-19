@@ -1,0 +1,110 @@
+/* Prueba DOM de los paneles de Tutor, memoria de proyecto, flujo y transparencia. */
+const { JSDOM } = require('jsdom');
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const root = path.resolve(__dirname, '..');
+const dom = new JSDOM(fs.readFileSync(path.join(root, 'static/index.html'), 'utf8'), {
+  url: 'http://localhost/', runScripts: 'outside-only',
+});
+const w = dom.window, $ = (id) => w.document.getElementById(id);
+w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+w.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+w.TextDecoder = TextDecoder;
+w.TextEncoder = TextEncoder;
+
+let modoTutor = false;
+let flujo = { activo: false, sesion: null, historial: [] };
+const requests = [];
+const conversacionId = 'a'.repeat(32);
+const proyecto = { id: 'p1', nombre: 'Demo local', ruta: '/tmp/demo', carpeta_ok: true, activo: true };
+const estadoServidor = () => ({
+  sin_internet: false, modo_tutor: modoTutor, cerebro: 'local', usuario: 'Kryo', datos: '/tmp/kori-data',
+  permisos: 'desarrollo', elegir_modelo: false, preguntar_modelo: true, buscar_web: false,
+  local: { ok: true, modelo: 'qwen3:4b-instruct', modelo_presente: true, modelos: ['qwen3:4b-instruct'] },
+  nube: { configurada: false, modelo: 'claude-haiku-5-5', modelos: ['claude-haiku-5-5'] },
+  claude_code: { instalado: false }, proyecto_activo: 'p1', flujo,
+  experto: { etiqueta: 'Combinado', modo: 'combinado', areas: [], catalogo: [] },
+});
+w.fetch = async (url, opts = {}) => {
+  const body = JSON.parse(opts.body || '{}');
+  requests.push([url, body]);
+  if (url === '/api/estado') return { ok: true, json: async () => estadoServidor() };
+  if (url === '/api/proyectos') return { ok: true, json: async () => [proyecto] };
+  if (url === '/api/tareas') return { ok: true, json: async () => [] };
+  if (url.startsWith('/api/conversaciones') && !opts.body) return { ok: true, json: async () => ({
+    activa: conversacionId, ids: [conversacionId], conversaciones: [], retencion: 30,
+  }) };
+  if (url.startsWith('/api/historial')) return { ok: true, json: async () => [] };
+  if (url === '/api/proyecto/memoria?id=p1') return { ok: true, json: async () => ({ texto: 'Usa pytest y mantiene compatibilidad.' }) };
+  if (url === '/api/proyecto/memoria') return { ok: true, json: async () => ({ ok: true }) };
+  if (url === '/api/config') { if (typeof body.modo_tutor === 'boolean') modoTutor = body.modo_tutor; return { ok: true, json: async () => ({ ok: true }) }; }
+  if (url === '/api/bitacora') return { ok: true, json: async () => ({
+    verificacion: { valida: true, eventos: 2, ultimo_hash: 'a'.repeat(64) },
+    eventos: [{ secuencia: 2, accion: 'turno_finalizado', utc: '2026-11-17T12:00:00Z', detalles: { cerebro: 'local' }, hash: 'b'.repeat(64) }],
+  }) };
+  if (url === '/api/flujo' && opts.method !== 'POST') return { ok: true, json: async () => flujo };
+  if (url === '/api/flujo' && body.accion === 'iniciar') {
+    flujo = { activo: true, sesion: { id: 'f1', proyecto_id: 'p1', proyecto: 'Demo local', objetivo: body.objetivo,
+      fase: 'plan', archivos: [], pruebas: [], pruebas_validas: false }, historial: [] };
+    return { ok: true, json: async () => flujo };
+  }
+  if (url === '/api/flujo' && body.accion === 'aprobar_plan') {
+    flujo = { ...flujo, sesion: { ...flujo.sesion, fase: 'implementacion' } };
+    return { ok: true, json: async () => flujo };
+  }
+  if (url === '/api/chat') {
+    const eventos = [
+      { t: 'tok', v: 'Plan: inspeccionar, cambiar y probar.' },
+      { t: 'traza', transparencia: { servicio: 'Ollama local', modelo: 'qwen3:4b-instruct',
+        datos: ['Procesamiento local.'], herramientas: [{ nombre: 'leer_archivo', resultado: 'correcto', argumentos: { ruta: 'app.py' } }],
+        fuentes: [{ tipo: 'archivo', titulo: 'Demo local/app.py · líneas 1–3', ruta: 'app.py' }] } },
+      { t: 'fin' },
+    ];
+    let i = 0;
+    return { ok: true, body: { getReader: () => ({ read: async () => i >= eventos.length
+      ? { done: true } : { done: false, value: new TextEncoder().encode(`${JSON.stringify(eventos[i++])}\n`) } }) } };
+  }
+  return { ok: true, json: async () => ({ ok: true }) };
+};
+w.eval(fs.readFileSync(path.join(root, 'static/voz.js'), 'utf8'));
+w.eval(fs.readFileSync(path.join(root, 'static/app.js'), 'utf8'));
+const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
+
+(async () => {
+  await tick(); await tick();
+
+  $('btnTutor').click(); await tick(); await tick();
+  assert.equal(modoTutor, true);
+  assert.equal($('btnTutor').getAttribute('aria-pressed'), 'true');
+
+  $('listaProyectos').querySelector('button.proyecto').click(); await tick();
+  assert($('dlgProyecto').hasAttribute('open'));
+  assert($('prMemoria').value.includes('pytest'));
+  $('prMemoria').value = 'Usa Python 3.12 y pytest.';
+  $('btnGuardarMemoria').click(); await tick();
+  assert(requests.some(([url, body]) => url === '/api/proyecto/memoria' && body.proyecto_id === 'p1' && body.texto.includes('pytest')));
+
+  $('btnTransparencia').click(); await tick();
+  assert($('trVerificacion').textContent.includes('Cadena válida'));
+  assert($('trEventos').textContent.includes('turno_finalizado'));
+
+  $('btnCerrarTransparencia').click();
+  $('btnFlujo').click(); await tick();
+  $('flProyecto').value = 'p1'; $('flObjetivo').value = 'Agregar validación y pruebas.';
+  $('btnFlujoIniciar').click(); await tick(); await tick(); await tick();
+  assert(requests.some(([url, body]) => url === '/api/flujo' && body.accion === 'iniciar'));
+  assert.equal(flujo.sesion.fase, 'plan');
+  assert(!$('btnFlujoAprobar').hidden);
+  assert($('mensajes').textContent.includes('Fuentes, herramientas y datos'));
+  assert($('mensajes').textContent.includes('Demo local/app.py'));
+
+  $('btnFlujo').click(); await tick();
+  $('btnFlujoAprobar').click(); await tick();
+  assert.equal(flujo.sesion.fase, 'implementacion');
+  assert(!$('btnFlujoPruebas').hidden);
+
+  console.log('OK: Modo Tutor, memoria por proyecto, panel de transparencia, aprobación de plan y fuentes en respuesta.');
+  w.close();
+})().catch((e) => { console.error(e); w.close(); process.exitCode = 1; });

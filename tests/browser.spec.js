@@ -1,0 +1,50 @@
+const { test, expect } = require('@playwright/test');
+test('crear, versionar y descargar un informe real sin modelo', async ({ page }) => {
+  const errores = []; page.on('pageerror', (e) => errores.push(e.message));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Taller de informes', exact: true }).click();
+  await page.getByText('Nuevo informe guiado', { exact: true }).click();
+  await page.locator('#tlNombre').fill('Laboratorio de redes');
+  await page.locator('#tlTema').fill('OSPF');
+  await page.getByRole('button', { name: 'Crear expediente', exact: true }).click();
+  await expect(page.locator('#tlEstado')).toContainText('Expediente creado');
+  await page.locator('#tlEditor').fill('# Informe\n## Introducción\nResultados medidos: dos vecinos.');
+  await page.getByRole('button', { name: 'Guardar nueva versión', exact: true }).click();
+  await expect(page.locator('#tlEstado')).toContainText('Nueva versión guardada');
+  const descarga = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Descargar versión guardada', exact: true }).click();
+  expect((await descarga).suggestedFilename()).toBe('informe.docx');
+  expect(errores).toEqual([]);
+});
+
+test('dashboard con carga real, barra compacta y composición móvil', async ({ page }, testInfo) => {
+  const errores = []; page.on('pageerror', (e) => errores.push(e.message));
+  await page.goto('/');
+  await expect(page.locator('#inicioListaTareas')).toContainText('Todo despejado');
+  await expect(page.locator('#inicioListaConversaciones')).toContainText('Aún no hay conversaciones');
+
+  await page.locator('#tareaTitulo').fill('Revisar el diseño en navegador');
+  await page.locator('#formTarea button[type="submit"]').click();
+  await expect(page.locator('#inicioListaTareas')).toContainText('Revisar el diseño en navegador');
+  await expect(page.locator('#inicioPendientes')).toHaveText('1');
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.screenshot({ path: testInfo.outputPath('dashboard-escritorio.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Tema oscuro', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#btnInicioVerTareas').click();
+  await expect(page.locator('#lado')).toHaveClass(/abierto/);
+  await expect(page.locator('#panelTareas')).toBeVisible();
+  await page.locator('#menuHerramientas summary').click();
+  await expect(page.locator('#menuHerramientas')).toHaveAttribute('open', '');
+  await page.locator('#menuHerramientas #btnTransparencia').click();
+  await expect(page.locator('#menuHerramientas')).not.toHaveAttribute('open', '');
+  await expect(page.locator('#dlgTransparencia')).toBeVisible();
+  await page.locator('#btnCerrarTransparencia').click();
+  await page.screenshot({ path: testInfo.outputPath('dashboard-movil.png'), fullPage: true });
+  const ancho = await page.evaluate(() => ({ documento: document.documentElement.scrollWidth, ventana: window.innerWidth }));
+  expect(ancho.documento).toBeLessThanOrEqual(ancho.ventana);
+  expect(errores).toEqual([]);
+});
