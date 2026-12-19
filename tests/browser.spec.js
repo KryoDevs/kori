@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 test('crear, versionar y descargar un informe real sin modelo', async ({ page }) => {
   const errores = []; page.on('pageerror', (e) => errores.push(e.message));
   await page.goto('/');
+  await page.locator('#menuHerramientas summary').click();
   await page.getByRole('button', { name: 'Taller de informes', exact: true }).click();
   await page.getByText('Nuevo informe guiado', { exact: true }).click();
   await page.locator('#tlNombre').fill('Laboratorio de redes');
@@ -30,7 +31,7 @@ test('dashboard con carga real, barra compacta y composición móvil', async ({ 
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.screenshot({ path: testInfo.outputPath('dashboard-escritorio.png'), fullPage: true });
-  await page.getByRole('button', { name: 'Tema oscuro', exact: true }).click();
+  await page.getByRole('button', { name: 'Cambiar a tema oscuro', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
   await page.setViewportSize({ width: 390, height: 844 });
