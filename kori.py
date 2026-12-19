@@ -6322,6 +6322,8 @@ class Manejador(BaseHTTPRequestHandler):
             valor_url = d["compatible_url"].strip()
             url_anterior = str(compatible.get("url") or "").strip().rstrip("/")
             cambio_url = valor_url.rstrip("/") != url_anterior
+            if cambio_url and os.environ.get("KORI_OPENAI_COMPAT_API_KEY"):
+                raise ErrorHerramienta("Para cambiar de proveedor, elimina primero KORI_OPENAI_COMPAT_API_KEY del entorno y reinicia Kori.")
             # JSON y keyring no forman una transacción conjunta: no cambiar URL y
             # escribir una clave de keyring en el mismo paso podría asociarla a
             # la URL anterior si falla la escritura de config.json.
@@ -6332,8 +6334,6 @@ class Manejador(BaseHTTPRequestHandler):
                 if guardar_segura:
                     raise ErrorHerramienta("Para cambiar la URL con almacén seguro, quita primero la clave anterior, guarda la URL sin clave y luego guarda la clave nueva.")
             if cambio_url and api_key_compatible():
-                if os.environ.get("KORI_OPENAI_COMPAT_API_KEY"):
-                    raise ErrorHerramienta("Para cambiar de proveedor, elimina primero KORI_OPENAI_COMPAT_API_KEY del entorno y reinicia Kori.")
                 if not str(d.get("api_key_compatible") or "").strip() and not (d.get("quitar_clave_compatible") and d.get("api_key_compatible") == ""):
                     raise ErrorHerramienta("Para cambiar la URL, introduce la clave del nuevo proveedor o quita primero la clave compatible guardada.")
             if valor_url:
