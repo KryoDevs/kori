@@ -40,6 +40,9 @@ test('dashboard con carga real, barra compacta y composición móvil', async ({ 
   await page.locator('#btnInicioVerTareas').click();
   await expect(page.locator('#lado')).toHaveClass(/abierto/);
   await expect(page.locator('#panelTareas')).toBeVisible();
+  // El panel lateral cubre la barra: se cierra tocando el área del chat.
+  await page.mouse.click(380, 400);
+  await expect(page.locator('#lado')).not.toHaveClass(/abierto/);
   await page.locator('#menuHerramientas summary').click();
   await expect(page.locator('#menuHerramientas')).toHaveAttribute('open', '');
   await page.locator('#menuHerramientas #btnTransparencia').click();
