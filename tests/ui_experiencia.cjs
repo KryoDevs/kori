@@ -35,6 +35,7 @@ let items = [
 let modo = 'local';
 let falloChat = true;
 let estadoEquipoControl = 'normal', terminarEquipo, llamadasEquipo = 0;
+let generacion = [];
 let resultadoProveedor = { ok: false, conectado: true, modelo_disponible: null, advertencia: true, modelos: [], detalle: 'Router gratuito; disponibilidad no comprobada.' };
 const archivos = [{ id: 'f1', nombre: 'pauta.pdf', paginas: 3, caracteres: 430 }];
 w.sessionStorage.setItem(`kori-borrador-v1:${idActual}`, JSON.stringify({ texto: 'Borrador que debe volver', archivos: ['f1'] }));
@@ -54,6 +55,7 @@ w.fetch = async (url, opts = {}) => {
   const body = JSON.parse(opts.body || '{}');
   if (url === '/api/estado') return respuesta(estadoServidor());
   if (url === '/api/proveedores/probar') return respuesta(resultadoProveedor);
+  if (url === '/api/proveedores/probar-generacion') { generacion.push(body); return respuesta({ ok: true, detalle: 'Respuesta en streaming recibida.' }); }
   if (url === '/api/sistema/resumen') {
     llamadasEquipo++;
     if (estadoEquipoControl === 'esperar') return new Promise((resolve) => { terminarEquipo = resolve; });
@@ -104,6 +106,33 @@ const tick = (n = 2) => new Promise((resolve) => setTimeout(resolve, n * 25));
 (async () => {
   await tick(4);
   assert.equal(estadoServidor().cerebro, 'local');
+  $('ajPresetCompatible').value = 'openrouter';
+  $('ajPresetCompatible').dispatchEvent(new w.Event('change'));
+  assert.equal($('ajObtenerClave').href, 'https://openrouter.ai/settings/keys');
+  assert.equal($('ajObtenerClave').hidden, false);
+  resultadoProveedor = { ok: false, conectado: true, advertencia: true,
+    detalle: 'Falta una API key', modelos: ['openrouter/free', 'proveedor/modelo:free', 'proveedor/pago'] };
+  $('btnProbarCompatible').click(); await tick();
+  assert.equal($('ajListaModelos').options.length, 4);
+  assert($('ajPruebaCompatible').textContent.includes('Falta una API key'));
+  $('ajListaModelos').value = 'proveedor/modelo:free';
+  $('ajListaModelos').dispatchEvent(new w.Event('change'));
+  assert.equal($('ajCompatibleModelo').value, 'proveedor/modelo:free');
+  $('btnProbarGeneracion').click(); await tick();
+  assert($('dlgAviso').open);
+  assert($('avisoTexto').textContent.includes('generar cargos'));
+  $('avisoNo').click(); await tick();
+  assert.equal(generacion.length, 0);
+  $('btnProbarGeneracion').click(); await tick(); $('avisoSi').click(); await tick();
+  assert.equal(generacion.length, 1);
+  assert.equal(generacion[0].confirmar, true);
+  assert.equal(generacion[0].compatible_modelo, 'proveedor/modelo:free');
+  assert.equal($('ajPruebaCompatible').className, 'aj-carga ok');
+  $('ajCompatibleUrl').value = 'https://otro.example/v1';
+  $('ajCompatibleUrl').dispatchEvent(new w.Event('input'));
+  assert.equal($('ajListaModelos').disabled, true);
+  assert.equal($('ajObtenerClave').hidden, true);
+  resultadoProveedor = { ok: false, conectado: true, modelo_disponible: null, advertencia: true, modelos: [], detalle: 'Router gratuito; disponibilidad no comprobada.' };
   $('ajCompatibleUrl').value = 'https://openrouter.ai/api/v1';
   $('ajCompatibleModelo').value = 'openrouter/free';
   $('btnProbarCompatible').click(); await tick();

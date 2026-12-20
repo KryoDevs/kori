@@ -344,6 +344,7 @@
         <option value="gemini">Google Gemini · modelos sujetos a cuota gratuita</option>
         <option value="lmstudio">LM Studio · en este equipo</option>
       </select>
+      <p class="ayuda"><a id="ajObtenerClave" href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer" hidden>Crear una API key en el sitio oficial</a> <span id="ajGuiaProveedor"></span></p>
       <p class="ayuda" id="ajPresetAviso" role="status">Elegir una opción solo rellena los campos: no guarda, no conecta ni cambia de modo. Revisa el modelo, su precio y privacidad. Al cambiar de proveedor, introduce su propia clave o elimina primero la anterior.</p>
       <div class="aj-grid">
         <div>
@@ -360,14 +361,18 @@
           <p class="ayuda" id="ayudaClaveCompatible"></p>
         </div>
       </div>
+      <label for="ajListaModelos">Modelos encontrados en el catálogo</label>
+      <select id="ajListaModelos" disabled><option value="">Usa «Consultar catálogo» para ver modelos</option></select>
+      <p class="ayuda" id="ajListaModelosAyuda">La lista depende del proveedor y puede incluir modelos de pago o que no sean de chat. Verifica precios y capacidades antes de usarlos.</p>
       <label class="check"><input type="checkbox" id="ajCompatibleClaveSegura" checked> Guardar esta clave en el almacén seguro del sistema</label>
       <p class="ayuda">Si desmarcas el almacén seguro, la clave se guarda en texto legible en la configuración local. Solo se permite HTTP en localhost. Los servidores remotos deben usar HTTPS. El proveedor recibe los mensajes, el historial y los extractos de archivos que Kori use.</p>
       <p class="ayuda">Para cambiar de proveedor usando el almacén seguro: quita la clave anterior, guarda la nueva URL sin clave y después guarda la nueva clave.</p>
-      <p class="ayuda">La prueba consulta <code>/models</code>; no envía un prompt ni confirma streaming o llamadas a herramientas.</p>
+      <p class="ayuda">El catálogo no verifica que la clave funcione. «Probar respuesta real» solicita confirmación, envía un mensaje de prueba y puede consumir cuota o generar cargos; no ejecuta herramientas.</p>
       <div class="acciones">
         <button class="btn fantasma" type="button" id="btnQuitarCompatible">Quitar clave</button>
         <span class="espacio"></span>
-        <button class="btn linea" type="button" id="btnProbarCompatible">Probar conexión</button>
+        <button class="btn linea" type="button" id="btnProbarCompatible">Consultar catálogo</button>
+        <button class="btn linea" type="button" id="btnProbarGeneracion">Probar respuesta real</button>
         <button class="btn linea" type="button" id="btnGuardarCompatible">Guardar proveedor</button>
       </div>
       <p class="aj-carga" id="ajPruebaCompatible" role="status" aria-live="polite"></p>

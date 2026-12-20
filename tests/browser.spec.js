@@ -125,3 +125,36 @@ test('preferencias del chat se guardan y se muestran al reabrir ajustes', async 
   await page.locator('#btnGuardarRespuesta').click();
   await expect(page.locator('#ajRespuestaEstado')).toContainText('Preferencias guardadas');
 });
+
+test('proveedor compatible muestra modelos y pide confirmación para generar', async ({ page }) => {
+  let generaciones = 0;
+  await page.route('**/api/proveedores/probar', async (route) => route.fulfill({ json: {
+    ok: false, advertencia: true, detalle: 'Falta una API key',
+    modelos: ['openrouter/free', 'demo/modelo:free', 'demo/pago'],
+  } }));
+  await page.route('**/api/proveedores/probar-generacion', async (route) => {
+    generaciones++;
+    const body = route.request().postDataJSON();
+    expect(body.confirmar).toBe(true);
+    expect(body.compatible_modelo).toBe('demo/modelo:free');
+    await route.fulfill({ json: { ok: true, detalle: 'Respuesta en streaming recibida.' } });
+  });
+  await page.goto('/');
+  await page.locator('#btnAjustes').click();
+  await expect(page.locator('#ajModelo option').first()).toBeAttached();
+  await page.locator('#ajPresetCompatible').selectOption('openrouter');
+  await expect(page.locator('#ajObtenerClave')).toHaveAttribute('href', 'https://openrouter.ai/settings/keys');
+  await expect(page.locator('#ajCompatibleUrl')).toHaveCSS('border-radius', '8px');
+  await page.locator('#btnProbarCompatible').click();
+  await expect(page.locator('#ajPruebaCompatible')).toContainText('Falta una API key');
+  await page.locator('#ajListaModelos').selectOption('demo/modelo:free');
+  await expect(page.locator('#ajCompatibleModelo')).toHaveValue('demo/modelo:free');
+  await page.locator('#btnProbarGeneracion').click();
+  await expect(page.locator('#avisoTexto')).toContainText('generar cargos');
+  await page.locator('#avisoNo').click();
+  expect(generaciones).toBe(0);
+  await page.locator('#btnProbarGeneracion').click();
+  await page.locator('#avisoSi').click();
+  await expect(page.locator('#ajPruebaCompatible')).toContainText('streaming recibida');
+  expect(generaciones).toBe(1);
+});
