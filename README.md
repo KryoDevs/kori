@@ -35,6 +35,8 @@ La interfaz recuerda el tema claro u oscuro en el navegador o en la ventana inst
 
 ## Lectura de pantalla bajo demanda
 
+En **Herramientas → Mover puntero** hay un primer control manual experimental de Windows: muestra las coordenadas antes de una aprobación individual y permite detener durante una espera de cinco segundos. No realiza clics ni escribe y la IA no lo controla; todavía requiere pruebas con una sesión real de Windows. Consulta las advertencias en la [guía](GUIA_USO_Y_APIS.md#movimiento-manual-del-puntero-experimental).
+
 En **Herramientas → Leer pantalla**, elige una ventana o una imagen guardada, revisa la captura y extrae texto con OCR local opcional. No hay captura continua ni envío automático al modelo. Requiere Tesseract con español y la compatibilidad del selector varía según WebView2; consulta la [guía de uso](GUIA_USO_Y_APIS.md#leer-texto-de-la-pantalla-vista-previa-y-ocr-local).
 
 ## Buscar y adjuntar archivos

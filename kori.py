@@ -15,6 +15,7 @@ Uso:  python kori.py            (abre el navegador solo)
 import ast
 import bitacora
 import diagnostico_sistema
+import control_mouse
 import lectura_pantalla
 import voz_local
 import politica_permisos
@@ -6054,7 +6055,25 @@ class Manejador(BaseHTTPRequestHandler):
             return
         try:
             d = self._cuerpo()
-            if ruta == "/api/voz-local/transcribir":
+            if ruta in {"/api/puntero/preparar", "/api/puntero/ejecutar", "/api/puntero/cancelar"}:
+                try:
+                    local = ipaddress.ip_address(self.client_address[0]).is_loopback
+                except ValueError:
+                    local = False
+                if not local:
+                    raise ErrorHerramienta("El control del puntero requiere una conexión local.")
+                if ruta == "/api/puntero/cancelar":
+                    self._json(200, control_mouse.control.cancelar(d.get("id")))
+                else:
+                    def permitir_puntero():
+                        if config().get("permisos", "desarrollo") != "desarrollo":
+                            raise ErrorHerramienta("El puntero requiere el perfil Desarrollo.")
+                    if ruta == "/api/puntero/preparar":
+                        resultado = control_mouse.control.preparar(d.get("x"), d.get("y"), permitir_puntero)
+                    else:
+                        resultado = control_mouse.control.ejecutar(d.get("id"), d.get("confirmar"), permitir_puntero)
+                    self._json(200, resultado)
+            elif ruta == "/api/voz-local/transcribir":
                 try:
                     local = ipaddress.ip_address(self.client_address[0]).is_loopback
                 except ValueError:
@@ -6220,6 +6239,7 @@ class Manejador(BaseHTTPRequestHandler):
                 _cache_info.pop(nombre, None)
                 self._json(200, {"ok": True})
             elif ruta == "/api/apagar":
+                control_mouse.control.cancelar_todos()
                 CONV.detener.set()
                 _COWORK_CANCELAR.set()
                 self._json(200, {"ok": True})

@@ -28,6 +28,96 @@ const api = async (ruta, cuerpo) => {
   return d;
 };
 
+/* Una sola vista previa de movimiento manual; el servidor controla el tiempo y la parada. */
+let punteroPlan = null;
+let punteroRevision = 0;
+function punteroFormulario(bloqueado) {
+  $('punteroX').disabled = bloqueado; $('punteroY').disabled = bloqueado;
+  $('btnPrepararPuntero').disabled = bloqueado;
+}
+async function detenerPuntero() {
+  const plan = punteroPlan;
+  punteroPlan = null;
+  punteroRevision++;
+  $('btnAprobarPuntero').disabled = true;
+  $('btnDetenerPuntero').disabled = true;
+  // No permitir un plan nuevo hasta recibir respuesta de la cancelación.
+  punteroFormulario(true);
+  if (!plan) {
+    punteroFormulario(false);
+    $('punteroEstado').textContent = 'Vista previa descartada.';
+    return;
+  }
+  try {
+    const r = await api('/api/puntero/cancelar', { id: plan.id });
+    $('punteroEstado').textContent = r.cancelado ? 'Operación detenida antes de comenzar.' : 'Ya no había una operación pendiente; verifica el puntero.';
+  } catch {
+    $('punteroEstado').textContent = 'No se pudo confirmar la parada. La operación podría iniciarse; verifica el puntero.';
+  } finally { punteroFormulario(false); }
+}
+$('btnPuntero').addEventListener('click', () => {
+  $('punteroEstado').textContent = '';
+  if (!$('dlgPuntero').open) $('dlgPuntero').showModal();
+});
+$('btnCerrarPuntero').addEventListener('click', () => $('dlgPuntero').close());
+$('dlgPuntero').addEventListener('close', () => { void detenerPuntero(); });
+$('btnDetenerPuntero').addEventListener('click', () => { void detenerPuntero(); });
+$('btnPrepararPuntero').addEventListener('click', async () => {
+  const xs = $('punteroX').value.trim(), ys = $('punteroY').value.trim();
+  if (!/^-?\d+$/.test(xs) || !/^-?\d+$/.test(ys) || !Number.isSafeInteger(Number(xs)) || !Number.isSafeInteger(Number(ys))) {
+    $('punteroEstado').textContent = 'Introduce coordenadas enteras válidas.'; return;
+  }
+  const revision = ++punteroRevision;
+  punteroFormulario(true);
+  $('btnDetenerPuntero').disabled = false;
+  $('punteroEstado').textContent = 'Preparando vista previa; el puntero todavía no se mueve…';
+  try {
+    const r = await api('/api/puntero/preparar', { x: Number(xs), y: Number(ys) });
+    if (revision !== punteroRevision || !$('dlgPuntero').open) {
+      // Incluso una vista previa que llega tarde debe quedar invalidada.
+      try { await api('/api/puntero/cancelar', { id: r.id }); } catch { /* caduca en el servidor */ }
+      return;
+    }
+    punteroPlan = r;
+    const [izq, arriba, ancho, alto] = r.limites;
+    $('punteroEstado').textContent = `Vista previa: mover a (${r.x}, ${r.y}), sin clic ni teclado. Escritorio virtual: X ${izq} a ${izq + ancho - 1}; Y ${arriba} a ${arriba + alto - 1}. Caduca en ${r.vigencia_segundos} segundos.`;
+    $('btnAprobarPuntero').disabled = false;
+  } catch (error) {
+    if (revision === punteroRevision) {
+      $('punteroEstado').textContent = error.message;
+      $('btnDetenerPuntero').disabled = true;
+      punteroFormulario(false);
+    }
+  }
+});
+$('btnAprobarPuntero').addEventListener('click', async () => {
+  const plan = punteroPlan, revision = punteroRevision;
+  if (!plan) return;
+  $('btnAprobarPuntero').disabled = true;
+  $('punteroEstado').textContent = `Aprobado: se solicitará el movimiento a (${plan.x}, ${plan.y}) en ${plan.espera_segundos} segundos. Puedes detenerlo ahora.`;
+  try {
+    const r = await api('/api/puntero/ejecutar', { id: plan.id, confirmar: true });
+    if (revision !== punteroRevision) return;
+    $('punteroEstado').textContent = r.estado === 'cancelado' ? 'Movimiento cancelado.' : `Windows recibió la solicitud de mover a (${r.x}, ${r.y}). Verifica la posición final.`;
+  } catch (error) {
+    if (revision === punteroRevision) {
+      // Si se perdió la respuesta, el servidor podría seguir esperando. Intentar parar.
+      try {
+        const cancelacion = await api('/api/puntero/cancelar', { id: plan.id });
+        if (revision === punteroRevision) $('punteroEstado').textContent = cancelacion.cancelado
+          ? `Error: ${error.message}. Se detuvo la operación pendiente.`
+          : `Error: ${error.message}. La operación ya no estaba pendiente; verifica el puntero.`;
+      } catch {
+        if (revision === punteroRevision) $('punteroEstado').textContent = 'No se pudo confirmar la parada. La operación podría iniciarse; verifica el puntero.';
+      }
+    }
+  } finally {
+    if (revision === punteroRevision) {
+      punteroPlan = null; $('btnDetenerPuntero').disabled = true; punteroFormulario(false);
+    }
+  }
+});
+
 // Si Kori se reinició, la pestaña vieja queda con una llave vencida: se recarga sola una vez.
 function recargarUnaVez() {
   try {

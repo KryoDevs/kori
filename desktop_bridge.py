@@ -73,6 +73,7 @@ class PuenteKori:
             if self._cerrado:
                 return
             self._cerrado = True
+        kori.control_mouse.control.cancelar_todos()
         if kori.CONV:
             kori.CONV.cancelar_confirmaciones()
         self.servidor.shutdown()

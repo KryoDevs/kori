@@ -186,3 +186,34 @@ test('leer pantalla: imagen elegida, OCR simulado y borrador sin envío', async 
   expect(ocr).toBe(1);
   expect(chats).toBe(0);
 });
+
+test('puntero manual: vista previa, parada y aprobación simuladas', async ({ page }) => {
+  let preparaciones = 0, movimientos = 0, paradas = 0;
+  await page.route('**/api/puntero/preparar', async route => {
+    preparaciones++;
+    const { x, y } = route.request().postDataJSON();
+    await route.fulfill({ json: { id: `plan-${preparaciones}`, x, y, limites: [-100, 0, 2020, 1080], espera_segundos: 5, vigencia_segundos: 30 } });
+  });
+  await page.route('**/api/puntero/cancelar', async route => { paradas++; await route.fulfill({ json: { cancelado: true } }); });
+  await page.route('**/api/puntero/ejecutar', async route => {
+    movimientos++;
+    expect(route.request().postDataJSON()).toEqual({ id: 'plan-2', confirmar: true });
+    await route.fulfill({ json: { estado: 'movimiento_solicitado', x: -10, y: 40 } });
+  });
+  await page.goto('/');
+  await page.locator('#menuHerramientas summary').click();
+  await page.locator('#btnPuntero').click();
+  await page.locator('#punteroX').fill('-10');
+  await page.locator('#punteroY').fill('40');
+  await page.locator('#btnPrepararPuntero').click();
+  await expect(page.locator('#punteroEstado')).toContainText('(-10, 40)');
+  expect(movimientos).toBe(0);
+  await page.locator('#btnDetenerPuntero').click();
+  await expect(page.locator('#punteroEstado')).toContainText('detenida');
+  expect(paradas).toBe(1);
+  await page.locator('#btnPrepararPuntero').click();
+  await expect(page.locator('#btnAprobarPuntero')).toBeEnabled();
+  await page.locator('#btnAprobarPuntero').click();
+  await expect(page.locator('#punteroEstado')).toContainText('Windows recibió');
+  expect(movimientos).toBe(1);
+});

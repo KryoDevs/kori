@@ -102,6 +102,7 @@
             <button class="btn linea chico-barra" id="btnFlujo" type="button" title="Planifica, aprueba, prueba y revierte cambios del proyecto">Flujo seguro</button>
             <button class="btn linea chico-barra" id="btnCowork" type="button" title="Coordina agentes de IA en pasos visibles y registra cada sesión">Cowork IA</button>
             <button class="btn linea chico-barra" id="btnDictadoLocal" type="button" aria-haspopup="dialog" aria-controls="dlgDictadoLocal">Dictado local</button>
+            <button class="btn linea chico-barra" id="btnPuntero" type="button" aria-haspopup="dialog" aria-controls="dlgPuntero">Mover puntero</button>
             <button class="btn linea chico-barra" id="btnPantalla" type="button" aria-haspopup="dialog" aria-controls="dlgPantalla">Leer pantalla</button>
             <button class="btn linea chico-barra" id="btnCapacidades" type="button" aria-haspopup="dialog" aria-controls="dlgCapacidades">Permisos y herramientas</button>
             <button class="btn linea chico-barra" id="btnTransparencia" type="button" title="Consulta el modelo, las herramientas, los datos usados y verifica la bitácora">Transparencia</button>
@@ -226,6 +227,18 @@
   </main>
 </div>
 
+<dialog id="dlgPuntero" class="ajustes" aria-labelledby="punteroTitulo">
+  <header class="aj-cabeza"><div><h2 id="punteroTitulo">Movimiento manual del puntero</h2><p>Una acción por aprobación · experimental en Windows</p></div><button class="btn fantasma" type="button" id="btnCerrarPuntero">Cerrar</button></header>
+  <div class="aj-cuerpo">
+    <p class="ayuda">Solo mueve el puntero a coordenadas del escritorio virtual: <strong>no hace clic, no escribe y no lo controla la IA</strong>. Moverlo puede activar efectos al pasar sobre una aplicación. Kori no pulsa botones; si mantienes uno pulsado podría producirse un arrastre. Suéltalos y no los pulses durante el movimiento. Requiere el perfil Desarrollo.</p>
+    <p class="ayuda">Introduce coordenadas enteras de Windows; pueden ser negativas en varios monitores. El escalado, los espacios entre pantallas y las restricciones de Windows pueden alterar el punto final. Practica en un entorno seguro.</p>
+    <div class="aj-grid"><div><label for="punteroX">Coordenada X</label><input id="punteroX" type="number" step="1" value="0"></div><div><label for="punteroY">Coordenada Y</label><input id="punteroY" type="number" step="1" value="0"></div></div>
+    <div class="pantalla-acciones"><button class="btn linea" id="btnPrepararPuntero" type="button">Preparar vista previa</button><button class="btn primario" id="btnAprobarPuntero" type="button" disabled>Aprobar y mover</button><button class="btn linea" id="btnDetenerPuntero" type="button" disabled>Detener</button></div>
+    <p class="ayuda">Al aprobar, Kori espera cinco segundos antes de solicitar el movimiento. Puedes detenerlo durante la espera. Cerrar intenta detenerlo, pero si la conexión falla no garantiza la cancelación. Una acción ya iniciada no se puede detener ni deshacer automáticamente.</p>
+    <p id="punteroEstado" class="aj-carga" role="status" aria-live="polite"></p>
+  </div>
+</dialog>
+
 <dialog id="dlgDictadoLocal" class="ajustes" aria-labelledby="dictadoTitulo">
   <header class="aj-cabeza"><div><h2 id="dictadoTitulo">Dictado local en español</h2><p>Graba solo cuando lo solicites y revisa antes de usar.</p></div><button class="btn fantasma" type="button" id="btnCerrarDictado">Cerrar</button></header>
   <div class="aj-cuerpo">
@@ -244,7 +257,7 @@
 <dialog id="dlgPantalla" class="ajustes pantalla" aria-labelledby="pantallaTitulo">
   <header class="aj-cabeza"><div><h2 id="pantallaTitulo">Leer pantalla</h2><p>Una captura a la vez, solo cuando tú lo pidas.</p></div><button class="btn fantasma" type="button" id="btnCerrarPantalla">Cerrar</button></header>
   <div class="aj-cuerpo">
-    <p class="ayuda">Selecciona una ventana o pantalla y revisa la vista previa. La captura se detiene inmediatamente; no hay grabación continua ni control del ratón. Si la ventana de Kori no permite compartir pantalla, selecciona una captura PNG o JPG guardada por ti.</p>
+    <p class="ayuda">Selecciona una ventana o pantalla y revisa la vista previa. La captura se detiene inmediatamente; no hay grabación continua; esta herramienta no controla el ratón. Si la ventana de Kori no permite compartir pantalla, selecciona una captura PNG o JPG guardada por ti.</p>
     <div class="pantalla-acciones"><button class="btn linea" type="button" id="btnCapturarPantalla">Elegir ventana o pantalla</button><button class="btn linea" type="button" id="btnArchivoPantalla">Abrir captura guardada</button><input id="pantallaArchivo" class="archivo-input" type="file" accept="image/png,image/jpeg"></div>
     <canvas id="pantallaVista" width="1" height="1" hidden aria-label="Vista previa de la captura seleccionada"></canvas>
     <p class="ayuda">Leer texto usa Tesseract instalado en el equipo con idioma español. La imagen se envía al servidor de Kori, que solo acepta esta lectura en conexiones que detecta como locales. OCR usa archivos temporales que se borran al terminar, sin garantía de borrado seguro. Si cierras mientras se procesa, el OCR ya iniciado puede terminar. Revisa contraseñas y datos privados.</p>

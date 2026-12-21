@@ -22,6 +22,12 @@ En **Ajustes → Cómo responde Kori** elige español, inglés, portugués o el 
 
 En **Estado y diagnóstico → Estado del equipo**, consulta una muestra local de memoria y espacio. Puedes activar la actualización cada 10 segundos; se detiene al cerrar el panel o ante un error. No lee archivos, no recopila procesos ni envía estos datos al proveedor; tampoco explica por qué el equipo funciona lento. El panel muestra, cuando existen, tiempos de la última inferencia registrada; no son una medición en directo ni una comparación de rendimiento.
 
+## Movimiento manual del puntero (experimental)
+
+En Windows, **Herramientas → Mover puntero** permite introducir coordenadas enteras del escritorio virtual, revisar una vista previa numérica y aprobar un solo movimiento. Solo funciona con el perfil Desarrollo. La vista previa caduca a los 30 segundos; al aprobar, el servidor espera cinco segundos y ofrece **Detener**. Cerrar el diálogo intenta cancelar, pero si la conexión falla no hay garantía de que la parada llegue. No puede deshacer ni detener una acción que ya comenzó.
+
+No se efectúan clics ni teclas, ni se envían coordenadas o capturas al modelo. Mover el puntero puede activar menús o efectos por proximidad y, si se pulsa un botón a la vez, provocar un arrastre. Kori comprueba los botones justo antes de mover, pero no puede impedir que se pulsen después de esa comprobación. Suéltalos y no los pulses. El escalado, huecos entre monitores y restricciones del sistema pueden afectar la posición final. Prueba primero en un entorno seguro y verifica el resultado. La comprobación de conexión local no identifica clientes remotos detrás de un proxy local. Aún no se ha verificado esta función con una sesión real de Windows/WebView2.
+
 ## Leer texto de la pantalla (vista previa y OCR local)
 
 En **Herramientas → Leer pantalla**, pulsa **Elegir ventana o pantalla** y selecciona qué compartir en el selector del sistema. Kori toma una sola imagen y detiene la captura; no graba continuamente ni maneja el ratón. Si el selector no está disponible en la ventana instalada, guarda una captura PNG o JPG con Windows y usa **Abrir captura guardada**. La compatibilidad de selección depende de WebView2 y del sistema; debe verificarse en la instalación concreta.
