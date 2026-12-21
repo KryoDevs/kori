@@ -61,7 +61,12 @@ function producirAudio() { procesador.onaudioprocess({ inputBuffer: { getChannel
   $('btnDictadoLocal').click(); $('btnGrabarLocal').click(); await tick(); producirAudio();
   demora = true; $('btnDetenerDictado').click(); await tick(); $('btnCerrarDictado').click(); $('btnDictadoLocal').click(); resolverTexto(); await tick();
   assert.equal($('dictadoTexto').value, '', 'se descarta el resultado obsoleto');
+  $('btnGrabarLocal').click(); await tick();
+  Object.defineProperty(w.document, 'hidden', { configurable: true, value: true });
+  w.document.dispatchEvent(new w.Event('visibilitychange')); await tick();
+  assert.equal(paradas, 3, 'la pista se detiene cuando se oculta la ventana');
+  Object.defineProperty(w.document, 'hidden', { configurable: true, value: false });
   permisoPendiente = true; $('btnGrabarLocal').click(); await tick(); $('btnCerrarDictado').click(); resolverPermiso(); await tick();
-  assert.equal(paradas, 3, 'la pista con permiso tardío se detiene');
+  assert.equal(paradas, 4, 'la pista con permiso tardío se detiene');
   console.log('OK: dictado simulado, WAV, revisión, borrador y cancelaciones.'); w.close();
 })().catch(error => { console.error(error); w.close(); process.exitCode = 1; });

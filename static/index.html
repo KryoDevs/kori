@@ -231,7 +231,7 @@
   <div class="aj-cuerpo">
     <p class="ayuda">Requiere whisper.cpp (<code>whisper-cli</code> en PATH) y el modelo multilingüe <code>ggml-base.bin</code> instalado por ti. No se descargan automáticamente. El motor externo debe ser confiable; Kori no aísla sus procesos.</p>
     <p id="dictadoRequisitos" class="aj-carga" role="status" aria-live="polite"></p>
-    <p class="ayuda">El micrófono solo se activa al pulsar Grabar y se detiene al terminar, cerrar o cambiar de ventana. Máximo 20 segundos. El audio se envía al servidor de Kori en una conexión detectada como local; el motor usa temporales que se eliminan al finalizar, sin borrado seguro. Cerrar durante la transcripción no cancela el proceso ya iniciado.</p>
+    <p class="ayuda">El micrófono solo se activa al pulsar Grabar y se detiene al terminar, cerrar el diálogo o cuando la aplicación informa que su ventana está oculta. Máximo 20 segundos. El audio se envía al servidor de Kori en una conexión detectada como local; el motor usa temporales que se eliminan al finalizar, sin borrado seguro. Cerrar durante la transcripción no cancela el proceso ya iniciado.</p>
     <div class="pantalla-acciones"><button class="btn linea" type="button" id="btnGrabarLocal">Grabar</button><button class="btn linea" type="button" id="btnDetenerDictado" disabled>Detener y transcribir</button><button class="btn fantasma" type="button" id="btnCancelarDictado" disabled>Descartar grabación</button></div>
     <p id="dictadoEstado" class="aj-carga" role="status" aria-live="polite"></p>
     <label for="dictadoTexto">Transcripción: revisa y edita antes de usar</label>
