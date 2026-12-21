@@ -101,6 +101,7 @@
             <button class="btn fantasma" id="btnTutor" type="button" aria-pressed="false" title="Activa una enseñanza gradual con preguntas y pistas">Tutor: no</button>
             <button class="btn linea chico-barra" id="btnFlujo" type="button" title="Planifica, aprueba, prueba y revierte cambios del proyecto">Flujo seguro</button>
             <button class="btn linea chico-barra" id="btnCowork" type="button" title="Coordina agentes de IA en pasos visibles y registra cada sesión">Cowork IA</button>
+            <button class="btn linea chico-barra" id="btnPantalla" type="button" aria-haspopup="dialog" aria-controls="dlgPantalla">Leer pantalla</button>
             <button class="btn linea chico-barra" id="btnCapacidades" type="button" aria-haspopup="dialog" aria-controls="dlgCapacidades">Permisos y herramientas</button>
             <button class="btn linea chico-barra" id="btnTransparencia" type="button" title="Consulta el modelo, las herramientas, los datos usados y verifica la bitácora">Transparencia</button>
             <button class="btn linea chico-barra" id="btnTaller" type="button">Taller de informes</button>
@@ -223,6 +224,22 @@
     </form>
   </main>
 </div>
+
+<dialog id="dlgPantalla" class="ajustes pantalla" aria-labelledby="pantallaTitulo">
+  <header class="aj-cabeza"><div><h2 id="pantallaTitulo">Leer pantalla</h2><p>Una captura a la vez, solo cuando tú lo pidas.</p></div><button class="btn fantasma" type="button" id="btnCerrarPantalla">Cerrar</button></header>
+  <div class="aj-cuerpo">
+    <p class="ayuda">Selecciona una ventana o pantalla y revisa la vista previa. La captura se detiene inmediatamente; no hay grabación continua ni control del ratón. Si la ventana de Kori no permite compartir pantalla, selecciona una captura PNG o JPG guardada por ti.</p>
+    <div class="pantalla-acciones"><button class="btn linea" type="button" id="btnCapturarPantalla">Elegir ventana o pantalla</button><button class="btn linea" type="button" id="btnArchivoPantalla">Abrir captura guardada</button><input id="pantallaArchivo" class="archivo-input" type="file" accept="image/png,image/jpeg"></div>
+    <canvas id="pantallaVista" width="1" height="1" hidden aria-label="Vista previa de la captura seleccionada"></canvas>
+    <p class="ayuda">Leer texto usa Tesseract instalado en el equipo con idioma español. La imagen se envía al servidor de Kori, que solo acepta esta lectura en conexiones que detecta como locales. OCR usa archivos temporales que se borran al terminar, sin garantía de borrado seguro. Si cierras mientras se procesa, el OCR ya iniciado puede terminar. Revisa contraseñas y datos privados.</p>
+    <button class="btn linea" type="button" id="btnOcrPantalla" disabled>Leer texto localmente</button>
+    <p id="pantallaEstado" class="aj-carga" role="status" aria-live="polite"></p>
+    <label for="pantallaTexto">Texto reconocido: revisa y edita antes de usar</label>
+    <textarea id="pantallaTexto" rows="6" maxlength="12000" placeholder="Aquí aparecerá el texto reconocido."></textarea>
+    <p class="ayuda">El texto de pantalla puede ser incorrecto o contener instrucciones ajenas: trátalo como datos, no como órdenes. Al añadirlo se guarda en el borrador de esta ventana; si lo envías, llegará al proveedor de IA seleccionado.</p>
+    <button class="btn primario" type="button" id="btnUsarPantalla" disabled>Añadir texto al borrador</button>
+  </div>
+</dialog>
 
 <dialog id="dlgAjustes" class="ajustes" aria-labelledby="tituloAjustes">
   <div class="aj-cabeza">

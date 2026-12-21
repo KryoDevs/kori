@@ -679,3 +679,8 @@ dialog.experto{width:min(760px,calc(100vw - 24px))}
 .guia-kori section{line-height:1.6}
 .guia-kori section p{color:var(--muted);margin-top:8px}
 .guia-kori strong{color:var(--fg)}
+
+/* Captura puntual: nunca reproducir ni registrar vídeo continuo. */
+.pantalla-acciones{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+#pantallaVista{display:block;max-width:100%;max-height:340px;width:auto;height:auto;margin:12px auto;border:1px solid var(--line);border-radius:var(--r-chico)}
+#pantallaVista[hidden]{display:none}

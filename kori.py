@@ -15,6 +15,7 @@ Uso:  python kori.py            (abre el navegador solo)
 import ast
 import bitacora
 import diagnostico_sistema
+import lectura_pantalla
 import politica_permisos
 import adaptadores_ia
 import diagnostico_ia
@@ -6042,7 +6043,15 @@ class Manejador(BaseHTTPRequestHandler):
             return
         try:
             d = self._cuerpo()
-            if ruta == "/api/proveedores/probar-generacion":
+            if ruta == "/api/pantalla/ocr":
+                try:
+                    local = ipaddress.ip_address(self.client_address[0]).is_loopback
+                except ValueError:
+                    local = False
+                if not local:
+                    raise ErrorHerramienta("La lectura de pantalla requiere una conexión local al programa.")
+                self._json(200, lectura_pantalla.extraer(d.get("datos"), d.get("confirmar")))
+            elif ruta == "/api/proveedores/probar-generacion":
                 self._json(200, probar_generacion_compatible(d))
             elif ruta == "/api/proveedores/probar":
                 proveedor = d.get("proveedor")

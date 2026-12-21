@@ -33,6 +33,10 @@ En Windows también puedes usar `iniciar_kori.bat`. Para respuestas locales nece
 
 La interfaz recuerda el tema claro u oscuro en el navegador o en la ventana instalada y sigue la apariencia del sistema la primera vez. En el chat puedes cambiarlo desde **Tema oscuro / Tema claro**. La mascota flotante tiene movimiento suave; la interfaz respeta la opción de accesibilidad **Reducir movimiento** del sistema.
 
+## Lectura de pantalla bajo demanda
+
+En **Herramientas → Leer pantalla**, elige una ventana o una imagen guardada, revisa la captura y extrae texto con OCR local opcional. No hay captura continua ni envío automático al modelo. Requiere Tesseract con español y la compatibilidad del selector varía según WebView2; consulta la [guía de uso](GUIA_USO_Y_APIS.md#leer-texto-de-la-pantalla-vista-previa-y-ocr-local).
+
 ## Buscar y adjuntar archivos
 
 En la interfaz web, usa el clip o arrastra hasta cinco archivos (máximo 1 MB cada uno) para extraerlos localmente y adjuntar el texto al siguiente mensaje. El icono de búsqueda permite consultar la biblioteca personal o un proyecto registrado; desde ahí puedes quitar documentos de la biblioteca. Kori conserva el texto extraído localmente, no el archivo original. En Nube o Claude Code, los adjuntos o resultados que uses se envían a Anthropic; consulta la [guía de privacidad y búsqueda](GUIA_TALLER.md#flujos-de-proyecto-aprendizaje-y-transparencia).

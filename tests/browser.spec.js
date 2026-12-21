@@ -158,3 +158,31 @@ test('proveedor compatible muestra modelos y pide confirmación para generar', a
   await expect(page.locator('#ajPruebaCompatible')).toContainText('streaming recibida');
   expect(generaciones).toBe(1);
 });
+
+test('leer pantalla: imagen elegida, OCR simulado y borrador sin envío', async ({ page }) => {
+  let ocr = 0, chats = 0;
+  await page.route('**/api/pantalla/ocr', async (route) => {
+    ocr++;
+    const body = route.request().postDataJSON();
+    expect(body.confirmar).toBe(true);
+    expect(body.datos.length).toBeGreaterThan(0);
+    await route.fulfill({ json: { texto: 'Texto reconocido de prueba', truncado: false } });
+  });
+  await page.route('**/api/chat', async (route) => { chats++; await route.abort(); });
+  await page.goto('/');
+  await page.locator('#menuHerramientas summary').click();
+  await page.locator('#btnPantalla').click();
+  await expect(page.locator('#dlgPantalla')).toBeVisible();
+  await expect(page.locator('#btnOcrPantalla')).toBeDisabled();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
+  await page.locator('#pantallaArchivo').setInputFiles({ name: 'captura.png', mimeType: 'image/png', buffer: png });
+  await expect(page.locator('#pantallaVista')).toBeVisible();
+  expect(ocr).toBe(0);
+  await page.locator('#btnOcrPantalla').click();
+  await expect(page.locator('#pantallaTexto')).toHaveValue('Texto reconocido de prueba');
+  await page.locator('#btnUsarPantalla').click();
+  await expect(page.locator('#entrada')).toHaveValue(/Texto reconocido de prueba/);
+  await expect(page.locator('#dlgPantalla')).not.toBeVisible();
+  expect(ocr).toBe(1);
+  expect(chats).toBe(0);
+});
