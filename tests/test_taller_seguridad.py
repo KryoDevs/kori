@@ -397,7 +397,8 @@ class TestHTTP(PruebasAisladas):
     def req(self, ruta, datos=None, headers=None):
         hdr = {'X-Kori-Token': kori.TOKEN, **(headers or {})}
         payload = json.dumps(datos).encode() if datos is not None else None
-        return urllib.request.urlopen(urllib.request.Request(self.url + ruta, data=payload, headers=hdr), timeout=5)
+        # Windows CI puede tardar más de 5 s al crear la base de datos del taller.
+        return urllib.request.urlopen(urllib.request.Request(self.url + ruta, data=payload, headers=hdr), timeout=20)
 
     def test_remoto_exige_clave_antes_de_entregar_token(self):
         with patch.object(kori, 'PERMITIR_REMOTO', True), patch.dict(os.environ, {'KORI_CLAVE_REMOTA': 'una-clave-larga-de-prueba'}):
