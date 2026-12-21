@@ -601,16 +601,22 @@ $('pantallaArchivo').addEventListener('change', async () => {
   if (!['image/png', 'image/jpeg'].includes(archivo.type) || archivo.size > 10_000_000) {
     avisoPantalla('Selecciona un PNG o JPG de hasta 10 MB.'); return;
   }
-  let url = '';
   try {
-    url = URL.createObjectURL(archivo);
+    // La política CSP admite data:; no requiere habilitar blob: ni una URL remota.
+    const url = await new Promise((resolve, reject) => {
+      const lector = new FileReader();
+      lector.onload = () => resolve(lector.result);
+      lector.onerror = () => reject(new Error('No se pudo leer el archivo.'));
+      lector.readAsDataURL(archivo);
+    });
+    if (revision !== pantallaRevision || !$('dlgPantalla').open) return;
     const imagen = new Image();
     await new Promise((resolve, reject) => { imagen.onload = resolve; imagen.onerror = () => reject(new Error('Imagen inválida.')); imagen.src = url; });
     if (revision !== pantallaRevision || !$('dlgPantalla').open) return;
     mostrarCaptura(imagen, imagen.naturalWidth, imagen.naturalHeight);
   } catch (error) {
     if (revision === pantallaRevision) avisoPantalla(`No pude abrir la captura: ${error.message}`);
-  } finally { if (url) URL.revokeObjectURL(url); }
+  }
 });
 $('btnOcrPantalla').addEventListener('click', async () => {
   if (!pantallaDatos) return;
