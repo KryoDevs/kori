@@ -80,4 +80,4 @@ jobs:
       - name: Análisis de seguridad (requiere revisión humana de alertas)
         run: |
           python -m pip install bandit
-          python -m bandit -r kori.py documentos.py seguridad.py taller.py adaptadores_ia.py -f txt --exit-zero
+          python -m bandit -r . -x ./node_modules,./tests,./skills -f txt --exit-zero

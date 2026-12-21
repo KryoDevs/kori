@@ -3391,7 +3391,7 @@ def ejecutar_herramienta(nombre, args):
         return False, f"Error: {e}"
     except Exception as e:  # una herramienta nunca debe botar el servidor
         SALUD_IA["errores_herramientas"] += 1
-        return False, f"Error inesperado en {nombre}: {type(e).__name__}: {e}"
+        return False, f"Error inesperado en {nombre} ({type(e).__name__}). No se muestran detalles que podrían contener datos sensibles."
 
 
 # --------------------------------------------------------------------------
@@ -3964,7 +3964,7 @@ def descargar_modelo_nuevo(nombre):
         except urllib.error.HTTPError as e:
             DESCARGA.update(estado="error", error=str(_cuerpo_error(e))[:300])
         except Exception as e:
-            DESCARGA.update(estado="error", error=f"{type(e).__name__}: {e}"[:300])
+            DESCARGA.update(estado="error", error=f"Error inesperado al descargar ({type(e).__name__}).")
         finally:
             DESCARGA["activa"] = False
     threading.Thread(target=tarea, daemon=True).start()
@@ -4083,7 +4083,7 @@ def precalentar(anterior=None, forzar=False):
         except urllib.error.HTTPError as e:
             CARGA.update(estado="error", detalle=traducir_error_ollama(_cuerpo_error(e))[:400])
         except Exception as e:
-            CARGA.update(estado="error", detalle=f"{type(e).__name__}: {e}"[:300])
+            CARGA.update(estado="error", detalle=f"Error inesperado al cargar ({type(e).__name__}).")
     threading.Thread(target=tarea, daemon=True).start()
 
 
@@ -5100,7 +5100,8 @@ def _ejecutar_cowork(sesion, emitir, reanudar=False):
             paso.update(estado="error", fin=cowork.ahora(), duracion_s=round(time.perf_counter() - inicio, 3),
                         salida=salida, salida_caracteres=len(salida),
                         salida_sha256=hashlib.sha256(salida.encode("utf-8")).hexdigest(),
-                        error=f"{type(e).__name__}: {e}"[:1200])
+                        error=(str(e)[:1200] if isinstance(e, (ErrorModelo, ErrorHerramienta))
+                               else f"Error inesperado en Cowork ({type(e).__name__})."))
             sesion.update(estado="error", actualizado=paso["fin"], finalizado=paso["fin"], error=paso["error"])
             error_final = paso["error"]
             try:
@@ -5440,7 +5441,7 @@ class Conversacion:
             except ClienteDesconectado:
                 raise
             except Exception as e:
-                emitir({"t": "error", "v": f"Claude Code falló ({type(e).__name__}: {e}). La conversación quedó guardada."})
+                emitir({"t": "error", "v": f"Claude Code falló ({type(e).__name__}). La conversación quedó guardada; no se muestran detalles sensibles."})
             finally:
                 traza = _info_transparencia(cerebro, herramientas_turno + list(HERRAMIENTAS_WEB_TURNO), fuentes_turno + list(FUENTES_WEB_TURNO))
                 if self.mensajes and self.mensajes[-1].get("role") == "assistant":
@@ -5602,7 +5603,7 @@ class Conversacion:
         except ClienteDesconectado:
             raise
         except Exception as e:
-            emitir({"t": "error", "v": f"Kori tuvo un error interno ({type(e).__name__}: {e}). "
+            emitir({"t": "error", "v": f"Kori tuvo un error interno ({type(e).__name__}). No se muestran detalles sensibles. "
                                        "La conversacion sigue guardada; intenta de nuevo."})
         finally:
             fuentes = fuentes_turno + list(FUENTES_WEB_TURNO)
@@ -6850,7 +6851,7 @@ class Manejador(BaseHTTPRequestHandler):
                 pass
         except Exception as e:
             sesion["estado"] = "error"
-            sesion["error"] = f"{type(e).__name__}: {e}"[:1200]
+            sesion["error"] = f"Error inesperado en Cowork ({type(e).__name__})."
             sesion["actualizado"] = cowork.ahora()
             sesion["finalizado"] = sesion["actualizado"]
             try:
