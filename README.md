@@ -4,7 +4,7 @@ Asistente personal en español con Ollama, Claude y endpoints compatibles con Op
 
 ## Escritorio nativo de Windows
 
-Para generar el instalador, usa Windows con Python 3.10 o posterior y ejecuta:
+Para generar el instalador, usa Windows con Python 3.11 o posterior y ejecuta:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass

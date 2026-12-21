@@ -7,6 +7,12 @@ if (-not (Test-Path -LiteralPath $pythonDesktop)) {
   if ($LASTEXITCODE -ne 0) { throw "No pude preparar el entorno aislado de compilación." }
 }
 
+# Pillow 13 corrige vulnerabilidades conocidas y requiere Python 3.11 o posterior.
+& $pythonDesktop -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
+if ($LASTEXITCODE -ne 0) {
+  throw "La compilación de escritorio requiere Python 3.11 o posterior. Si .venv-desktop usa una versión anterior, recrea ese entorno con Python actualizado."
+}
+
 & $pythonDesktop -m pip install -r requirements-desktop.txt
 if ($LASTEXITCODE -ne 0) { throw "No pude instalar las dependencias de escritorio." }
 

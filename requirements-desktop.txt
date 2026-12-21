@@ -1,5 +1,5 @@
 # Dependencias de la aplicación instalable (WebView2) y del puente MCP para Windows.
-Pillow>=11,<13
+Pillow>=13.0.0,<14
 keyring>=25,<27
 pywebview>=6.2.1,<7
 mcp[cli]>=2,<3

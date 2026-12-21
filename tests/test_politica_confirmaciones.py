@@ -1,4 +1,5 @@
 """Política y autorizaciones: pruebas sin ejecución de acciones sobre el equipo."""
+import subprocess
 import threading
 import time
 import unittest
@@ -39,6 +40,14 @@ class PoliticaTests(unittest.TestCase):
             self.validar('herramienta_desconocida', {}, perfil='desarrollo')
         with patch.object(kori, 'config', return_value={'permisos': 'roto'}):
             self.assertFalse(kori.ejecutar_herramienta('calcular_subred', {'red': '192.168.0.1/24'})[0])
+
+    def test_aprobacion_y_timeout_no_prometen_parada_de_procesos_hijos(self):
+        detalle = kori.detalle_confirmacion('ejecutar_comando', {'comando': 'ejemplo'})
+        self.assertIn('procesos hijos', detalle['aviso'])
+        self.assertIn('Detener el chat no garantiza', detalle['aviso'])
+        with patch.object(kori.subprocess, 'run', side_effect=subprocess.TimeoutExpired('ejemplo', 120)):
+            with self.assertRaisesRegex(ErrorHerramienta, 'procesos hijos podrían seguir'):
+                kori.h_ejecutar_comando({'comando': 'ejemplo'})
 
     def test_documentos_y_sin_internet(self):
         with self.assertRaises(ErrorHerramienta):

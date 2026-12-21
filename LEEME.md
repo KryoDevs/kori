@@ -8,7 +8,7 @@ El análisis de las APIs, el diagnóstico de conexión y la comparación con Oll
 
 ## Instalar Kori para Windows
 
-Desde una copia del proyecto en Windows, con Python 3.10 o posterior, genera los ejecutables:
+Desde una copia del proyecto en Windows, con Python 3.11 o posterior, genera los ejecutables:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass

@@ -20,7 +20,7 @@ npm test
 python evaluar_modelo.py --validar
 ```
 
-Para pruebas reales de navegador instala Chromium y sus dependencias con Playwright y ejecuta `npm run test:browser`; el servidor de pruebas usa un directorio temporal. La compilación de Windows se describe en [LEEME](LEEME.md). CI prueba Windows y empaquetado, pero eso no sustituye probar instalación, mascota, transparencia, escalado y desinstalación en una máquina Windows real. No apuntes pruebas destructivas al perfil o a archivos personales.
+Para pruebas reales de navegador instala Chromium y sus dependencias con Playwright y ejecuta `npm run test:browser`; el servidor de pruebas usa un directorio temporal. La compilación de Windows requiere Python 3.11 o posterior por Pillow 13, aunque el núcleo sigue admitiendo Python 3.10; se describe en [LEEME](LEEME.md). CI prueba Windows y empaquetado, pero eso no sustituye probar instalación, mascota, transparencia, escalado y desinstalación en una máquina Windows real. No apuntes pruebas destructivas al perfil o a archivos personales.
 
 ## API interna y seguridad
 

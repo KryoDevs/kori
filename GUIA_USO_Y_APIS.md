@@ -22,6 +22,10 @@ En **Ajustes → Cómo responde Kori** elige español, inglés, portugués o el 
 
 En **Estado y diagnóstico → Estado del equipo**, consulta una muestra local de memoria y espacio. Puedes activar la actualización cada 10 segundos; se detiene al cerrar el panel o ante un error. No lee archivos, no recopila procesos ni envía estos datos al proveedor; tampoco explica por qué el equipo funciona lento. El panel muestra, cuando existen, tiempos de la última inferencia registrada; no son una medición en directo ni una comparación de rendimiento.
 
+## Detener el chat y comandos aprobados
+
+**Detener** solicita parar la conversación y sus aprobaciones pendientes; no garantiza interrumpir un comando que ya comenzó ni revertir sus efectos. Si un comando supera el límite de 120 segundos, Kori intenta terminar su intérprete principal, pero los procesos hijos pueden continuar. Revisa cada comando antes de aprobarlo: se ejecuta con los permisos de tu usuario, sin sandbox, y puede requerir intervención manual para detener tareas que haya iniciado.
+
 ## Movimiento manual del puntero (experimental)
 
 En Windows, **Herramientas → Mover puntero** permite introducir coordenadas enteras del escritorio virtual, revisar una vista previa numérica y aprobar un solo movimiento. Solo funciona con el perfil Desarrollo. La vista previa caduca a los 30 segundos; al aprobar, el servidor espera cinco segundos y ofrece **Detener**. Cerrar el diálogo intenta cancelar, pero si la conexión falla no hay garantía de que la parada llegue. No puede deshacer ni detener una acción que ya comenzó.

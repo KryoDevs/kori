@@ -2849,7 +2849,8 @@ def h_ejecutar_comando(a):
         r = subprocess.run(args, cwd=carpeta, capture_output=True, timeout=120,
                            stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
-        raise ErrorHerramienta("El comando supero los 120 segundos y se detuvo.")
+        raise ErrorHerramienta("El comando superó los 120 segundos. Se intentó detener el intérprete principal; "
+                               "sus procesos hijos podrían seguir ejecutándose.")
     except OSError as e:
         raise ErrorHerramienta(f"No se pudo ejecutar: {e}")
     salida = r.stdout.decode("utf-8", errors="replace").strip()
@@ -3191,6 +3192,8 @@ def detalle_confirmacion(nombre, args):
         elif nombre == "ejecutar_comando":
             d["riesgos"] = riesgos_de(args.get("comando"))
             d["riesgoso"] = bool(d["riesgos"])
+            d["aviso"] = ("El comando se ejecuta con tus permisos, sin sandbox. Detener el chat no garantiza "
+                          "parar un comando ya iniciado; sus procesos hijos podrían continuar incluso tras el límite de tiempo.")
             if (args.get("proyecto") or "").strip() or proyecto_fijado():
                 raiz = _raiz_proyecto(args)
                 if raiz:
