@@ -16,6 +16,7 @@ import ast
 import bitacora
 import diagnostico_sistema
 import lectura_pantalla
+import voz_local
 import politica_permisos
 import adaptadores_ia
 import diagnostico_ia
@@ -5864,7 +5865,16 @@ class Manejador(BaseHTTPRequestHandler):
         if not self._autorizado():
             self._json(403, {"error": "No autorizado"})
             return
-        if ruta == "/api/estado":
+        if ruta == "/api/voz-local/estado":
+            try:
+                local = ipaddress.ip_address(self.client_address[0]).is_loopback
+            except ValueError:
+                local = False
+            if not local:
+                self._json(403, {"error": "El dictado requiere una conexión local."})
+                return
+            self._json(200, voz_local.estado(DATA))
+        elif ruta == "/api/estado":
             cfg = config()
             compatible = cfg.get("compatible", {})
             try:
@@ -6043,7 +6053,15 @@ class Manejador(BaseHTTPRequestHandler):
             return
         try:
             d = self._cuerpo()
-            if ruta == "/api/pantalla/ocr":
+            if ruta == "/api/voz-local/transcribir":
+                try:
+                    local = ipaddress.ip_address(self.client_address[0]).is_loopback
+                except ValueError:
+                    local = False
+                if not local:
+                    raise ErrorHerramienta("El dictado requiere una conexión local al programa.")
+                self._json(200, voz_local.transcribir(d.get("datos"), d.get("confirmar"), DATA))
+            elif ruta == "/api/pantalla/ocr":
                 try:
                     local = ipaddress.ip_address(self.client_address[0]).is_loopback
                 except ValueError:

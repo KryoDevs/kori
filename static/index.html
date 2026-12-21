@@ -101,6 +101,7 @@
             <button class="btn fantasma" id="btnTutor" type="button" aria-pressed="false" title="Activa una enseñanza gradual con preguntas y pistas">Tutor: no</button>
             <button class="btn linea chico-barra" id="btnFlujo" type="button" title="Planifica, aprueba, prueba y revierte cambios del proyecto">Flujo seguro</button>
             <button class="btn linea chico-barra" id="btnCowork" type="button" title="Coordina agentes de IA en pasos visibles y registra cada sesión">Cowork IA</button>
+            <button class="btn linea chico-barra" id="btnDictadoLocal" type="button" aria-haspopup="dialog" aria-controls="dlgDictadoLocal">Dictado local</button>
             <button class="btn linea chico-barra" id="btnPantalla" type="button" aria-haspopup="dialog" aria-controls="dlgPantalla">Leer pantalla</button>
             <button class="btn linea chico-barra" id="btnCapacidades" type="button" aria-haspopup="dialog" aria-controls="dlgCapacidades">Permisos y herramientas</button>
             <button class="btn linea chico-barra" id="btnTransparencia" type="button" title="Consulta el modelo, las herramientas, los datos usados y verifica la bitácora">Transparencia</button>
@@ -224,6 +225,21 @@
     </form>
   </main>
 </div>
+
+<dialog id="dlgDictadoLocal" class="ajustes" aria-labelledby="dictadoTitulo">
+  <header class="aj-cabeza"><div><h2 id="dictadoTitulo">Dictado local en español</h2><p>Graba solo cuando lo solicites y revisa antes de usar.</p></div><button class="btn fantasma" type="button" id="btnCerrarDictado">Cerrar</button></header>
+  <div class="aj-cuerpo">
+    <p class="ayuda">Requiere whisper.cpp (<code>whisper-cli</code> en PATH) y el modelo multilingüe <code>ggml-base.bin</code> instalado por ti. No se descargan automáticamente. El motor externo debe ser confiable; Kori no aísla sus procesos.</p>
+    <p id="dictadoRequisitos" class="aj-carga" role="status" aria-live="polite"></p>
+    <p class="ayuda">El micrófono solo se activa al pulsar Grabar y se detiene al terminar, cerrar o cambiar de ventana. Máximo 20 segundos. El audio se envía al servidor de Kori en una conexión detectada como local; el motor usa temporales que se eliminan al finalizar, sin borrado seguro. Cerrar durante la transcripción no cancela el proceso ya iniciado.</p>
+    <div class="pantalla-acciones"><button class="btn linea" type="button" id="btnGrabarLocal">Grabar</button><button class="btn linea" type="button" id="btnDetenerDictado" disabled>Detener y transcribir</button><button class="btn fantasma" type="button" id="btnCancelarDictado" disabled>Descartar grabación</button></div>
+    <p id="dictadoEstado" class="aj-carga" role="status" aria-live="polite"></p>
+    <label for="dictadoTexto">Transcripción: revisa y edita antes de usar</label>
+    <textarea id="dictadoTexto" rows="6" maxlength="12000" placeholder="Aquí aparecerá el texto reconocido."></textarea>
+    <p class="ayuda">El reconocimiento puede equivocarse. Al añadir el texto se guarda como borrador; si envías el chat, se enviará al proveedor de IA seleccionado.</p>
+    <button class="btn primario" type="button" id="btnUsarDictado" disabled>Añadir texto al borrador</button>
+  </div>
+</dialog>
 
 <dialog id="dlgPantalla" class="ajustes pantalla" aria-labelledby="pantallaTitulo">
   <header class="aj-cabeza"><div><h2 id="pantallaTitulo">Leer pantalla</h2><p>Una captura a la vez, solo cuando tú lo pidas.</p></div><button class="btn fantasma" type="button" id="btnCerrarPantalla">Cerrar</button></header>

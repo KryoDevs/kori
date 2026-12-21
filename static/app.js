@@ -1493,7 +1493,147 @@ function ponerVoz(si) {
   if (!si) hablar.callar();
 }
 $('btnVoz').addEventListener('click', () => ponerVoz(!estado.voz));
-if (!window.speechSynthesis) $('btnVoz').hidden = true;
+if (!window.speechSynthesis) $('btnVoz').hidden = true;/* Dictado manual: audio acotado y transcripción local; nunca envía el chat. */
+let dictadoRevision = 0;
+let dictadoSesion = null;
+let dictadoConversacion = '';
+function dictadoMensaje(texto) { $('dictadoEstado').textContent = texto; }
+function liberarDictado(sesion) {
+  if (!sesion) return;
+  clearTimeout(sesion.temporizador);
+  if (sesion.procesador) { sesion.procesador.onaudioprocess = null; sesion.procesador.disconnect(); }
+  if (sesion.fuente) sesion.fuente.disconnect();
+  if (sesion.silencio) sesion.silencio.disconnect();
+  if (sesion.stream) sesion.stream.getTracks().forEach((pista) => pista.stop());
+  if (sesion.contexto) sesion.contexto.close().catch(() => {});
+}
+function cancelarDictado() {
+  dictadoRevision++;
+  liberarDictado(dictadoSesion);
+  dictadoSesion = null;
+  $('btnGrabarLocal').disabled = false;
+  $('btnDetenerDictado').disabled = true;
+  $('btnCancelarDictado').disabled = true;
+}
+function limpiarDictado() {
+  cancelarDictado();
+  $('dictadoTexto').value = '';
+  $('dictadoEstado').textContent = '';
+  $('dictadoRequisitos').textContent = '';
+  $('btnUsarDictado').disabled = true;
+}
+function wavDictado(sesion) {
+  const muestras = new Float32Array(sesion.total);
+  let offset = 0;
+  for (const parte of sesion.partes) { muestras.set(parte, offset); offset += parte.length; }
+  const cantidad = Math.min(320000, Math.floor(muestras.length * 16000 / sesion.frecuencia));
+  if (cantidad < 1600) throw new Error('La grabación es demasiado corta. Habla al menos una décima de segundo.');
+  const bytes = new Uint8Array(44 + cantidad * 2);
+  const vista = new DataView(bytes.buffer);
+  const texto = (pos, valor) => { for (let i = 0; i < valor.length; i++) vista.setUint8(pos + i, valor.charCodeAt(i)); };
+  texto(0, 'RIFF'); vista.setUint32(4, bytes.length - 8, true); texto(8, 'WAVE'); texto(12, 'fmt ');
+  vista.setUint32(16, 16, true); vista.setUint16(20, 1, true); vista.setUint16(22, 1, true);
+  vista.setUint32(24, 16000, true); vista.setUint32(28, 32000, true); vista.setUint16(32, 2, true);
+  vista.setUint16(34, 16, true); texto(36, 'data'); vista.setUint32(40, cantidad * 2, true);
+  for (let i = 0; i < cantidad; i++) {
+    const posicion = i * sesion.frecuencia / 16000;
+    const inicial = Math.floor(posicion), fraccion = posicion - inicial;
+    const valor = Math.max(-1, Math.min(1, muestras[inicial] * (1 - fraccion) + (muestras[inicial + 1] ?? muestras[inicial]) * fraccion));
+    vista.setInt16(44 + i * 2, valor < 0 ? valor * 32768 : valor * 32767, true);
+  }
+  let binario = '';
+  for (let i = 0; i < bytes.length; i += 8192) binario += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binario);
+}
+$('btnDictadoLocal').addEventListener('click', async () => {
+  limpiarDictado();
+  const revision = dictadoRevision;
+  dictadoConversacion = estado.conversacionId;
+  if (!$('dlgDictadoLocal').open) $('dlgDictadoLocal').showModal();
+  $('dictadoRequisitos').textContent = 'Comprobando componentes locales…';
+  try {
+    const r = await api('/api/voz-local/estado');
+    if (revision !== dictadoRevision || !$('dlgDictadoLocal').open) return;
+    $('dictadoRequisitos').textContent = `Motor: ${r.motor ? 'encontrado' : 'no encontrado'} · Modelo: ${r.modelo ? 'encontrado' : 'no encontrado'}. Ubicación: ${r.ruta_modelo || 'carpeta whisper de Kori'}.`;
+  } catch (error) { if (revision === dictadoRevision) $('dictadoRequisitos').textContent = error.message; }
+});
+$('btnCerrarDictado').addEventListener('click', () => $('dlgDictadoLocal').close());
+$('dlgDictadoLocal').addEventListener('close', limpiarDictado);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && $('dlgDictadoLocal').open) { cancelarDictado(); dictadoMensaje('Dictado detenido al ocultar la ventana.'); }
+});
+$('btnGrabarLocal').addEventListener('click', async () => {
+  cancelarDictado();
+  const revision = dictadoRevision;
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!navigator.mediaDevices?.getUserMedia || !Audio) { dictadoMensaje('El micrófono o Web Audio no están disponibles en esta ventana.'); return; }
+  $('btnGrabarLocal').disabled = true;
+  $('dictadoTexto').value = '';
+  $('btnUsarDictado').disabled = true;
+  dictadoMensaje('Solicitando permiso del micrófono…');
+  let stream = null;
+  let sesion = null;
+  try {
+    hablar.callar();
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    if (revision !== dictadoRevision || !$('dlgDictadoLocal').open || document.hidden) { stream.getTracks().forEach((p) => p.stop()); return; }
+    const contexto = new Audio();
+    sesion = { stream, contexto, partes: [], total: 0, frecuencia: contexto.sampleRate };
+    dictadoSesion = sesion;
+    await contexto.resume();
+    if (revision !== dictadoRevision || !$('dlgDictadoLocal').open || document.hidden) return;
+    sesion.fuente = contexto.createMediaStreamSource(stream);
+    sesion.procesador = contexto.createScriptProcessor(4096, 1, 1);
+    sesion.silencio = contexto.createGain();
+    sesion.silencio.gain.value = 0;
+    sesion.procesador.onaudioprocess = (evento) => {
+      if (dictadoSesion !== sesion) return;
+      const datos = evento.inputBuffer.getChannelData(0);
+      const disponibles = Math.max(0, Math.floor(sesion.frecuencia * 20) - sesion.total);
+      const parte = datos.slice(0, disponibles);
+      if (parte.length) { sesion.partes.push(parte); sesion.total += parte.length; }
+      if (!disponibles || sesion.total >= Math.floor(sesion.frecuencia * 20)) $('btnDetenerDictado').click();
+    };
+    sesion.fuente.connect(sesion.procesador); sesion.procesador.connect(sesion.silencio); sesion.silencio.connect(contexto.destination);
+    sesion.temporizador = setTimeout(() => { if (dictadoSesion === sesion) $('btnDetenerDictado').click(); }, 20000);
+    $('btnDetenerDictado').disabled = false; $('btnCancelarDictado').disabled = false;
+    dictadoMensaje('Grabando. Pulsa Detener y transcribir; se detiene a los 20 segundos.');
+  } catch (error) {
+    if (dictadoSesion === sesion) dictadoSesion = null;
+    if (sesion) liberarDictado(sesion); else if (stream) stream.getTracks().forEach((p) => p.stop());
+    if (revision === dictadoRevision) { $('btnGrabarLocal').disabled = false; dictadoMensaje(`No pude iniciar el micrófono: ${error.message || 'permiso denegado'}.`); }
+  }
+});
+$('btnCancelarDictado').addEventListener('click', () => { cancelarDictado(); dictadoMensaje('Grabación descartada.'); });
+$('btnDetenerDictado').addEventListener('click', async () => {
+  const sesion = dictadoSesion;
+  if (!sesion) return;
+  const revision = dictadoRevision;
+  dictadoSesion = null;
+  liberarDictado(sesion);
+  $('btnDetenerDictado').disabled = true; $('btnCancelarDictado').disabled = true;
+  dictadoMensaje('Transcribiendo localmente; puede tardar hasta dos minutos…');
+  try {
+    const datos = wavDictado(sesion);
+    const r = await api('/api/voz-local/transcribir', { datos, confirmar: true });
+    if (revision !== dictadoRevision || !$('dlgDictadoLocal').open) return;
+    $('dictadoTexto').value = typeof r.texto === 'string' ? r.texto.slice(0, 12000) : '';
+    $('btnUsarDictado').disabled = !$('dictadoTexto').value.trim();
+    dictadoMensaje(r.truncado ? 'Texto recortado; revisa antes de usar.' : r.texto ? 'Transcripción lista; revisa antes de usar.' : 'No se detectó texto.');
+  } catch (error) { if (revision === dictadoRevision) dictadoMensaje(error.message); }
+  finally { if (revision === dictadoRevision) $('btnGrabarLocal').disabled = false; }
+});
+$('dictadoTexto').addEventListener('input', () => { $('btnUsarDictado').disabled = !$('dictadoTexto').value.trim(); });
+$('btnUsarDictado').addEventListener('click', () => {
+  const texto = $('dictadoTexto').value.trim();
+  if (!texto) return;
+  if (dictadoConversacion !== estado.conversacionId) { dictadoMensaje('La conversación cambió. Cierra y vuelve a abrir el dictado.'); return; }
+  entrada.value += `${entrada.value.trim() ? ' ' : ''}${texto}`;
+  entrada.dispatchEvent(new Event('input', { bubbles: true }));
+  $('dlgDictadoLocal').close();
+  entrada.focus();
+});
+
 
 const Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition;
 const btnMic = $('btnMic');
