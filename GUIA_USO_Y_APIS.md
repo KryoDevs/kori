@@ -22,6 +22,10 @@ En **Ajustes → Cómo responde Kori** elige español, inglés, portugués o el 
 
 En **Estado y diagnóstico → Estado del equipo**, consulta una muestra local de memoria y espacio. Puedes activar la actualización cada 10 segundos; se detiene al cerrar el panel o ante un error. No lee archivos, no recopila procesos ni envía estos datos al proveedor; tampoco explica por qué el equipo funciona lento. El panel muestra, cuando existen, tiempos de la última inferencia registrada; no son una medición en directo ni una comparación de rendimiento.
 
+## Consultas de Git desde el chat
+
+Git puede ejecutar programas configurados por un repositorio incluso durante una consulta de diferencias. Por eso Kori muestra la carpeta y pide aprobación individual antes de consultar Git; usa solamente repositorios y ejecutables Git de confianza. Esta acción exige el perfil Desarrollo, está bloqueada en modo sin internet y durante un flujo seguro de proyecto. Kori desactiva algunas extensiones, pero aún pueden ejecutarse filtros del repositorio: no es un sandbox. La aprobación se vincula a la carpeta resuelta, no congela toda la configuración ni evita cambios simultáneos. Al rechazarla, la consulta no se ejecuta. Para ver diferencias hay que indicar un archivo concreto; se bloquean nombres sensibles, carpetas ocultas y datos internos, y se muestran nombres de remotos sin URL. Estas restricciones no detectan todos los secretos: el resultado puede contener información confidencial y enviarse al proveedor seleccionado.
+
 ## Detener el chat y comandos aprobados
 
 **Detener** solicita parar la conversación y sus aprobaciones pendientes; no garantiza interrumpir un comando que ya comenzó ni revertir sus efectos. Si un comando supera el límite de 120 segundos, Kori intenta terminar su intérprete principal, pero los procesos hijos pueden continuar. Revisa cada comando antes de aprobarlo: se ejecuta con los permisos de tu usuario, sin sandbox, y puede requerir intervención manual para detener tareas que haya iniciado.

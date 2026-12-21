@@ -129,6 +129,47 @@ class TestRegresiones(PruebasAisladas):
                 self.assertEqual(ejecutar.call_count, int(aceptada))
                 self.assertEqual(conv.pendientes, {})
 
+    def test_git_rechazado_no_ejecuta_herramienta(self):
+        proyecto = {'id': 'git1', 'nombre': 'Git temporal', 'ruta': str(self.dir)}
+        kori.guardar_json('proyectos.json', [proyecto])
+        conv = kori.Conversacion()
+        llamada = {'id': 'git-consulta', 'name': 'estado_git',
+                   'args': {'proyecto': 'git1', 'detalle': 'diff'}}
+        eventos = []
+        def emitir(evento):
+            eventos.append(evento)
+            if evento.get('t') == 'herr' and evento.get('confirmar'):
+                self.assertIn('filtros', evento['detalle']['aviso'])
+                self.assertEqual(evento['detalle']['carpeta'], str(self.dir.resolve()))
+                self.assertTrue(conv.responder_confirmacion(evento['confirmacion_id'], False))
+        with patch('kori.modelo_local', side_effect=[('', [llamada]), ('Terminado.', [])]), \
+                patch('kori.ejecutar_herramienta') as ejecutar:
+            conv.conversar('Revisa git', 'local', emitir)
+        self.assertTrue(any(evento.get('confirmar') for evento in eventos))
+        ejecutar.assert_not_called()
+
+    def test_git_cambio_de_proyecto_durante_aprobacion_no_ejecuta(self):
+        a, b = self.dir / 'proyecto-a', self.dir / 'proyecto-b'
+        a.mkdir()
+        b.mkdir()
+        kori.guardar_json('proyectos.json', [{'id': 'a', 'nombre': 'A', 'ruta': str(a)},
+                                             {'id': 'b', 'nombre': 'B', 'ruta': str(b)}])
+        self.config(proyecto_activo='a')
+        conv = kori.Conversacion()
+        llamada = {'id': 'git-consulta', 'name': 'estado_git', 'args': {'detalle': 'resumen'}}
+        def emitir(evento):
+            if evento.get('t') == 'herr' and evento.get('confirmar'):
+                self.assertEqual(evento['detalle']['carpeta'], str(a.resolve()))
+                self.config(proyecto_activo='b')
+                self.assertTrue(conv.responder_confirmacion(evento['confirmacion_id'], True))
+        with patch('kori.modelo_local', side_effect=[('', [llamada]), ('Terminado.', [])]), \
+                patch('kori.ejecutar_herramienta') as ejecutar:
+            conv.conversar('Revisa git', 'local', emitir)
+        ejecutar.assert_not_called()
+        salidas = [m for m in conv.mensajes if m['role'] == 'tool']
+        self.assertFalse(salidas[-1]['ok'])
+        self.assertIn('cambió', salidas[-1]['content'])
+
     def test_perfil_revocado_durante_aprobacion_bloquea_escritura(self):
         archivo = self.dir / 'salida.txt'
         archivo.write_text('original', encoding='utf-8')

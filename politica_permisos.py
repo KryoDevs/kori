@@ -3,7 +3,7 @@ from errores import ErrorHerramienta
 
 PERFILES = frozenset({'lectura', 'documentos', 'desarrollo'})
 TALLER_LECTURA = frozenset({'listar', 'abrir', 'buscar', 'fuente', 'contenido', 'comparar', 'salud', 'gramatica', 'descargar'})
-ACCIONES_SIN_INTERNET = frozenset({'probar_http', 'ejecutar_comando', 'abrir', 'probar_conexion', 'diagnosticar_red'})
+ACCIONES_SIN_INTERNET = frozenset({'probar_http', 'ejecutar_comando', 'abrir', 'probar_conexion', 'diagnosticar_red', 'estado_git'})
 
 
 def http_mutante(args):
@@ -35,7 +35,7 @@ def validar(nombre, args, *, perfil, sin_internet, catalogo, confirmables, cambi
         raise ErrorHerramienta('Solo lectura: petición HTTP mutante o privada bloqueada.')
     if perfil == 'lectura' and (mutacion or nombre in {'ejecutar_comando', 'abrir'}):
         raise ErrorHerramienta('El perfil de solo lectura bloquea esta acción.')
-    if perfil == 'documentos' and nombre in {'ejecutar_comando', 'probar_http', 'abrir'}:
-        raise ErrorHerramienta('El perfil documentos no permite comandos, HTTP ni abrir programas.')
+    if perfil == 'documentos' and nombre in {'ejecutar_comando', 'probar_http', 'abrir', 'estado_git'}:
+        raise ErrorHerramienta('El perfil documentos no permite comandos, Git, HTTP ni abrir programas.')
     if sin_internet and nombre in ACCIONES_SIN_INTERNET:
-        raise ErrorHerramienta('HTTP desactivado en modo sin internet.')
+        raise ErrorHerramienta('Esta acción está desactivada en modo sin internet.')

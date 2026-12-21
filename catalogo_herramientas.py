@@ -257,12 +257,14 @@ def crear_catalogo(manejadores, es_windows):
         "estado_git": (
             h_estado_git,
             _p(
-                "Inspecciona en modo solo lectura el repositorio Git de un proyecto: rama, cambios pendientes, ultimos commits, "
-                "diff o remotos. No necesita aprobacion.",
+                "Inspecciona un repositorio Git: rama, cambios, historial o remotos. Pide aprobación: "
+                "Git puede ejecutar filtros o programas definidos por el repositorio; los resultados pueden contener secretos "
+                "y enviarse al proveedor. El diff requiere un archivo concreto no sensible. Solo con perfil Desarrollo, "
+                "fuera del modo sin internet y fuera de un flujo seguro de proyecto.",
                 {
                     "proyecto": {**S, "description": "Nombre del proyecto (opcional si hay uno en foco)"},
                     "detalle": {"type": "string", "enum": ["resumen", "diff", "log", "ramas"]},
-                    "archivo": {**S, "description": "Opcional: archivo especifico cuando detalle='diff'"},
+                    "archivo": {**S, "description": "Archivo específico obligatorio cuando detalle='diff'; revisa si contiene secretos"},
                 },
                 [],
             ),
@@ -588,7 +590,7 @@ def crear_catalogo(manejadores, es_windows):
                      "comenta en una o dos frases lo importante.)")
     REQUIEREN_CONFIRMACION = {
         "ejecutar_comando", "escribir_archivo", "editar_archivo", "crear_documento", "crear_nota_obsidian",
-        "restaurar_respaldo", "abrir", "recordar",
+        "restaurar_respaldo", "abrir", "recordar", "estado_git",
     }
     CAMBIAN_TAREAS = {"agregar_tarea", "completar_tarea"}
     return HERRAMIENTAS, SE_MUESTRAN, NOTA_MOSTRADO, REQUIEREN_CONFIRMACION, CAMBIAN_TAREAS

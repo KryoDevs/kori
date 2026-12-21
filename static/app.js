@@ -428,6 +428,7 @@ function tarjetaConfirmar(ev) {
   const titulos = {
     taller_informes: 'Kori quiere guardar cambios en el expediente',
     ejecutar_comando: 'Kori quiere ejecutar un comando',
+    estado_git: 'Kori quiere consultar un repositorio Git',
     crear_documento: d.sobrescribe ? 'Kori quiere reemplazar un documento' : 'Kori quiere crear un documento',
     crear_nota_obsidian: 'Kori quiere crear una nota en Obsidian',
     editar_archivo: 'Kori quiere editar un archivo existente',
@@ -440,6 +441,7 @@ function tarjetaConfirmar(ev) {
   };
   const verbo = {
     ejecutar_comando: 'Ejecutar comando',
+    estado_git: 'Consultar Git',
     crear_documento: 'Guardar documento',
     crear_nota_obsidian: 'Crear nota',
     editar_archivo: 'Aplicar edición',
@@ -455,6 +457,9 @@ function tarjetaConfirmar(ev) {
   if (ev.nombre === 'taller_informes') {
     que = `Acción: ${a.accion || ''} — expediente: ${a.trabajo || 'nuevo'}`;
     nodoVista = el('pre', { text: d.vista_previa || JSON.stringify(a, null, 2) });
+  } else if (ev.nombre === 'estado_git') {
+    que = d.carpeta ? `Repositorio: ${d.carpeta}` : 'Repositorio no disponible';
+    nodoVista = el('pre', { text: `Consulta: ${a.detalle || 'resumen'}${a.archivo ? `\nArchivo: ${a.archivo}` : ''}` });
   } else if (ev.nombre === 'ejecutar_comando') {
     que = d.carpeta ? `En la carpeta ${d.carpeta}` : 'En tu carpeta de usuario';
     nodoVista = el('pre', { text: a.comando || '' });
