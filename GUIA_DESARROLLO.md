@@ -20,7 +20,7 @@ npm test
 python evaluar_modelo.py --validar
 ```
 
-Para pruebas reales de navegador instala Chromium y sus dependencias con Playwright y ejecuta `npm run test:browser`; el servidor de pruebas usa un directorio temporal. La compilación de Windows requiere Python 3.11 o posterior por Pillow 13, aunque el núcleo sigue admitiendo Python 3.10; se describe en [LEEME](LEEME.md). CI prueba Windows y empaquetado, pero eso no sustituye probar instalación, mascota, transparencia, escalado y desinstalación en una máquina Windows real. No apuntes pruebas destructivas al perfil o a archivos personales.
+Para pruebas reales de navegador instala Chromium y sus dependencias con Playwright y ejecuta `npm run test:browser`; el servidor de pruebas usa un directorio temporal. La compilación de Windows conserva el requisito Python 3.11 o posterior, aunque el núcleo sigue admitiendo Python 3.10; se describe en [LEEME](LEEME.md). CI prueba Windows y empaquetado, pero eso no sustituye probar instalación, mascota, transparencia, escalado y desinstalación en una máquina Windows real. No apuntes pruebas destructivas al perfil o a archivos personales.
 
 ## API interna y seguridad
 
@@ -63,3 +63,7 @@ El diálogo **Dictado local** graba por solicitud hasta 20 segundos y requiere p
 ## Consultas Git y aprobación
 
 `estado_git` exige perfil Desarrollo y aprobación individual, se bloquea en modo sin internet y en un flujo seguro. La confirmación muestra la carpeta resuelta y el sello se vuelve a comprobar tras aprobar. El comando ignora variables Git heredadas y configuración global/sistema, desactiva fsmonitor y diferencias externas/textconv, y evita bloqueos opcionales; sin embargo, la configuración y los filtros del repositorio aún pueden ejecutar código con los permisos del usuario. La carpeta se comprueba, pero la configuración del repositorio no se congela ni se verifica transaccionalmente. No tratar estas medidas como sandbox ni como garantía de que no habrá efectos externos.
+
+## Pillow y la alternativa Tk
+
+La aplicación instalada usa `desktop_web.py` y no necesita directamente Pillow; se retiró la dependencia explícita del entorno de compilación, sin desactivar la auditoría de lo instalado. Un entorno `.venv-desktop` existente puede conservar paquetes que ya no figuran en los requisitos: para una compilación limpia, revísalo y recréalo manualmente si corresponde, conservando lo que necesites. `desktop.py` es una alternativa Tk separada y requiere Pillow instalado por separado. La versión 13.0.0 tiene el aviso [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9), sin versión corregida declarada en el momento de revisión. El código propio revisado no usa `ImageMath`, condición descrita en ese aviso; eso no certifica el conjunto de dependencias ni ausencia de otros problemas. Consulta el aviso actualizado antes de usar Tk.

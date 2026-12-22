@@ -53,7 +53,7 @@ Usa Chrome o Edge si necesitas el dictado de voz de la interfaz web.
 
 En la interfaz web, el botón con el icono de ventana abre o cierra la mascota en Picture-in-Picture sobre otras aplicaciones cuando el navegador o WebView es compatible. Puedes moverla, ponerla a descansar y volver al chat desde su barra de acciones. Kori abre la interfaz web completa en una ventana integrada de Edge WebView2; si falta ese runtime, presenta el mismo panel en el navegador y permite instalarlo.
 
-La aplicación instalada abre una mascota de escritorio propia en Windows; no necesita Picture-in-Picture. Desde el botón junto al nombre de Kori puedes ocultarla o volver a mostrarla. Cerrar Kori también cierra la mascota. El chat alternativo de Tk sigue disponible por separado con `python desktop.py` y conserva sus propios controles y preferencias.
+La aplicación instalada abre una mascota de escritorio propia en Windows; no necesita Picture-in-Picture. Desde el botón junto al nombre de Kori puedes ocultarla o volver a mostrarla. Cerrar Kori también cierra la mascota. El chat alternativo de Tk sigue disponible por separado con `python desktop.py` y conserva sus propios controles y preferencias. Requiere Tk y Pillow por separado; revisa el [aviso de seguridad de Pillow](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) antes de instalarlo. La aplicación instalada usa WebView2 y no requiere directamente Pillow.
 
 La mascota de la aplicación instalada usa WebView2 y no se agrega al inicio automático. El Picture-in-Picture en un navegador requiere soporte compatible y se cierra al cerrar su pestaña.
 
