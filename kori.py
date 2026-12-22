@@ -2402,23 +2402,31 @@ def h_estado_git(a):
     entorno_git = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     entorno_git.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0")
 
-    def correr(*sub):
+    def correr(*sub, permitir_fallo=False):
         # Reduce ejecución implícita, pero los filtros y configuración del repositorio
         # todavía pueden iniciar programas: esto no es un sandbox ni sustituye aprobación.
-        opciones = ["--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false",
+        opciones = ["--no-pager", "--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false",
                     "-c", "log.showSignature=false", "-C", str(base)]
-        r = subprocess.run([git, *opciones, *sub], capture_output=True, timeout=20,
-                           stdin=subprocess.DEVNULL, env=entorno_git)
-        return r.returncode, (r.stdout + r.stderr).decode("utf-8", errors="replace").strip()
+        try:
+            r = subprocess.run([git, *opciones, *sub], capture_output=True, timeout=20,
+                               stdin=subprocess.DEVNULL, env=entorno_git)
+        except (OSError, subprocess.TimeoutExpired):
+            raise ErrorHerramienta("No se pudo completar la consulta Git; revisa el repositorio y Git localmente.") from None
+        if r.returncode != 0:
+            if permitir_fallo:
+                return None
+            raise ErrorHerramienta(f"Git no pudo completar {sub[0]} (código {r.returncode}); revisa el repositorio localmente.")
+        # stderr puede incluir datos sensibles o mensajes de filtros; no reflejarlo al chat.
+        return r.stdout.decode("utf-8", errors="replace").strip()
 
     modo = str(a.get("detalle") or "resumen").strip().lower()
     partes = [f"Repositorio Git de {p['nombre']} ({base}):"]
     if modo in ("resumen", "todo"):
-        _, estado_s = correr("status", "-sb")
-        _, log_s = correr("log", "-n", "8", "--oneline", "--decorate")
-        _, diff_s = correr("diff", "--no-ext-diff", "--no-textconv", "--stat")
-        partes += ["\nEstado y rama:\n" + (estado_s or "(limpio)"),
-                   "\nUltimos commits:\n" + (log_s or "(sin commits)")]
+        estado_s = correr("status", "-sb")
+        log_s = correr("log", "-n", "8", "--oneline", "--decorate", permitir_fallo=True)
+        diff_s = correr("diff", "--no-ext-diff", "--no-textconv", "--stat")
+        partes += ["\nEstado y rama:\n" + (estado_s or "(sin salida de Git; estado no verificado)"),
+                   "\nUltimos commits:\n" + (log_s or "(historial no disponible o sin commits; no verificado)")]
         if diff_s:
             partes.append("\nArchivos modificados (sin stage):\n" + diff_s[:2000])
     elif modo == "diff":
@@ -2430,14 +2438,14 @@ def h_estado_git(a):
         if (not dest.is_file() or dato_interno(dest) or any(
                 parte.startswith(".") or ARCHIVO_SENSIBLE.search(parte) for parte in rel.parts)):
             raise ErrorHerramienta("El diff requiere un archivo no sensible fuera de carpetas ocultas y datos internos.")
-        _, d_txt = correr("diff", "--no-ext-diff", "--no-textconv", "--", rel.as_posix())
+        d_txt = correr("diff", "--no-ext-diff", "--no-textconv", "--", rel.as_posix())
         partes.append("\nDiff:\n" + (d_txt[:7000] or "(sin diferencias sin confirmar)"))
     elif modo == "log":
-        _, log_s = correr("log", "-n", "20", "--oneline", "--decorate", "--graph")
-        partes.append("\nHistorial:\n" + (log_s or "(sin commits)"))
+        log_s = correr("log", "-n", "20", "--oneline", "--decorate", "--graph", permitir_fallo=True)
+        partes.append("\nHistorial:\n" + (log_s or "(historial no disponible o sin commits; no verificado)"))
     elif modo == "ramas":
-        _, ramas = correr("branch", "-a")
-        _, remotos = correr("remote")
+        ramas = correr("branch", "-a")
+        remotos = correr("remote")
         partes += ["\nRamas:\n" + (ramas or "(ninguna)"), "\nRemotos:\n" + (remotos or "(sin remotos)")]
     else:
         raise ErrorHerramienta("detalle debe ser: resumen, diff, log o ramas.")
