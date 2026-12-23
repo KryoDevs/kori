@@ -7,9 +7,9 @@
 #if !FileExists(KoriExe) || !FileExists(McpExe)
   #error Faltan dist\Kori.exe o dist\kori-mcp.exe. En PowerShell, desde la carpeta de Kori, ejecuta .\compilar_instalador.ps1
 #endif
-#define MyAppVersion GetFileProductVersionString(KoriExe)
+#define MyAppVersion GetStringFileInfo(KoriExe, "ProductVersion")
 #define MyAppFileVersion GetVersionNumbersString(KoriExe)
-#if MyAppVersion == "" || MyAppFileVersion == "" || GetFileProductVersionString(McpExe) != MyAppVersion || GetVersionNumbersString(McpExe) != MyAppFileVersion
+#if MyAppVersion == "" || MyAppFileVersion == "" || GetStringFileInfo(McpExe, "ProductVersion") != MyAppVersion || GetVersionNumbersString(McpExe) != MyAppFileVersion
   #error Los ejecutables no tienen versiones válidas e iguales. Ejecuta .\compilar_instalador.ps1 para reconstruirlos.
 #endif
 
