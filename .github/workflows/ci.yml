@@ -39,9 +39,29 @@ jobs:
       - name: Pruebas con adaptadores opcionales
         run: python tests/ci_unittest.py
       - run: python evaluar_modelo.py --validar
-      - name: Empaquetar aplicación de Windows
+      - name: Verificar precondiciones del instalador Inno
         if: runner.os == 'Windows'
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build_windows.ps1
+        shell: pwsh
+        run: |
+          try { ./tests/test_instalador_windows.ps1 -Fase Previa }
+          catch {
+            $detalle = ($_ | Out-String).Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Output "::error title=Precondiciones del instalador::$detalle"
+            exit 1
+          }
+      - name: Compilar ejecutables e instalador de Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmd /c "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\compilar_instalador.ps1 > installer-ci.log 2>&1"
+          $codigo = $LASTEXITCODE
+          Get-Content installer-ci.log
+          if ($codigo -ne 0) {
+            $lineas = @(Get-Content installer-ci.log -Tail 15)
+            $detalle = ($lineas -join "`n").Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Output "::error title=Compilación del instalador::$detalle"
+            exit $codigo
+          }
       - name: Auditar dependencias del ejecutable Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -50,6 +70,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tests/ci_audit.py .venv-desktop/Lib/site-packages
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verificar instalación y desinstalación en el runner
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          try { ./tests/test_instalador_windows.ps1 -Fase Posterior }
+          catch {
+            $detalle = ($_ | Out-String).Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Output "::error title=Prueba del instalador::$detalle"
+            exit 1
+          }
       - name: Publicar artefactos de CI
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
@@ -60,6 +90,7 @@ jobs:
             dist/kori-mcp.exe
             dist/instalar_kori.ps1
             dist/desinstalar_kori.ps1
+            dist/installer/Kori-Setup.exe
           if-no-files-found: error
           retention-days: 14
   interfaz:

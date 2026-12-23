@@ -4,14 +4,15 @@ Asistente personal en español con Ollama, Claude y endpoints compatibles con Op
 
 ## Escritorio nativo de Windows
 
-Para generar el instalador, usa Windows con Python 3.11 o posterior y ejecuta:
+Para generar `Kori-Setup.exe`, instala **Python 3.11 o posterior** e **Inno Setup 6 o 7** en Windows. Abre PowerShell dentro de la carpeta del proyecto y ejecuta:
 
 ```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\build_windows.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\compilar_instalador.ps1
 ```
 
-Esto prepara `dist\Kori.exe`, `dist\kori-mcp.exe` y los scripts de instalación y desinstalación. La versión única de `version.py` queda incorporada en el servidor local y en los metadatos de ambos ejecutables e instalador. Para instalar por usuario, ejecuta `dist\instalar_kori.ps1` en PowerShell; prepara ambos ejecutables antes de sustituir la versión anterior, crea accesos en Inicio y Escritorio, y no activa el inicio automático. Cierra Kori y las sesiones de Codex/Claude que la estén usando antes de actualizarla. Para desinstalar, usa **Inicio → Kori → Desinstalar Kori**; conserva las conversaciones y los ajustes de `%LOCALAPPDATA%\Kori`. Si tienes Inno Setup Compiler, ejecuta primero este script y después compila `kori-installer.iss` para generar `Kori-Setup.exe`. La compilación descarga dependencias la primera vez.
+Este comando prepara el entorno y las dependencias Python, reconstruye `dist\Kori.exe` y `dist\kori-mcp.exe`, y genera `dist\installer\Kori-Setup.exe`. La compilación necesita conexión para descargar paquetes; no instala Inno Setup ni Python por ti. Si Inno Setup está en otra ubicación, agrega `-InnoCompiler "C:\ruta\ISCC.exe"`. La versión de `version.py` se incorpora a ambos ejecutables y el instalador la lee de ellos: ya no depende de `build\version.iss`. Si compilas `kori-installer.iss` directamente sin haber generado los ejecutables, verás una indicación para ejecutar el comando anterior.
+
+Como alternativa sin Inno, `powershell -NoProfile -ExecutionPolicy Bypass -File .\build_windows.ps1` genera los ejecutables y `dist\instalar_kori.ps1`. Cierra Kori y las sesiones que usen su puente MCP antes de actualizar. Para desinstalar, usa **Inicio → Kori → Desinstalar Kori**; se conservan los datos del usuario. El ejecutable se empaqueta con sus dependencias Python, pero **WebView2 Runtime, Ollama, Whisper, Tesseract y sus modelos/idiomas son requisitos o complementos externos**, según las funciones que quieras usar; no se instalan automáticamente.
 
 La mascota de escritorio incluye un indicador de estado y controles para abrir el chat, descansar u ocultarla. El chat integrado permite adjuntar documentos y gestionar modelos instalados en Ollama, consultar el progreso de una descarga y cancelar una descarga. **Modelos locales** permite elegir cuál usa Kori; **Biblioteca local** permite importar, buscar y eliminar documentos. Kori extrae el texto localmente y el modelo puede recuperar pasajes al pedírselo. En **Ajustes**, activa **Modo solo local** para bloquear proveedores remotos y herramientas web. Kori es la interfaz y el asistente: Ollama sigue siendo el motor local que ejecuta el modelo y se instala por separado. El chat reutiliza las conversaciones, proveedores y aprobaciones del núcleo actual. Windows usa el almacén de credenciales del sistema cuando está disponible. El historial y la configuración en Windows viven en `%LOCALAPPDATA%\Kori`; si vienes de una carpeta antigua, ejecuta `python kori.py --modelo` una vez desde esa carpeta antes de instalar para migrar los datos y conservar la copia original. `KORI_DATA` permite elegir otra ubicación.
 

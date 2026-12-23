@@ -8,14 +8,17 @@ El análisis de las APIs, el diagnóstico de conexión y la comparación con Oll
 
 ## Instalar Kori para Windows
 
-Desde una copia del proyecto en Windows, con Python 3.11 o posterior, genera los ejecutables:
+Para generar `Kori-Setup.exe`, instala **Python 3.11 o posterior** (con el lanzador `py` o en PATH) e **Inno Setup 6 o 7**. Abre PowerShell en la carpeta raíz de esta copia de Kori y ejecuta:
 
 ```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\build_windows.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\compilar_instalador.ps1
 ```
 
-El resultado queda en `dist\Kori.exe`, `dist\kori-mcp.exe` y los scripts de instalación y desinstalación. La versión única está en `version.py` y se incorpora al servidor y a los metadatos de los ejecutables e instalador. Para instalarlo por usuario sin herramientas extra, ejecuta `dist\instalar_kori.ps1` con PowerShell. Prepara ambos ejecutables antes de sustituir la versión anterior, crea accesos directos en Inicio y Escritorio, y no activa el inicio automático. Cierra Kori y las sesiones de Codex/Claude que la estén usando antes de actualizarla. Para desinstalar, usa **Inicio → Kori → Desinstalar Kori**; tus conversaciones y ajustes de `%LOCALAPPDATA%\Kori` se conservan. Si tienes Inno Setup Compiler, ejecuta primero `build_windows.ps1` y después compila `kori-installer.iss` para crear `Kori-Setup.exe`; ese instalador incluye su propio desinstalador en Inicio y en Configuración de Windows.
+El comando verifica Inno Setup, crea o reutiliza `.venv-desktop`, instala las dependencias Python de `requirements-desktop.txt`, reconstruye ambos ejecutables y compila `dist\installer\Kori-Setup.exe`. Requiere conexión para descargar paquetes y no instala por ti Python ni Inno Setup. Si no detecta `ISCC.exe`, especifica su ubicación con `-InnoCompiler "C:\ruta\ISCC.exe"`. La versión procede de `version.py`, se incorpora a los ejecutables y se lee desde sus metadatos; ya no se necesita `build\version.iss`. Si abres `kori-installer.iss` antes de generar los ejecutables, el compilador te indicará ejecutar `compilar_instalador.ps1`.
+
+Si solo quieres los ejecutables y el instalador por PowerShell, sin Inno Setup, ejecuta `powershell -NoProfile -ExecutionPolicy Bypass -File .\build_windows.ps1`. El resultado queda en `dist\Kori.exe`, `dist\kori-mcp.exe` y los scripts de instalación y desinstalación. Para instalar por usuario ejecuta `dist\instalar_kori.ps1`; o utiliza `dist\installer\Kori-Setup.exe` si generaste el instalador Inno. Cierra Kori y las sesiones de Codex/Claude que la usen antes de actualizar. Para desinstalar, usa **Inicio → Kori → Desinstalar Kori**; se conservan tus conversaciones y ajustes en `%LOCALAPPDATA%\Kori`.
+
+**Dependencias externas:** WebView2 Runtime debe estar disponible para la ventana integrada; Ollama y sus modelos se instalan por separado para IA local. Whisper, Tesseract y sus modelos o idiomas solo se necesitan para las funciones optativas correspondientes y tampoco se instalan automáticamente. La compilación no descarga ni configura esas herramientas, y las pruebas de CI no sustituyen una comprobación interactiva del instalador y los dispositivos.
 
 La aplicación instalada en Windows abre una mascota flotante sobre el escritorio. Puedes arrastrarla y usar sus botones para volver al chat, descansar u ocultarla; el botón junto al nombre de Kori permite mostrarla de nuevo. La mascota refleja estados como «Pensando» y «Espera tu aprobación», y se cierra al cerrar Kori. El chat completo integrado admite Ollama, Anthropic, Claude Code y endpoints compatibles con OpenAI.
 
