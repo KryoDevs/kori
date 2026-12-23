@@ -4,7 +4,7 @@ Asistente personal en español con Ollama, Claude y endpoints compatibles con Op
 
 ## Escritorio nativo de Windows
 
-Para generar el instalador, usa Windows con Python 3.10 o posterior y ejecuta:
+Para generar el instalador, usa Windows con Python 3.11 o posterior y ejecuta:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
@@ -19,6 +19,8 @@ La integración MCP para Codex, Claude y otros agentes ofrece estado, proyectos,
 
 La ventana instalable reutiliza la interfaz web completa: chat con respuesta progresiva y trazas de actividad, proyectos, tareas, historial, biblioteca, ajustes, taller de informes, Cowork IA, flujo seguro, transparencia, exportación y tema oscuro. Las respuestas y los adjuntos siguen pasando por el servidor Kori en loopback; la aplicación no necesita abrir una pestaña del navegador. WebView2 permite guardar la apariencia de la interfaz y habilita la descarga de conversaciones. La mascota de escritorio aparece al abrir Kori en Windows: arrástrala, usa sus controles para abrir el chat, descansar u ocultarla y vuelve a mostrarla con el botón junto al nombre de Kori. El runtime de Edge WebView2 debe estar disponible. Si no se puede crear la ventana integrada, Kori abre la interfaz web en el navegador y mantiene un pequeño panel para controlar el servicio local. Puedes usar Ollama, Claude API, Claude Code o un endpoint compatible con OpenAI como LM Studio/vLLM. **Ajustes → Modo solo local** bloquea Anthropic, Claude Code y herramientas web.
 
+Consulta la [comparación de seis proyectos](COMPARACION_SEIS_PROYECTOS.md) para conocer ideas y límites de la evolución propuesta.
+
 Consulta la [guía de desarrollo y soporte](GUIA_DESARROLLO.md) para pruebas, integración MCP y límites de seguridad.
 
 ## Ejecutar
@@ -32,6 +34,12 @@ python kori.py
 En Windows también puedes usar `iniciar_kori.bat`. Para respuestas locales necesitas Ollama y un modelo con soporte de herramientas. El taller manual funciona sin inferencia.
 
 La interfaz recuerda el tema claro u oscuro en el navegador o en la ventana instalada y sigue la apariencia del sistema la primera vez. En el chat puedes cambiarlo desde **Tema oscuro / Tema claro**. La mascota flotante tiene movimiento suave; la interfaz respeta la opción de accesibilidad **Reducir movimiento** del sistema.
+
+## Lectura de pantalla bajo demanda
+
+En **Herramientas → Mover puntero** hay un primer control manual experimental de Windows: muestra las coordenadas antes de una aprobación individual y permite detener durante una espera de cinco segundos. No realiza clics ni escribe y la IA no lo controla; todavía requiere pruebas con una sesión real de Windows. Consulta las advertencias en la [guía](GUIA_USO_Y_APIS.md#movimiento-manual-del-puntero-experimental).
+
+En **Herramientas → Leer pantalla**, elige una ventana o una imagen guardada, revisa la captura y extrae texto con OCR local opcional. No hay captura continua ni envío automático al modelo. Requiere Tesseract con español y la compatibilidad del selector varía según WebView2; consulta la [guía de uso](GUIA_USO_Y_APIS.md#leer-texto-de-la-pantalla-vista-previa-y-ocr-local).
 
 ## Buscar y adjuntar archivos
 

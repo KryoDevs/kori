@@ -6,6 +6,8 @@
 
 **Estado:** propuesta de trabajo; las fases de este documento no están implementadas por el solo hecho de estar descritas aquí.
 
+**Comparación documental:** consulta [seis proyectos y prioridades para Kori](COMPARACION_SEIS_PROYECTOS.md). Las propuestas requieren pruebas y no equivalen a funciones ya implementadas.
+
 ## Progreso de la primera implementación
 
 - Implementado parcialmente: resumen local y bajo demanda de sistema, memoria, procesadores lógicos y espacio del volumen del usuario; no examina archivos ni repara el equipo. Disponible en **Estado y diagnóstico → Consultar equipo**.
@@ -244,3 +246,9 @@ Kori sigue siendo principalmente un programa instalado. Estas líneas son propue
 **Aplicado en este ciclo:** las solicitudes de ajustes de `/api/config` se serializan entre sí; los valores se validan antes de tocar keyring o detener el chat; cambiar la URL compatible y escribir una clave en keyring se separa en pasos para evitar asociarla a la URL anterior si falla el archivo. El inicio ofrece por defecto el almacén seguro y advierte sobre el texto legible. `riesgos_comandos.py` separa avisos informativos del servidor, sin alterar permisos ni prometer detección completa. CI exige cobertura mínima en dos módulos críticos. Las pruebas simulan errores y concurrencia sin usar cuentas reales.
 
 **Sigue pendiente:** coordinar todos los escritores de configuración, definir recuperación transaccional entre JSON y almacén seguro y comprobar fallos/cortes de proceso; extraer rutas, conversación y adaptadores del servidor de manera incremental con pruebas de contrato; dividir el JavaScript y decidir el alcance de la interfaz Tk alternativa; revisar alertas de Bandit, excepciones generales y análisis de dependencias; ampliar las pruebas de carreras y recuperación para operaciones distintas de ajustes; probar instalación, WebView2 y desinstalación con interacción real en Windows y un proveedor real con autorización. Las verificaciones existentes no aseguran ausencia de vulnerabilidades, ni la ejecución de comandos aprobados está aislada.
+
+## 10. Primer paso inspirado en asistentes de escritorio
+
+**Implementado:** lectura puntual de pantalla o de una captura seleccionada, vista previa, OCR local opcional y revisión antes de añadir texto al borrador. Sin grabación continua ni envío automático; depende de Tesseract (`spa`) y de la disponibilidad del selector del sistema. Los tests simulan captura y OCR; falta comprobar el selector, permisos y Tesseract en Windows/WebView2 real.
+
+**En desarrollo:** dictado local en español con whisper.cpp instalado por separado y movimiento manual de puntero por coordenadas con vista previa numérica, aprobación y parada durante una espera; ambos requieren comprobación en Windows real. El movimiento manual no realiza clics ni teclado y no está conectado a la IA. **Pendiente, no implementado:** identificación de voz, control visual del ratón/teclado por IA y cambio automático de proveedor. Cualquiera de estos requiere evaluación de privacidad, dependencias, consentimiento, controles de parada y pruebas de riesgos; el OCR actual no interpreta visualmente la pantalla ni convierte su contenido en órdenes.

@@ -16,11 +16,37 @@ Actualizada: 19 de diciembre de 2026. Esta guía también se puede abrir desde *
 - **API:** un único proveedor a la vez, compatible con Chat Completions de OpenAI. Puede ser local o remoto. Compatibilidad de conexión no garantiza streaming, herramientas o calidad equivalentes.
 - **Code:** usa Claude Code instalado y el proyecto elegido. Comprueba el alcance, los permisos y las aprobaciones; las condiciones del servicio pueden generar cargos.
 
+## Descargas locales y parada
+
+Kori permite una descarga de modelo a la vez. **Cancelar descarga** solicita que Kori deje de esperar; si la conexión está bloqueada, puede tardar en recibir datos o agotar su tiempo de espera. Ollama es un proceso separado y podría seguir descargando o conservar archivos parciales: comprueba el modelo y el espacio en disco en Ollama. Activar **Sin internet** también solicita parar la descarga de Kori, pero no desconecta ni detiene Ollama y no sustituye un firewall. No inicies otra descarga hasta que Kori indique que la anterior ya no está activa.
+
 ## Personalizar y consultar el equipo
 
 En **Ajustes → Cómo responde Kori** elige español, inglés, portugués o el idioma del mensaje, y respuestas adaptables, breves o detalladas. Guarda las preferencias para las siguientes solicitudes de Local, Nube y API. Son indicaciones al modelo: la interfaz sigue en español, la calidad depende del modelo y el ajuste no afecta a Cowork ni Claude Code. Los permisos y aprobaciones no cambian.
 
 En **Estado y diagnóstico → Estado del equipo**, consulta una muestra local de memoria y espacio. Puedes activar la actualización cada 10 segundos; se detiene al cerrar el panel o ante un error. No lee archivos, no recopila procesos ni envía estos datos al proveedor; tampoco explica por qué el equipo funciona lento. El panel muestra, cuando existen, tiempos de la última inferencia registrada; no son una medición en directo ni una comparación de rendimiento.
+
+## Consultas de Git desde el chat
+
+Git puede ejecutar programas configurados por un repositorio incluso durante una consulta de diferencias. Por eso Kori muestra la carpeta y pide aprobación individual antes de consultar Git; usa solamente repositorios y ejecutables Git de confianza. Esta acción exige el perfil Desarrollo, está bloqueada en modo sin internet y durante un flujo seguro de proyecto. Kori desactiva algunas extensiones, pero aún pueden ejecutarse filtros del repositorio: no es un sandbox. La aprobación se vincula a la carpeta resuelta, no congela toda la configuración ni evita cambios simultáneos. Al rechazarla, la consulta no se ejecuta. Para ver diferencias hay que indicar un archivo concreto; se bloquean nombres sensibles, carpetas ocultas y datos internos, y se muestran nombres de remotos sin URL. El archivo indicado se interpreta literalmente, no como un patrón Git. Si Git falla, Kori no interpreta una salida vacía como éxito; un historial fallido se marca como no verificado. Estas restricciones no detectan todos los secretos: el resultado puede contener información confidencial y enviarse al proveedor seleccionado.
+
+## Detener el chat y comandos aprobados
+
+**Detener** solicita parar la conversación y sus aprobaciones pendientes; no garantiza interrumpir un comando que ya comenzó ni revertir sus efectos. Si un comando supera el límite de 120 segundos, Kori intenta terminar su intérprete principal, pero los procesos hijos pueden continuar. Revisa cada comando antes de aprobarlo: se ejecuta con los permisos de tu usuario, sin sandbox, y puede requerir intervención manual para detener tareas que haya iniciado.
+
+## Movimiento manual del puntero (experimental)
+
+En Windows, **Herramientas → Mover puntero** permite introducir coordenadas enteras del escritorio virtual, revisar una vista previa numérica y aprobar un solo movimiento. Solo funciona con el perfil Desarrollo. La vista previa caduca a los 30 segundos; al aprobar, el servidor espera cinco segundos y ofrece **Detener**. Cerrar el diálogo intenta cancelar, pero si la conexión falla no hay garantía de que la parada llegue. No puede deshacer ni detener una acción que ya comenzó.
+
+No se efectúan clics ni teclas, ni se envían coordenadas o capturas al modelo. Mover el puntero puede activar menús o efectos por proximidad y, si se pulsa un botón a la vez, provocar un arrastre. Kori comprueba los botones justo antes de mover, pero no puede impedir que se pulsen después de esa comprobación. Suéltalos y no los pulses. El escalado, huecos entre monitores y restricciones del sistema pueden afectar la posición final. Prueba primero en un entorno seguro y verifica el resultado. La comprobación de conexión local no identifica clientes remotos detrás de un proxy local. Aún no se ha verificado esta función con una sesión real de Windows/WebView2.
+
+## Leer texto de la pantalla (vista previa y OCR local)
+
+En **Herramientas → Leer pantalla**, pulsa **Elegir ventana o pantalla** y selecciona qué compartir en el selector del sistema. Kori toma una sola imagen y detiene la captura; no graba continuamente ni maneja el ratón. Si el selector no está disponible en la ventana instalada, guarda una captura PNG o JPG con Windows y usa **Abrir captura guardada**. La compatibilidad de selección depende de WebView2 y del sistema; debe verificarse en la instalación concreta.
+
+Revisa la vista previa y pulsa **Leer texto localmente**. Necesitas [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) instalado, accesible en `PATH` y con el idioma español `spa`; no se instala automáticamente. El OCR solo se acepta desde conexiones que el servidor de Kori detecta como locales. La imagen se limita a 1 MB y 1600 píxeles por lado, y se usan archivos temporales que se eliminan al terminar, sin garantía de borrado seguro. Si cierras durante una lectura ya iniciada, puede terminar en segundo plano, pero su resultado se descarta.
+
+Revisa el texto reconocido: puede contener errores, contraseñas o instrucciones ajenas. **Añadir texto al borrador** no lo envía automáticamente, pero lo guarda en el borrador de la ventana; cuando envíes el chat, el texto irá al proveedor seleccionado, incluso a la nube si ese modo está activo. La lectura no interpreta imágenes ni comprueba que el contenido sea verdadero.
 
 ## Configurar modelos gratuitos para el chat
 

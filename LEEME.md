@@ -8,7 +8,7 @@ El análisis de las APIs, el diagnóstico de conexión y la comparación con Oll
 
 ## Instalar Kori para Windows
 
-Desde una copia del proyecto en Windows, con Python 3.10 o posterior, genera los ejecutables:
+Desde una copia del proyecto en Windows, con Python 3.11 o posterior, genera los ejecutables:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
@@ -21,7 +21,7 @@ La aplicación instalada en Windows abre una mascota flotante sobre el escritori
 
 ## Asistente local y documentos
 
-Kori usa **Ollama** como motor para ejecutar modelos en tu PC; Ollama se instala por separado. Abre **Ajustes** en la ventana principal y elige los modelos locales para ver modelos instalados, seleccionar el que usará Kori, descargar otro o cancelar una descarga. Las descargas comienzan solo cuando las solicitas. Kori no cambia a un proveedor en la nube si Ollama no está disponible.
+Kori usa **Ollama** como motor para ejecutar modelos en tu PC; Ollama se instala por separado. Abre **Ajustes** en la ventana principal y elige los modelos locales para ver modelos instalados, seleccionar el que usará Kori, descargar otro o cancelar una descarga. Las descargas comienzan solo cuando las solicitas. Kori admite una a la vez; cancelar o activar Sin internet solicita la parada, pero Ollama puede continuar y conservar archivos parciales. Revisa el modelo y el espacio en disco; el modo Sin internet no es un firewall. Kori no cambia a un proveedor en la nube si Ollama no está disponible.
 
 En el chat, **Adjuntar documentos** importa hasta cinco archivos por mensaje (1 MB cada uno; DOCX, TXT, MD, BIB, PDF, PNG y JPG). **Biblioteca local** permite importar documentos para consultarlos después, buscar texto y eliminar entradas. Kori extrae y conserva el texto en `%LOCALAPPDATA%\Kori`; no guarda el archivo original. Al pedirle que busque información en la biblioteca, usa búsqueda local y puede mostrar los nombres y páginas de origen. En **Ajustes**, activa **Modo solo local** para bloquear Anthropic, Claude Code, proveedores remotos y herramientas web. Los modelos pequeños pueden equivocarse o no seguir correctamente llamadas a herramientas; si pasa, elige un modelo con soporte de herramientas.
 
@@ -53,7 +53,7 @@ Usa Chrome o Edge si necesitas el dictado de voz de la interfaz web.
 
 En la interfaz web, el botón con el icono de ventana abre o cierra la mascota en Picture-in-Picture sobre otras aplicaciones cuando el navegador o WebView es compatible. Puedes moverla, ponerla a descansar y volver al chat desde su barra de acciones. Kori abre la interfaz web completa en una ventana integrada de Edge WebView2; si falta ese runtime, presenta el mismo panel en el navegador y permite instalarlo.
 
-La aplicación instalada abre una mascota de escritorio propia en Windows; no necesita Picture-in-Picture. Desde el botón junto al nombre de Kori puedes ocultarla o volver a mostrarla. Cerrar Kori también cierra la mascota. El chat alternativo de Tk sigue disponible por separado con `python desktop.py` y conserva sus propios controles y preferencias.
+La aplicación instalada abre una mascota de escritorio propia en Windows; no necesita Picture-in-Picture. Desde el botón junto al nombre de Kori puedes ocultarla o volver a mostrarla. Cerrar Kori también cierra la mascota. El chat alternativo de Tk sigue disponible por separado con `python desktop.py` y conserva sus propios controles y preferencias. Requiere Tk y Pillow por separado; revisa el [aviso de seguridad de Pillow](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) antes de instalarlo. La aplicación instalada usa WebView2 y no requiere directamente Pillow.
 
 La mascota de la aplicación instalada usa WebView2 y no se agrega al inicio automático. El Picture-in-Picture en un navegador requiere soporte compatible y se cierra al cerrar su pestaña.
 

@@ -7,6 +7,16 @@ if (-not (Test-Path -LiteralPath $pythonDesktop)) {
   if ($LASTEXITCODE -ne 0) { throw "No pude preparar el entorno aislado de compilación." }
 }
 
+# Mantener Python 3.11+ para el entorno de compilación probado en CI.
+& $pythonDesktop -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
+if ($LASTEXITCODE -ne 0) {
+  throw "La compilación de escritorio requiere Python 3.11 o posterior. Si .venv-desktop usa una versión anterior, recrea ese entorno con Python actualizado."
+}
+
+# El entorno creado por venv puede traer pip o setuptools con avisos conocidos.
+& $pythonDesktop -m pip install --upgrade "pip>=26.2,<27" "setuptools>=84.1,<85"
+if ($LASTEXITCODE -ne 0) { throw "No pude actualizar las herramientas de instalación del entorno de compilación." }
+
 & $pythonDesktop -m pip install -r requirements-desktop.txt
 if ($LASTEXITCODE -ne 0) { throw "No pude instalar las dependencias de escritorio." }
 

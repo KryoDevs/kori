@@ -3,8 +3,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
+import traceback
 import unittest
 import urllib.error
 import urllib.request
@@ -619,8 +621,19 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
                 headers={"X-Kori-Token": kori.TOKEN, "Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(solicitud, timeout=10) as respuesta:
-                return [json.loads(linea) for linea in respuesta.read().decode("utf-8").splitlines() if linea.strip()]
+            try:
+                # Bifurcar escribe y sincroniza varios archivos antes de enviar cabeceras.
+                # El plazo tolera CI lento sin ocultar un bloqueo real ni reintentar el POST.
+                with urllib.request.urlopen(solicitud, timeout=30) as respuesta:
+                    return [json.loads(linea) for linea in respuesta.read().decode("utf-8").splitlines() if linea.strip()]
+            except TimeoutError:
+                marcos = sys._current_frames()
+                pilas = []
+                for activo in threading.enumerate():
+                    marco = marcos.get(activo.ident)
+                    if marco is not None:
+                        pilas.append(f"Hilo {activo.name}:\n" + "".join(traceback.format_stack(marco)))
+                self.fail("El chat HTTP agotó 30 segundos; pilas de los hilos para diagnóstico:\n" + "\n".join(pilas))
 
         def get_historial(ident):
             solicitud = urllib.request.Request(

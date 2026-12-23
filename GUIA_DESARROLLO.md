@@ -20,7 +20,7 @@ npm test
 python evaluar_modelo.py --validar
 ```
 
-Para pruebas reales de navegador instala Chromium y sus dependencias con Playwright y ejecuta `npm run test:browser`; el servidor de pruebas usa un directorio temporal. La compilación de Windows se describe en [LEEME](LEEME.md). CI prueba Windows y empaquetado, pero eso no sustituye probar instalación, mascota, transparencia, escalado y desinstalación en una máquina Windows real. No apuntes pruebas destructivas al perfil o a archivos personales.
+Para pruebas reales de navegador instala Chromium y sus dependencias con Playwright y ejecuta `npm run test:browser`; el servidor de pruebas usa un directorio temporal. La compilación de Windows conserva el requisito Python 3.11 o posterior, aunque el núcleo sigue admitiendo Python 3.10; se describe en [LEEME](LEEME.md). CI prueba Windows y empaquetado, pero eso no sustituye probar instalación, mascota, transparencia, escalado y desinstalación en una máquina Windows real. No apuntes pruebas destructivas al perfil o a archivos personales.
 
 ## API interna y seguridad
 
@@ -47,3 +47,25 @@ Los errores HTTP y de stream de Anthropic y del proveedor compatible, y los erro
 La ruta de configuración valida campos antes de modificar keyring y serializa solicitudes simultáneas a esa ruta dentro del proceso. Otras operaciones que escriben `config.json` usan mecanismos distintos, por lo que esto no constituye una transacción global. JSON y el almacén del sistema no comparten transacciones: al cambiar la URL compatible con una clave en keyring se exige quitar la clave anterior, guardar la URL y guardar la nueva clave en pasos separados. Un fallo del disco o del almacén durante otros cambios todavía puede exigir revisar los ajustes; la auditoría se registra antes de aplicar el cambio y no prueba que haya terminado. No se ofrece garantía ante cortes de energía ni otros procesos escribiendo archivos.
 
 CI comprueba además mínimos de cobertura en `politica_permisos.py` y `privacidad_errores.py`. Son barreras para regresiones, no una certificación de seguridad. Bandit sigue siendo informativo y sus alertas necesitan revisión.
+
+## Lectura puntual de pantalla
+
+`Herramientas → Leer pantalla` obtiene una imagen solo después de la selección del usuario o de abrir un archivo local. La vista previa permanece en la interfaz; al pedir OCR, `POST /api/pantalla/ocr` exige token, origen válido, conexión detectada como loopback y confirmación, y valida PNG, tamaño, dimensiones y concurrencia. `lectura_pantalla.py` usa el adaptador OCR local de `taller.extraer`: Tesseract debe estar instalado con `spa` y crea archivos temporales eliminados al finalizar, no con borrado seguro. La interfaz descarta respuestas obsoletas y solo incorpora texto al borrador tras un segundo clic; no ejecuta acciones ni envía al modelo. El servidor no puede verificar si un proxy local representa a un cliente remoto, y el reconocimiento de texto no debe tratarse como instrucción confiable.
+
+### Dictado local (experimental)
+
+El diálogo **Dictado local** graba por solicitud hasta 20 segundos y requiere permiso de micrófono. Requiere instalar por separado `whisper-cli` de [whisper.cpp](https://github.com/ggml-org/whisper.cpp) en PATH y colocar el modelo **multilingüe** `ggml-base.bin` en la carpeta `whisper` dentro del directorio de datos de Kori; el diálogo muestra la ruta. No se descarga nada automáticamente. El servidor acepta WAV PCM mono de 16 kHz y ejecuta el motor en español; elimina los temporales al terminar, sin garantizar borrado seguro. El motor debe ser confiable y no se ejecuta en un sandbox. El texto se revisa antes de añadirlo al borrador y solo se envía al proveedor si el usuario envía el chat. Cerrar el diálogo descarta la respuesta pendiente, pero no detiene una transcripción ya iniciada. La comprobación de loopback no identifica clientes remotos detrás de un proxy local. La disponibilidad del micrófono depende del permiso y del WebView instalado.
+
+### Movimiento manual del puntero (experimental)
+
+`control_mouse.py` implementa únicamente un paso manual: `preparar` valida perfil y límites y crea una autorización efímera de un uso; `ejecutar` exige confirmación y revalida perfil, vencimiento, límites y botones antes de llamar a `SetCursorPos`; `cancelar` serializa la parada con el inicio del movimiento. La espera es del servidor, no del reloj de interfaz. Las rutas requieren token, origen válido y conexión detectada como loopback. Una parada recibida después de comenzar no revierte la acción; una desconexión o proxy local impide garantías de identidad o cancelación. La lectura de botones y la comprobación de perfil son puntuales; no impiden cambios posteriores ni son transacciones con el sistema o la configuración. No se controla ninguna ventana, no hay clics, teclado ni llamadas desde el modelo. Tests con backend simulado; falta validar en Windows interactivo, escalados y múltiples monitores.
+
+## Consultas Git y aprobación
+
+`estado_git` exige perfil Desarrollo y aprobación individual, se bloquea en modo sin internet y en un flujo seguro. La confirmación muestra la carpeta resuelta y el sello se vuelve a comprobar tras aprobar. El comando ignora variables Git heredadas y configuración global/sistema, desactiva fsmonitor y diferencias externas/textconv, y evita bloqueos opcionales; sin embargo, la configuración y los filtros del repositorio aún pueden ejecutar código con los permisos del usuario. La carpeta se comprueba, pero la configuración del repositorio no se congela ni se verifica transaccionalmente. No tratar estas medidas como sandbox ni como garantía de que no habrá efectos externos.
+
+## Pillow y la alternativa Tk
+
+La aplicación instalada usa `desktop_web.py` y no necesita directamente Pillow; se retiró la dependencia explícita del entorno de compilación, sin desactivar la auditoría de lo instalado. Un entorno `.venv-desktop` existente puede conservar paquetes que ya no figuran en los requisitos: para una compilación limpia, revísalo y recréalo manualmente si corresponde, conservando lo que necesites. `desktop.py` es una alternativa Tk separada y requiere Pillow instalado por separado. La versión 13.0.0 tiene el aviso [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9), sin versión corregida declarada en el momento de revisión. El código propio revisado no usa `ImageMath`, condición descrita en ese aviso; eso no certifica el conjunto de dependencias ni ausencia de otros problemas. Consulta el aviso actualizado antes de usar Tk.
+
+Para preparar la revisión del PR y registrar las pruebas interactivas aún pendientes, consulta [Validación manual en Windows](VALIDACION_WINDOWS_PR10.md). Es una lista sin ejecutar, no un certificado.
