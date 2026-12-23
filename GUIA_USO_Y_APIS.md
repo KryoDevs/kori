@@ -16,6 +16,10 @@ Actualizada: 19 de diciembre de 2026. Esta guía también se puede abrir desde *
 - **API:** un único proveedor a la vez, compatible con Chat Completions de OpenAI. Puede ser local o remoto. Compatibilidad de conexión no garantiza streaming, herramientas o calidad equivalentes.
 - **Code:** usa Claude Code instalado y el proyecto elegido. Comprueba el alcance, los permisos y las aprobaciones; las condiciones del servicio pueden generar cargos.
 
+## Descargas locales y parada
+
+Kori permite una descarga de modelo a la vez. **Cancelar descarga** solicita que Kori deje de esperar; si la conexión está bloqueada, puede tardar en recibir datos o agotar su tiempo de espera. Ollama es un proceso separado y podría seguir descargando o conservar archivos parciales: comprueba el modelo y el espacio en disco en Ollama. Activar **Sin internet** también solicita parar la descarga de Kori, pero no desconecta ni detiene Ollama y no sustituye un firewall. No inicies otra descarga hasta que Kori indique que la anterior ya no está activa.
+
 ## Personalizar y consultar el equipo
 
 En **Ajustes → Cómo responde Kori** elige español, inglés, portugués o el idioma del mensaje, y respuestas adaptables, breves o detalladas. Guarda las preferencias para las siguientes solicitudes de Local, Nube y API. Son indicaciones al modelo: la interfaz sigue en español, la calidad depende del modelo y el ajuste no afecta a Cowork ni Claude Code. Los permisos y aprobaciones no cambian.

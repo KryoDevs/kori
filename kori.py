@@ -3941,13 +3941,15 @@ def resumen_modelos():
         disco = 0
     contexto = int(local.get("contexto") or 8192)
     perfil = next((p["id"] for p in PERFILES if p["modelo"] == local["modelo"] and p["contexto"] == contexto), "")
+    with _lock_descarga:
+        descarga = dict(DESCARGA, cancelar=None)
     return {
         "ok": ok, "instalados": instalados,
         "catalogo": [{**c, "instalado": bool(instalado(c["nombre"]))} for c in CATALOGO],
         "perfiles": perfiles, "contextos": CONTEXTOS, "mantener_opciones": MANTENER,
         "actual": {"modelo": local["modelo"], "contexto": contexto, "hilos": int(local.get("hilos") or 0),
                    "mantener": str(local.get("mantener") or "30m"), "perfil": perfil},
-        "uso": uso_modelos(), "carga": dict(CARGA), "descarga": dict(DESCARGA, cancelar=None),
+        "uso": uso_modelos(), "carga": dict(CARGA), "descarga": descarga,
         "ram": {"libre_gb": round(ram[0] / 2**30, 1), "total_gb": round(ram[1] / 2**30, 1)} if ram else None,
         "vram_gb": vram_total_gb(), "hilos_max": os.cpu_count() or 4,
         "disco_libre_gb": round(disco / 2**30, 1),
@@ -3960,48 +3962,89 @@ def resumen_modelos():
 
 
 DESCARGA = {"activa": False, "modelo": "", "estado": "", "completado": 0, "total": 0, "error": "", "cancelar": False}
+_lock_descarga = threading.Lock()
+
+
+def cancelar_descarga_modelo():
+    """Solicita cancelar; no asegura que Ollama interrumpa inmediatamente su trabajo."""
+    with _lock_descarga:
+        if not DESCARGA["activa"] or DESCARGA["estado"] in {"listo", "error", "cancelada"}:
+            return False
+        DESCARGA.update(cancelar=True, estado="cancelando")
+        return True
 
 
 def descargar_modelo_nuevo(nombre):
-    if config().get("sin_internet"):
-        raise ErrorHerramienta("Descargas desactivadas en modo sin internet.")
+    # Serializa con los cambios de modo desde la API, además de reservar antes
+    # de iniciar el hilo para que dos solicitudes no compartan el estado.
+    with _lock_config_api:
+        if config().get("sin_internet"):
+            raise ErrorHerramienta("Descargas desactivadas en modo sin internet.")
+        with _lock_descarga:
+            if DESCARGA["activa"]:
+                return False
+            DESCARGA.update(activa=True, modelo=nombre, estado="iniciando", completado=0, total=0, error="",
+                            cancelar=False)
+
     def tarea():
-        DESCARGA.update(activa=True, modelo=nombre, estado="iniciando", completado=0, total=0, error="",
-                        cancelar=False)
         try:
+            with _lock_descarga:
+                if DESCARGA["cancelar"]:
+                    DESCARGA.update(estado="cancelada")
+                    return
             despertar_ollama()
+            with _lock_descarga:
+                if DESCARGA["cancelar"]:
+                    DESCARGA.update(estado="cancelada")
+                    return
             req = urllib.request.Request(
                 config()["local"]["url"].rstrip("/") + "/api/pull",
                 data=json.dumps({"model": nombre, "name": nombre, "stream": True}).encode(),
                 headers={"Content-Type": "application/json"})
             with SIN_PROXY.open(req, timeout=3600) as resp:
                 for linea in resp:
-                    if DESCARGA["cancelar"]:
-                        DESCARGA.update(estado="cancelada")
-                        return
                     try:
                         d = json.loads(linea)
                     except ValueError:
-                        continue
-                    if d.get("error"):
-                        DESCARGA.update(estado="error", error=str(d["error"])[:300])
-                        return
-                    DESCARGA["estado"] = d.get("status") or DESCARGA["estado"]
-                    if d.get("total"):
-                        DESCARGA.update(total=d["total"], completado=d.get("completed") or 0)
-                    if d.get("status") == "success":
-                        DESCARGA.update(estado="listo")
-                        _cache_info.pop(nombre, None)
-                        return
-            if DESCARGA["estado"] != "listo":
-                DESCARGA.update(estado="error", error="La descarga termino sin confirmar.")
+                        d = {}
+                    with _lock_descarga:
+                        if DESCARGA["cancelar"]:
+                            DESCARGA.update(estado="cancelada")
+                            return
+                        if d.get("error"):
+                            DESCARGA.update(estado="error", error=str(d["error"])[:300])
+                            return
+                        # No permitir que un estado arbitrario del servidor se confunda con
+                        # los estados terminales locales que protegen la cancelación.
+                        DESCARGA["estado"] = "descargando"
+                        if d.get("total"):
+                            DESCARGA.update(total=d["total"], completado=d.get("completed") or 0)
+                        if d.get("status") == "success":
+                            DESCARGA.update(estado="listo")
+                            _cache_info.pop(nombre, None)
+                            return
+            with _lock_descarga:
+                if DESCARGA["cancelar"]:
+                    DESCARGA.update(estado="cancelada")
+                elif DESCARGA["estado"] != "listo":
+                    DESCARGA.update(estado="error", error="La descarga termino sin confirmar.")
         except urllib.error.HTTPError as e:
-            DESCARGA.update(estado="error", error=str(_cuerpo_error(e))[:300])
+            with _lock_descarga:
+                DESCARGA.update(estado="error", error=str(_cuerpo_error(e))[:300])
         except Exception as e:
-            DESCARGA.update(estado="error", error=f"Error inesperado al descargar ({type(e).__name__}).")
+            with _lock_descarga:
+                DESCARGA.update(estado="error", error=f"Error inesperado al descargar ({type(e).__name__}).")
         finally:
-            DESCARGA["activa"] = False
-    threading.Thread(target=tarea, daemon=True).start()
+            with _lock_descarga:
+                DESCARGA["activa"] = False
+
+    try:
+        threading.Thread(target=tarea, daemon=True).start()
+    except Exception:
+        with _lock_descarga:
+            DESCARGA.update(activa=False, estado="error", error="No se pudo iniciar la descarga.")
+        raise ErrorHerramienta("No se pudo iniciar la descarga del modelo.") from None
+    return True
 
 
 def ruta_ollama():
@@ -6248,14 +6291,12 @@ class Manejador(BaseHTTPRequestHandler):
                 nombre = str(d.get("nombre") or "").strip().lower()
                 if not _RE_NOMBRE_MODELO.match(nombre):
                     raise ErrorHerramienta("Nombre de modelo invalido. Ejemplo: qwen3:4b-instruct")
-                if DESCARGA["activa"]:
-                    self._json(409, {"error": f"Ya se esta descargando {DESCARGA['modelo']}."})
+                if not descargar_modelo_nuevo(nombre):
+                    self._json(409, {"error": "Ya hay una descarga en curso."})
                     return
-                descargar_modelo_nuevo(nombre)
                 self._json(200, {"ok": True})
             elif ruta == "/api/modelos/cancelar":
-                DESCARGA["cancelar"] = True
-                self._json(200, {"ok": True})
+                self._json(200, {"ok": True, "solicitada": cancelar_descarga_modelo()})
             elif ruta == "/api/modelos/borrar":
                 nombre = str(d.get("nombre") or "").strip()
                 if nombre in (config()["local"]["modelo"], config()["local"]["modelo"] + ":latest"):
@@ -6565,8 +6606,10 @@ class Manejador(BaseHTTPRequestHandler):
         guardar_json("config.json", nuevo)
         if d.get("eleccion_inicial"):
             ELECCION["hecha"] = True
-        if d.get("sin_internet") is True and CONV:
-            CONV.detener.set()
+        if d.get("sin_internet") is True:
+            cancelar_descarga_modelo()
+            if CONV:
+                CONV.detener.set()
         a, n = actual["local"], loc
         cambio_local = any(a.get(k) != n.get(k) for k in ("modelo", "contexto", "hilos", "mantener"))
         aplicando = nuevo["cerebro"] == "local" and (cambio_local or d.get("cerebro") == "local" or bool(d.get("forzar")))

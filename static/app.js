@@ -2871,10 +2871,12 @@ function pintarDescarga() {
   const pct = g.total ? Math.round((g.completado / g.total) * 100) : 0;
   $('ajDescargaBarra').style.width = `${g.activa ? pct : g.estado === 'listo' ? 100 : pct}%`;
   $('ajDescargaTxt').textContent = g.activa
-    ? `Descargando ${g.modelo}: ${pct}%${g.total ? ` de ${GB(g.total / 2 ** 30)}` : ''}`
+    ? g.estado === 'cancelando' ? `Parada solicitada para ${g.modelo}; puede tardar y Ollama podría continuar. Verifica el modelo y el espacio.`
+      : `Descargando ${g.modelo}: ${pct}%${g.total ? ` de ${GB(g.total / 2 ** 30)}` : ''}`
     : g.estado === 'listo' ? `${g.modelo} descargado. Elígelo arriba y presiona Aplicar.`
-      : g.estado === 'cancelada' ? `Descarga de ${g.modelo} cancelada.` : `No se pudo descargar ${g.modelo}: ${g.error}`;
+      : g.estado === 'cancelada' ? `Kori dejó de esperar la descarga de ${g.modelo}; Ollama podría continuar. Verifica el modelo y el espacio.` : `No se pudo descargar ${g.modelo}: ${g.error}`;
   $('btnCancelarDescarga').hidden = !g.activa;
+  $('btnCancelarDescarga').disabled = g.estado === 'cancelando';
   if (g.activa && !aj.sondeoDescarga) {
     aj.sondeoDescarga = setInterval(async () => {
       await cargarModelos(false);
@@ -2897,7 +2899,19 @@ $('formDescargar').addEventListener('submit', (e) => {
   const n = $('ajDescargarNombre').value.trim().toLowerCase();
   if (n) { descargar(n); $('ajDescargarNombre').value = ''; }
 });
-$('btnCancelarDescarga').addEventListener('click', () => api('/api/modelos/cancelar', {}).catch(() => {}));
+$('btnCancelarDescarga').addEventListener('click', async () => {
+  $('btnCancelarDescarga').disabled = true;
+  try {
+    const r = await api('/api/modelos/cancelar', {});
+    $('ajDescargaTxt').textContent = r.solicitada
+      ? 'Parada solicitada; puede tardar y Ollama podría continuar. Verifica el modelo y el espacio.'
+      : 'Ya no había una descarga pendiente. Verifica el modelo y el espacio en Ollama.';
+    await cargarModelos(false);
+  } catch {
+    $('ajDescargaTxt').textContent = 'No se pudo confirmar la solicitud de parada. Ollama podría continuar; verifica el modelo y el espacio.';
+    $('btnCancelarDescarga').disabled = false;
+  }
+});
 
 $('ajModelo').addEventListener('change', () => { aj.sel.modelo = $('ajModelo').value; pintarAjustes(); });
 $('ajContexto').addEventListener('input', () => { aj.sel.contexto = contextosPara(aj.sel.modelo)[Number($('ajContexto').value)]; pintarAjustes(); });
