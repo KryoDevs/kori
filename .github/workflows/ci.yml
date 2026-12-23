@@ -57,7 +57,7 @@ jobs:
           $codigo = $LASTEXITCODE
           Get-Content installer-ci.log
           if ($codigo -ne 0) {
-            $lineas = @(Get-Content installer-ci.log -Tail 80)
+            $lineas = @(Get-Content installer-ci.log -Tail 15)
             $detalle = ($lineas -join "`n").Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
             Write-Output "::error title=Compilación del instalador::$detalle"
             exit $codigo
