@@ -43,10 +43,14 @@ $instalador = Join-Path $PSScriptRoot 'dist\installer\Kori-Setup.exe'
 if (-not (Test-Path -LiteralPath $instalador -PathType Leaf) -or (Get-Item -LiteralPath $instalador).Length -le 0) {
   throw 'Inno Setup terminó sin generar un instalador válido.'
 }
-$versionExe = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $PSScriptRoot 'dist\Kori.exe')).ProductVersion
-$versionInstalador = [Diagnostics.FileVersionInfo]::GetVersionInfo($instalador).ProductVersion
-if ([string]::IsNullOrWhiteSpace($versionExe) -or $versionInstalador -ne $versionExe) {
-  throw 'La versión del instalador no coincide con la del ejecutable. No distribuyas este archivo.'
+$infoExe = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $PSScriptRoot 'dist\Kori.exe'))
+$infoInstalador = [Diagnostics.FileVersionInfo]::GetVersionInfo($instalador)
+# Inno puede representar la versión textual con cuatro componentes (por ejemplo,
+# 1.2.3.0); comparar los cuatro componentes binarios evita rechazos espurios.
+$versionExe = @($infoExe.ProductMajorPart, $infoExe.ProductMinorPart, $infoExe.ProductBuildPart, $infoExe.ProductPrivatePart) -join '.'
+$versionInstalador = @($infoInstalador.ProductMajorPart, $infoInstalador.ProductMinorPart, $infoInstalador.ProductBuildPart, $infoInstalador.ProductPrivatePart) -join '.'
+if ([string]::IsNullOrWhiteSpace($infoExe.ProductVersion) -or $versionInstalador -ne $versionExe) {
+  throw "La versión del instalador ($versionInstalador) no coincide con la del ejecutable ($versionExe). No distribuyas este archivo."
 }
 Write-Host "Listo: $instalador (versión $versionInstalador)"
 Write-Host 'Ollama, Whisper, Tesseract y WebView2 no se instalan automáticamente; consulta LEEME.md.'
