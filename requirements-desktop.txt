@@ -4,4 +4,4 @@ pywebview>=6.2.1,<7
 mcp[cli]>=2,<3
 pyinstaller>=6,<7
 # Lectura de documentos PDF importados a la biblioteca local.
-pypdf>=5,<7
+pypdf>=7.2,<8
