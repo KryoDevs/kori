@@ -108,6 +108,16 @@ const soltarArchivo = (file) => {
   assert(requests.some(([url, body]) => url === '/api/archivos' && body.nombre === 'bibliografia.bib'));
   assert($('archivosBiblioteca').textContent.includes('bibliografia.bib'));
 
+  const docCarpeta = { ...archivoFalso('archivo.py', 'def login(): pass'), webkitRelativePath: 'Proyecto/src/archivo.py' };
+  const secreto = { ...archivoFalso('.env', 'TOKEN=privado'), webkitRelativePath: 'Proyecto/.env' };
+  const binario = { ...archivoFalso('app.exe', 'binario'), webkitRelativePath: 'Proyecto/app.exe' };
+  Object.defineProperty($('carpetaSubir'), 'files', { configurable: true, value: [docCarpeta, secreto, binario] });
+  $('carpetaSubir').dispatchEvent(new w.Event('change', { bubbles: true }));
+  await tick(); await tick();
+  assert(requests.some(([url, body]) => url === '/api/archivos' && body.ruta_relativa === 'Proyecto/src/archivo.py'));
+  assert(!requests.some(([url, body]) => url === '/api/archivos' && (body.nombre === '.env' || body.nombre === 'app.exe')));
+  assert($('archivosCargaEstado').textContent.includes('Omitidos por formato o privacidad: 2'));
+
   elegirArchivo($('archivoChat'), archivoFalso('pauta.txt', 'La pauta pide explicar autenticación.'));
   await tick(); await tick();
   assert($('adjuntosPendientes').textContent.includes('pauta.txt'));

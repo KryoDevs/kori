@@ -22,6 +22,7 @@ from contextlib import closing
 
 import busqueda
 import documentos
+import herramientas_codigo
 
 MAX_TEXTO = 500_000
 BIBLIOTECA_ID = "kori-biblioteca"
@@ -65,6 +66,18 @@ def nombre_archivo(valor):
     return nombre
 
 
+def ruta_relativa_biblioteca(valor, nombre):
+    """Etiqueta relativa de origen, usada solo como texto; nunca como ruta del disco."""
+    if not isinstance(valor, str) or not valor or len(valor) > 500 or '\\' in valor:
+        raise ValueError('La ruta relativa de la carpeta no es válida.')
+    partes = valor.split('/')
+    if (len(partes) < 2 or len(partes) > 30 or partes[-1] != nombre
+            or any(not p or p in {'.', '..'} or len(p) > 120 or ':' in p
+                   or any(ord(c) < 32 or ord(c) == 127 for c in p) for p in partes)):
+        raise ValueError('La ruta relativa de la carpeta no es válida.')
+    return valor
+
+
 def extraer(nombre, datos, limite=1_000_000):
     nombre = nombre_archivo(nombre)
     ext = Path(nombre).suffix.lower()
@@ -72,7 +85,8 @@ def extraer(nombre, datos, limite=1_000_000):
         raise ValueError(f'Máximo {limite // 1_000_000} MB por archivo.')
     if ext == '.docx':
         return [{'pagina': None, 'texto': documentos.leer_docx(datos)}]
-    if ext in {'.txt', '.md', '.bib'}:
+    if ext in ({'.txt', '.md', '.bib', '.csv', '.tsv', '.yaml', '.yml', '.toml', '.xml', '.ini', '.cfg'}
+               | set(herramientas_codigo.EXTENSIONES)):
         try:
             return [{'pagina': None, 'texto': datos.decode('utf-8-sig')}]
         except UnicodeDecodeError as e:
@@ -243,6 +257,8 @@ class Taller:
             nombre = nombre_archivo(texto(a, 'nombre', 120, True))
             datos = self._datos(a)
             paginas = extraer(nombre, datos)
+            if 'ruta_relativa' in a:
+                nombre = ruta_relativa_biblioteca(a['ruta_relativa'], nombre)
             caracteres = sum(len(p['texto']) for p in paginas)
             if caracteres > MAX_TEXTO:
                 raise ValueError('Máximo 500.000 caracteres extraídos por archivo.')

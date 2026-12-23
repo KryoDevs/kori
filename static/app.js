@@ -558,7 +558,7 @@ function pintarHistorial(mensajes) {
 /* ------------------------------------------------------------ Enviar */
 const entrada = $('entrada');
 const btnEnviar = $('btnEnviar');
-const EXT_ARCHIVOS = new Set(['docx', 'txt', 'md', 'bib', 'pdf', 'png', 'jpg', 'jpeg']);
+const EXT_ARCHIVOS = new Set(['docx', 'txt', 'md', 'bib', 'pdf', 'png', 'jpg', 'jpeg', 'csv', 'tsv', 'yaml', 'yml', 'toml', 'xml', 'ini', 'cfg', 'py', 'pyi', 'js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx', 'go', 'rs', 'java', 'kt', 'kts', 'cs', 'xaml', 'php', 'rb', 'c', 'h', 'cc', 'cpp', 'cxx', 'hh', 'hpp', 'hxx', 'swift', 'dart', 'html', 'htm', 'css', 'scss', 'sql', 'json', 'jsonc', 'sh', 'bash', 'ps1']);
 const MAX_ADJUNTOS_POR_MENSAJE = 5;
 const MAX_ARCHIVO_BYTES = 1_000_000;
 let adjuntosPendientes = [];
@@ -840,16 +840,36 @@ function pintarAdjuntosPendientes() {
 async function datosArchivo(file) {
   if (!file || file.size > MAX_ARCHIVO_BYTES) throw new Error('Cada archivo debe pesar como máximo 1 MB.');
   const extension = String(file.name || '').split('.').pop().toLowerCase();
-  if (!EXT_ARCHIVOS.has(extension)) throw new Error('Formatos admitidos: DOCX, TXT, MD, BIB, PDF, PNG y JPG.');
+  if (!EXT_ARCHIVOS.has(extension)) throw new Error('Formato no compatible; usa documentos o archivos de texto y código admitidos.');
   const bytes = new Uint8Array(await file.arrayBuffer());
   let binario = '';
   for (let i = 0; i < bytes.length; i += 8192) binario += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return { nombre: file.name, datos: btoa(binario) };
 }
 
-async function subirArchivos(files, adjuntarAlChat = false) {
-  const seleccion = [...(files || [])];
+async function subirArchivos(files, adjuntarAlChat = false, carpeta = false) {
+  let seleccion = [...(files || [])];
   if (!seleccion.length) return;
+  let omitidos = 0;
+  if (carpeta) {
+    const ignorar = new Set(['node_modules', 'venv', '__pycache__', 'dist', 'build', 'target']);
+    const inicial = seleccion.length;
+    seleccion = seleccion.filter((f) => {
+      const partes = String(f.webkitRelativePath || '').split('/');
+      const ext = String(f.name || '').split('.').pop().toLowerCase();
+      return partes.length >= 2 && partes.every((p) => p && !p.startsWith('.') && !ignorar.has(p.toLowerCase()))
+        && !/(secret|credential|password|token|private.?key|serviceaccount|^auth(?:entication)?\.(json|ya?ml|toml)$)/i.test(f.name) && EXT_ARCHIVOS.has(ext);
+    });
+    omitidos = inicial - seleccion.length;
+    if (seleccion.length > 200 || seleccion.reduce((n, f) => n + f.size, 0) > 50_000_000) {
+      $('archivosCargaEstado').textContent = 'Selección demasiado grande: máximo 200 archivos compatibles y 50 MB. Selecciona una subcarpeta más pequeña.';
+      return;
+    }
+    if (!seleccion.length) {
+      $('archivosCargaEstado').textContent = `No se encontraron archivos compatibles. Omitidos: ${omitidos}.`;
+      return;
+    }
+  }
   if (adjuntarAlChat && estado.subidasAdjuntos) {
     $('notaPie').textContent = 'Espera a que termine de procesar los adjuntos actuales.';
     return;
@@ -871,7 +891,9 @@ async function subirArchivos(files, adjuntarAlChat = false) {
       const file = seleccion[i];
       estadoCarga.textContent = `Procesando ${i + 1} de ${seleccion.length}: ${file.name}…`;
       try {
-        const r = await api('/api/archivos', await datosArchivo(file));
+        const datos = await datosArchivo(file);
+        if (carpeta) datos.ruta_relativa = file.webkitRelativePath;
+        const r = await api('/api/archivos', datos);
         subidos.push({ id: r.id, nombre: r.nombre, paginas: r.paginas });
       } catch (e) { errores.push(`${file.name}: ${e.message}`); }
     }
@@ -887,7 +909,8 @@ async function subirArchivos(files, adjuntarAlChat = false) {
         ? 'Quedaron adjuntos al próximo mensaje; también puedes buscarlos en la biblioteca.'
         : 'El texto extraído ya está en la biblioteca local.'}`;
     }
-    if (errores.length) estadoCarga.textContent += `${subidos.length ? ' ' : ''}${errores.join(' · ')}`;
+    if (carpeta && omitidos) estadoCarga.textContent += ` Omitidos por formato o privacidad: ${omitidos}.`;
+    if (errores.length) estadoCarga.textContent += `${subidos.length ? ' ' : ''}Fallaron ${errores.length}: ${errores.slice(0, 10).join(' · ')}${errores.length > 10 ? ' · y otros; selecciona una carpeta más pequeña para revisarlos.' : ''}`;
     if (!subidos.length && !errores.length) estadoCarga.textContent = '';
     if (!adjuntarAlChat && $('dlgArchivos').open) {
       await listarArchivosBiblioteca().catch((e) => { estadoCarga.textContent = e.message; });
@@ -907,6 +930,7 @@ function actualizarPermisosArchivos() {
   $('btnAdjuntar').disabled = bloqueado || estado.subidasAdjuntos > 0;
   $('archivoChat').disabled = bloqueado || estado.subidasAdjuntos > 0;
   $('archivosSubir').disabled = bloqueado;
+  $('carpetaSubir').disabled = bloqueado;
 }
 
 async function listarArchivosBiblioteca() {
@@ -991,6 +1015,11 @@ $('btnCerrarArchivos').addEventListener('click', () => $('dlgArchivos').close())
 $('formBuscarArchivos').addEventListener('submit', (e) => { e.preventDefault(); buscarArchivosUi(); });
 $('archivosSubir').addEventListener('change', async (e) => {
   try { await subirArchivos(e.target.files, false); } finally { e.target.value = ''; }
+});
+$('carpetaSubir').addEventListener('change', async (e) => {
+  e.target.disabled = true;
+  try { await subirArchivos(e.target.files, false, true); }
+  finally { e.target.value = ''; actualizarPermisosArchivos(); }
 });
 
 function ajustarAlto() {

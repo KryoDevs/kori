@@ -44,6 +44,8 @@ En **Herramientas → Leer pantalla**, elige una ventana o una imagen guardada, 
 
 ## Buscar y adjuntar archivos
 
+También puedes elegir **Biblioteca local → Seleccionar carpeta y subcarpetas** para importar documentos y archivos de texto/código UTF-8, sin ejecutarlos. Se conservan rutas relativas y texto, no originales. Máximo 200 archivos compatibles, 50 MB por selección y 1 MB por archivo; se informan las omisiones y fallos. Se excluyen ocultos, algunas dependencias y nombres asociados a credenciales, pero el filtro no detecta todos los secretos. Pregunta por temas y pide usar la biblioteca: se recuperan fragmentos, no se garantiza leer o comprender toda la carpeta. Los fragmentos pueden enviarse al proveedor configurado y quedar en el historial. Requiere selector de carpetas compatible con WebView2/navegador; ver [LEEME](LEEME.md).
+
 En la interfaz web, usa el clip o arrastra hasta cinco archivos (máximo 1 MB cada uno) para extraerlos localmente y adjuntar el texto al siguiente mensaje. El icono de búsqueda permite consultar la biblioteca personal o un proyecto registrado; desde ahí puedes quitar documentos de la biblioteca. Kori conserva el texto extraído localmente, no el archivo original. En Nube o Claude Code, los adjuntos o resultados que uses se envían a Anthropic; consulta la [guía de privacidad y búsqueda](GUIA_TALLER.md#flujos-de-proyecto-aprendizaje-y-transparencia).
 
 ## Historial, borradores y diagnóstico

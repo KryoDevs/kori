@@ -763,6 +763,10 @@
       <label class="tl-drop archivo-drop" for="archivosSubir">Selecciona uno o más documentos
         <input id="archivosSubir" type="file" multiple accept=".docx,.txt,.md,.bib,.pdf,.png,.jpg,.jpeg">
       </label>
+      <label class="tl-drop archivo-drop" for="carpetaSubir">Seleccionar carpeta y subcarpetas
+        <input id="carpetaSubir" type="file" webkitdirectory multiple>
+      </label>
+      <p class="ayuda">Se importan documentos y archivos de texto o código compatibles, no programas ejecutables. Se omiten archivos ocultos y carpetas de dependencias; máximo 200 archivos y 50 MB por selección, 1 MB por archivo. Se informan los omitidos. El texto queda en la biblioteca local. En el chat pide a Kori que use buscar_archivos para investigar los temas de la carpeta; una búsqueda no garantiza analizarla por completo. Los extractos usados en el chat pueden enviarse al proveedor de IA elegido.</p>
       <p id="archivosCargaEstado" role="status" aria-live="polite"></p>
       <ul id="archivosBiblioteca" class="archivos-biblioteca"></ul>
     </section>
