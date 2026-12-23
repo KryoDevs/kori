@@ -1,6 +1,17 @@
 #define MyAppName "Kori"
-#include "build\version.iss"
 #define MyAppPublisher "Kryo"
+#define KoriExe AddBackslash(SourcePath) + "dist\Kori.exe"
+#define McpExe AddBackslash(SourcePath) + "dist\kori-mcp.exe"
+
+; El instalador usa la versión incorporada en los ejecutables, no un include temporal.
+#if !FileExists(KoriExe) || !FileExists(McpExe)
+  #error Faltan dist\Kori.exe o dist\kori-mcp.exe. En PowerShell, desde la carpeta de Kori, ejecuta .\compilar_instalador.ps1
+#endif
+#define MyAppVersion GetFileProductVersionString(KoriExe)
+#define MyAppFileVersion GetVersionNumbersString(KoriExe)
+#if MyAppVersion == "" || MyAppFileVersion == "" || GetFileProductVersionString(McpExe) != MyAppVersion || GetVersionNumbersString(McpExe) != MyAppFileVersion
+  #error Los ejecutables no tienen versiones válidas e iguales. Ejecuta .\compilar_instalador.ps1 para reconstruirlos.
+#endif
 
 [Setup]
 AppId={{D517041E-E3B9-41DF-BF7B-2206AE330771}

@@ -3,8 +3,29 @@ Set-Location -LiteralPath $PSScriptRoot
 
 $pythonDesktop = Join-Path $PSScriptRoot ".venv-desktop\Scripts\python.exe"
 if (-not (Test-Path -LiteralPath $pythonDesktop)) {
-  python -m venv (Join-Path $PSScriptRoot ".venv-desktop")
-  if ($LASTEXITCODE -ne 0) { throw "No pude preparar el entorno aislado de compilación." }
+  # El lanzador de Windows puede encontrar Python aunque python.exe no esté en PATH.
+  $launcher = Get-Command py.exe -ErrorAction SilentlyContinue
+  $python = Get-Command python.exe -ErrorAction SilentlyContinue
+  $creado = $false
+  if ($launcher) {
+    & $launcher.Source -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
+    if ($LASTEXITCODE -eq 0) {
+      & $launcher.Source -3 -m venv (Join-Path $PSScriptRoot ".venv-desktop")
+      if ($LASTEXITCODE -ne 0) { throw "No pude preparar el entorno aislado con el lanzador py." }
+      $creado = $true
+    }
+  }
+  if (-not $creado -and $python) {
+    & $python.Source -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
+    if ($LASTEXITCODE -eq 0) {
+      & $python.Source -m venv (Join-Path $PSScriptRoot ".venv-desktop")
+      if ($LASTEXITCODE -ne 0) { throw "No pude preparar el entorno aislado con Python." }
+      $creado = $true
+    }
+  }
+  if (-not $creado) {
+    throw "No encontré Python 3.11 o posterior. Instálalo desde python.org y habilita el lanzador py o agrégalo a PATH."
+  }
 }
 
 # Mantener Python 3.11+ para el entorno de compilación probado en CI.
@@ -28,10 +49,6 @@ $buildDir = Join-Path $PSScriptRoot "build"
 New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
 $partesVersion = $versionKori.Split('.')
 $versionBinaria = "($($partesVersion[0]), $($partesVersion[1]), $($partesVersion[2]), 0)"
-Set-Content -LiteralPath (Join-Path $buildDir "version.iss") -Value @(
-  ('#define MyAppVersion "' + $versionKori + '"'),
-  ('#define MyAppFileVersion "' + $versionKori + '.0"')
-) -Encoding ascii
 $archivoVersion = @"
 VSVersionInfo(
   ffi=FixedFileInfo(
@@ -101,4 +118,4 @@ if ($versionKoriBinaria -ne $versionKori -or $versionMcpBinaria -ne $versionKori
 Write-Host "Listo: dist\Kori.exe y dist\kori-mcp.exe"
 Write-Host "Versión: $versionKori"
 Write-Host "Para instalar sin Inno Setup, ejecuta dist\instalar_kori.ps1 con PowerShell."
-Write-Host "Si tienes Inno Setup, también puedes compilar kori-installer.iss para crear Kori-Setup.exe."
+Write-Host "Para crear Kori-Setup.exe, ejecuta .\compilar_instalador.ps1 (requiere Inno Setup)."
