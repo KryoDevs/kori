@@ -42,7 +42,13 @@ jobs:
       - name: Verificar precondiciones del instalador Inno
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tests/test_instalador_windows.ps1 -Fase Previa
+        run: |
+          try { ./tests/test_instalador_windows.ps1 -Fase Previa }
+          catch {
+            $detalle = ($_ | Out-String).Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Output "::error title=Precondiciones del instalador::$detalle"
+            exit 1
+          }
       - name: Compilar ejecutables e instalador de Windows
         if: runner.os == 'Windows'
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\compilar_instalador.ps1
@@ -57,7 +63,13 @@ jobs:
       - name: Verificar instalación y desinstalación en el runner
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tests/test_instalador_windows.ps1 -Fase Posterior
+        run: |
+          try { ./tests/test_instalador_windows.ps1 -Fase Posterior }
+          catch {
+            $detalle = ($_ | Out-String).Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Output "::error title=Prueba del instalador::$detalle"
+            exit 1
+          }
       - name: Publicar artefactos de CI
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
