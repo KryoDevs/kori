@@ -38,6 +38,8 @@ try {
   }
   $salida = (& $iscc $script 2>&1 | Out-String)
   $codigo = $LASTEXITCODE
+  # ISCC debe fallar aquí; no propagar ese estado esperado al shell de Actions.
+  $global:LASTEXITCODE = 0
   if ($codigo -eq 0) { throw 'La compilación inválida debería haber fallado.' }
   if ($Fase -eq 'Previa' -and $salida -notmatch 'Faltan dist.*compilar_instalador\.ps1') {
     throw "Falta el diagnóstico para ejecutables no generados: $salida"
