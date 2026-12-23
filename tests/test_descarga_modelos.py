@@ -160,6 +160,59 @@ class DescargaModelosTests(unittest.TestCase):
         self.assertTrue(kori.DESCARGA['activa'])
         manejador._json.assert_called_once()
 
+    def test_estado_ollama_no_contacta_servidor_remoto_sin_internet(self):
+        for url, offline, debe_llamar in [('https://remoto.example.invalid', True, False),
+                                          ('http://127.0.0.1:11434', True, True),
+                                          ('https://remoto.example.invalid', False, True)]:
+            cfg = {'sin_internet': offline, 'local': {'url': url, 'modelo': 'modelo'}}
+            with self.subTest(url=url, offline=offline), \
+                    patch.object(kori, 'config', return_value=cfg), \
+                    patch.object(kori.SIN_PROXY, 'open', return_value=io.BytesIO(b'{"models": [{"name": "modelo"}]}')) as abrir:
+                resultado = kori.estado_local()
+                self.assertEqual(abrir.called, debe_llamar)
+                self.assertEqual(resultado['ok'], debe_llamar)
+                self.assertEqual(resultado['modelo_presente'], debe_llamar)
+
+    def test_precarga_no_contacta_servidor_remoto_sin_internet(self):
+        hilos = []
+        def nuevo_hilo(target, daemon, **_kwargs):
+            hilo = HiloDiferido(target, daemon)
+            hilos.append(hilo)
+            return hilo
+        cfg = {'sin_internet': True, 'local': {'url': 'https://remoto.example.invalid', 'modelo': 'modelo'}}
+        previo = dict(kori.CARGA)
+        try:
+            with patch.object(kori, 'config', return_value=cfg), \
+                    patch.object(kori.threading, 'Thread', side_effect=nuevo_hilo), \
+                    patch.object(kori, 'despertar_ollama'), \
+                    patch.object(kori, 'estado_local', return_value={'ok': True, 'modelo_presente': True}), \
+                    patch.object(kori, 'mantener', return_value='30m'), \
+                    patch.object(kori, 'opciones_ollama', return_value={}), \
+                    patch.object(kori.SIN_PROXY, 'open') as abrir:
+                kori.precalentar(forzar=True)
+                hilos[0].target()
+                abrir.assert_not_called()
+            self.assertEqual(kori.CARGA['estado'], 'error')
+            self.assertIn('loopback', kori.CARGA['detalle'])
+        finally:
+            kori.CARGA.clear()
+            kori.CARGA.update(previo)
+
+    def test_liberar_modelo_respeta_modo_sin_internet(self):
+        for url, offline, debe_llamar in [('https://remoto.example.invalid', True, False),
+                                          ('http://127.0.0.1:11434', True, True),
+                                          ('https://remoto.example.invalid', False, True)]:
+            cfg = {'sin_internet': offline, 'local': {'url': url, 'modelo': 'modelo'}}
+            with self.subTest(url=url, offline=offline), \
+                    patch.object(kori, 'config', return_value=cfg), \
+                    patch.object(kori.SIN_PROXY, 'open', return_value=io.BytesIO(b'{}')) as abrir:
+                kori.descargar_modelo_local('modelo-viejo')
+                self.assertEqual(abrir.called, debe_llamar)
+                if debe_llamar:
+                    req = abrir.call_args.args[0]
+                    self.assertEqual(req.full_url, url + '/api/generate')
+                    self.assertEqual(req.data, b'{"model": "modelo-viejo", "keep_alive": 0}')
+
     def test_api_rechaza_segunda_descarga_sin_iniciar_otra(self):
         manejador = MagicMock()
         manejador._acceso_remoto.return_value = True

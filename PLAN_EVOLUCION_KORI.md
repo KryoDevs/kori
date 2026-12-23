@@ -6,6 +6,8 @@
 
 **Estado:** propuesta de trabajo; las fases de este documento no están implementadas por el solo hecho de estar descritas aquí.
 
+**Comparación documental:** consulta [seis proyectos y prioridades para Kori](COMPARACION_SEIS_PROYECTOS.md). Las propuestas requieren pruebas y no equivalen a funciones ya implementadas.
+
 ## Progreso de la primera implementación
 
 - Implementado parcialmente: resumen local y bajo demanda de sistema, memoria, procesadores lógicos y espacio del volumen del usuario; no examina archivos ni repara el equipo. Disponible en **Estado y diagnóstico → Consultar equipo**.

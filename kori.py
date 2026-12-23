@@ -3750,9 +3750,16 @@ def traducir_error_ollama(msg):
     return f"Ollama respondio con error: {msg}"
 
 
+def _validar_url_ollama(url, sin_internet):
+    if sin_internet and urllib.parse.urlsplit(url).hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise ErrorModelo("Ollama debe estar en loopback en modo sin internet.")
+
+
 def estado_local():
-    cfg = config()["local"]
+    actual = config()
+    cfg = actual["local"]
     try:
+        _validar_url_ollama(cfg["url"], actual.get("sin_internet"))
         with SIN_PROXY.open(cfg["url"].rstrip("/") + "/api/tags", timeout=2.5) as r:
             modelos = [m.get("name", "") for m in json.loads(r.read()).get("models", [])]
     except Exception:
@@ -3819,10 +3826,11 @@ def presupuesto_chars(cerebro):
 
 
 def _ollama(ruta, cuerpo=None, metodo=None, timeout=10):
-    if config().get("sin_internet") and urllib.parse.urlsplit(config()["local"]["url"]).hostname not in {"127.0.0.1", "localhost", "::1"}:
-        raise ErrorModelo("Modo sin internet: Ollama debe estar en loopback.")
+    actual = config()
+    url = actual["local"]["url"]
+    _validar_url_ollama(url, actual.get("sin_internet"))
     req = urllib.request.Request(
-        config()["local"]["url"].rstrip("/") + ruta,
+        url.rstrip("/") + ruta,
         data=None if cuerpo is None else json.dumps(cuerpo).encode(),
         headers={"Content-Type": "application/json"}, method=metodo)
     with SIN_PROXY.open(req, timeout=timeout) as r:
@@ -4095,11 +4103,8 @@ def descargar_modelo_local(modelo=None):
     """Libera la RAM/VRAM de un modelo local (boton Apagar, o al cambiar de modelo)."""
     cfg = config()["local"]
     try:
-        req = urllib.request.Request(
-            cfg["url"].rstrip("/") + "/api/generate",
-            data=json.dumps({"model": modelo or cfg["modelo"], "keep_alive": 0}).encode(),
-            headers={"Content-Type": "application/json"})
-        SIN_PROXY.open(req, timeout=8).read()
+        # La misma comprobación de modo sin internet que usan las demás peticiones a Ollama.
+        _ollama("/api/generate", {"model": modelo or cfg["modelo"], "keep_alive": 0}, timeout=8)
     except Exception:
         pass
 
@@ -4155,10 +4160,13 @@ def precalentar(anterior=None, forzar=False):
                                  # mismas opciones que el chat: si no, Ollama recarga el modelo en el 1er mensaje
                                  "options": opciones_ollama(cfg)}).encode(),
                 headers={"Content-Type": "application/json"})
+            _validar_url_ollama(cfg["url"], config().get("sin_internet"))
             SIN_PROXY.open(req, timeout=600).read()
             CARGA.update(estado="listo")
         except urllib.error.HTTPError as e:
             CARGA.update(estado="error", detalle=traducir_error_ollama(_cuerpo_error(e))[:400])
+        except ErrorModelo as e:
+            CARGA.update(estado="error", detalle=str(e))
         except Exception as e:
             CARGA.update(estado="error", detalle=f"Error inesperado al cargar ({type(e).__name__}).")
     threading.Thread(target=tarea, daemon=True).start()
@@ -4540,8 +4548,7 @@ def modelo_local(sistema, mensajes, emitir, cancelado, *, modelo=None, habilitar
               "options": {**opciones_ollama(cfg), "num_predict": 2048}}
     if habilitar_herramientas:
         cuerpo["tools"] = _esquemas_ollama(mensajes)
-    if config().get("sin_internet") and urllib.parse.urlsplit(cfg["url"]).hostname not in {"127.0.0.1", "localhost", "::1"}:
-        raise ErrorModelo("Ollama debe estar en loopback en modo sin internet.")
+    _validar_url_ollama(cfg["url"], config().get("sin_internet"))
     ajustar_contexto_local(cuerpo)
     avisos = []
     for _ in range(3):
@@ -6307,9 +6314,9 @@ class Manejador(BaseHTTPRequestHandler):
                 try:
                     _ollama("/api/delete", {"model": nombre, "name": nombre}, metodo="DELETE", timeout=30)
                 except urllib.error.HTTPError as e:
-                    raise ErrorHerramienta(f"Ollama no pudo borrarlo: {_cuerpo_error(e)}")
+                    raise ErrorHerramienta(f"Ollama no pudo borrar el modelo (HTTP {e.code}).") from None
                 except Exception as e:
-                    raise ErrorHerramienta(f"No se pudo conectar con Ollama: {e}")
+                    raise ErrorHerramienta(f"No se pudo borrar el modelo en Ollama ({type(e).__name__}).") from None
                 _cache_info.pop(nombre, None)
                 self._json(200, {"ok": True})
             elif ruta == "/api/apagar":

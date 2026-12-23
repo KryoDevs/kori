@@ -5,7 +5,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import adaptadores_ia
 import diagnostico_ia
@@ -63,6 +63,28 @@ class PrivacidadErroresTests(unittest.TestCase):
 
 
 class PrivacidadErroresInesperadosTests(unittest.TestCase):
+    def test_error_al_borrar_modelo_no_refleja_detalles_de_ollama(self):
+        secreto = 'dato-privado-de-prueba-908172'
+        fallos = [RuntimeError(secreto), urllib.error.URLError(secreto),
+                  urllib.error.HTTPError('https://example.invalid', 403, secreto, {},
+                                         io.BytesIO(json.dumps({'error': secreto}).encode()))]
+        for fallo in fallos:
+            manejador = MagicMock()
+            manejador._acceso_remoto.return_value = True
+            manejador._autorizado.return_value = True
+            manejador.headers = {}
+            manejador.path = '/api/modelos/borrar'
+            manejador._cuerpo.return_value = {'nombre': 'modelo-viejo'}
+            with self.subTest(tipo=type(fallo).__name__), \
+                    patch.object(kori, 'config', return_value={'local': {'modelo': 'modelo-actual'}}), \
+                    patch.object(kori, 'descargar_modelo_local'), \
+                    patch.object(kori, '_ollama', side_effect=fallo):
+                kori.Manejador.do_POST(manejador)
+            codigo, cuerpo = manejador._json.call_args.args
+            self.assertEqual(codigo, 400)
+            self.assertNotIn(secreto, json.dumps(cuerpo))
+            self.assertIn('Ollama', cuerpo['error'])
+
     def test_error_herramienta_no_pasa_secretos_al_modelo(self):
         secreto = 'dato-privado-de-prueba-908172'
         def fallar(_):
