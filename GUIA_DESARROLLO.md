@@ -67,3 +67,5 @@ El diálogo **Dictado local** graba por solicitud hasta 20 segundos y requiere p
 ## Pillow y la alternativa Tk
 
 La aplicación instalada usa `desktop_web.py` y no necesita directamente Pillow; se retiró la dependencia explícita del entorno de compilación, sin desactivar la auditoría de lo instalado. Un entorno `.venv-desktop` existente puede conservar paquetes que ya no figuran en los requisitos: para una compilación limpia, revísalo y recréalo manualmente si corresponde, conservando lo que necesites. `desktop.py` es una alternativa Tk separada y requiere Pillow instalado por separado. La versión 13.0.0 tiene el aviso [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9), sin versión corregida declarada en el momento de revisión. El código propio revisado no usa `ImageMath`, condición descrita en ese aviso; eso no certifica el conjunto de dependencias ni ausencia de otros problemas. Consulta el aviso actualizado antes de usar Tk.
+
+Para preparar la revisión del PR y registrar las pruebas interactivas aún pendientes, consulta [Validación manual en Windows](VALIDACION_WINDOWS_PR10.md). Es una lista sin ejecutar, no un certificado.
