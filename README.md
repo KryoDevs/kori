@@ -100,6 +100,7 @@ OCR, PDF de salida y corrección gramatical requieren programas locales adiciona
 
 - [Guía del taller, seguridad y adaptadores](GUIA_TALLER.md)
 - [Uso general y Windows](LEEME.md)
+- [Kori Agente en la terminal, espacios de trabajo y Spotify](AGENTE_CLI.md)
 - [Auditoría inicial histórica](AUDITORIA_Y_PLAN.md)
 
 ## Comprobar
