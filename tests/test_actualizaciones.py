@@ -111,6 +111,12 @@ class PruebasActualizador(unittest.TestCase):
         self.assertEqual(listada['a'], 'v9.9.9')
         self.assertIn('sha256', registro)
 
+    def test_extraer_acepta_ruta_en_texto(self):
+        paquete = _zip_paquete({'kori-9.9.9/kori.py': "VERSION = '9.9.9'\n"})
+        destino = self.datos / 'extraido-texto'
+        actualizaciones._extraer_zip_seguro(io.BytesIO(paquete), str(destino))
+        self.assertTrue((destino / 'kori-9.9.9' / 'kori.py').is_file())
+
     def test_descargar_sin_releases(self):
         with patch.object(actualizaciones, '_consultar', return_value={
                 'disponible': None, 'actual': actualizaciones.VERSION, 'ultima': '', 'url': ''}):

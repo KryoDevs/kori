@@ -191,6 +191,7 @@ def _flujo_url(url, tamano=65536):
 
 
 def _extraer_zip_seguro(ruta_zip, destino):
+    destino = Path(destino)
     try:
         paquete = zipfile.ZipFile(ruta_zip)
     except zipfile.BadZipFile as e:
