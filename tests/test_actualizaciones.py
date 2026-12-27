@@ -1,4 +1,5 @@
 """Pruebas del verificador y del actualizador (sin red)."""
+import hashlib
 import io
 import os
 import tempfile
@@ -15,7 +16,7 @@ class PruebasActualizaciones(unittest.TestCase):
         # Cada prueba parte de una caché limpia y sin hilo de fondo.
         actualizaciones._cache.update(ts=0.0, en_curso=False,
                                       dato={"disponible": None, "actual": actualizaciones.VERSION,
-                                            "ultima": "", "url": ""})
+                                            "ultima": "", "url": "", "instalador": ""})
 
     def tearDown(self):
         actualizaciones._cache.update(ts=0.0, en_curso=False)
@@ -62,7 +63,7 @@ class PruebasActualizaciones(unittest.TestCase):
 
     def test_estado_api_devuelve_campos_completos(self):
         estado = actualizaciones.estado()
-        self.assertEqual(set(estado), {'disponible', 'actual', 'ultima', 'url'})
+        self.assertEqual(set(estado), {'disponible', 'actual', 'ultima', 'url', 'instalador'})
 
 
 def _zip_paquete(nombres):
@@ -82,11 +83,109 @@ class PruebasActualizador(unittest.TestCase):
         self.app = Path(tempfile.mkdtemp(prefix='kori_act_app_'))
         actualizaciones._desc.update(estado='inactivo', fase='', version='', bytes=0,
                                      total=0, error='', listo=False, ts=0.0)
+        self._congelado_previo = actualizaciones._es_congelado
 
     def tearDown(self):
         import shutil
         shutil.rmtree(self.datos, ignore_errors=True)
         shutil.rmtree(self.app, ignore_errors=True)
+        actualizaciones._es_congelado = self._congelado_previo
+
+    def test_elegir_instalador_de_assets(self):
+        activos = [{'name': 'Fuentes.zip', 'browser_download_url': 'https://x/f', 'size': 1},
+                   {'name': 'Kori-Setup-v9.9.9.exe', 'browser_download_url': 'https://github.com/KryoDevs/kori/releases/download/v9.9.9/Kori-Setup-v9.9.9.exe',
+                    'size': 123, 'digest': 'sha256:abc'}]
+        elegido = actualizaciones._elegir_instalador(activos)
+        self.assertEqual(elegido['nombre'], 'Kori-Setup-v9.9.9.exe')
+        self.assertEqual(elegido['tamano'], 123)
+        self.assertEqual(actualizaciones._elegir_instalador([{'name': 'kori.zip'}]), '')
+        self.assertEqual(actualizaciones._elegir_instalador([]), '')
+
+    def test_descargar_instalador_verifica_sha256(self):
+        activo = {'nombre': 'Kori-Setup-v9.9.9.exe',
+                   'url': 'https://github.com/KryoDevs/kori/releases/download/v9.9.9/Kori-Setup-v9.9.9.exe',
+                   'tamano': 0, 'digest': ''}
+        contenido = b'PK' + b'x' * 300
+        digest = 'sha256:' + hashlib.sha256(contenido).hexdigest()
+        activo['digest'] = digest
+        info = {'ultima': 'v9.9.9', 'instalador': dict(activo)}
+        registro = actualizaciones.descargar(self.datos, 'v9.9.9', consultador=lambda: info,
+                                             descargador=lambda url: iter([contenido]), instalador=True)
+        self.assertEqual(registro['tipo'], 'instalador')
+        self.assertEqual(registro['estado'], 'lista')
+        guardado = self.datos / 'actualizaciones' / f"instalador-9.9.9-{activo['nombre']}"
+        self.assertEqual(guardado.read_bytes(), contenido)
+        listada = actualizaciones.descarga_listada(self.datos)
+        self.assertEqual(listada['tipo'], 'instalador')
+        self.assertEqual(listada['archivo'], guardado.name)
+        # SHA-256 malo → no queda nada ejecutable
+        activo['digest'] = 'sha256:' + '0' * 64
+        with self.assertRaises(actualizaciones.ErrorActualizacion) as ctx:
+            actualizaciones.descargar(self.datos, 'v9.9.9', consultador=lambda: {'ultima': 'v9.9.9', 'instalador': dict(activo)},
+                                      descargador=lambda url: iter([contenido]), instalador=True)
+        self.assertIn('SHA-256', str(ctx.exception))
+        self.assertFalse(guardado.with_suffix(guardado.suffix + '.part').exists())
+
+    def test_descargar_instalador_url_no_oficial_bloqueada(self):
+        info = {'ultima': 'v9.9.9', 'instalador': {'nombre': 'Kori-Setup.exe',
+                'url': 'https://ejemplo.com/Kori-Setup.exe', 'tamano': 0, 'digest': ''}}
+        with self.assertRaises(actualizaciones.ErrorActualizacion) as ctx:
+            actualizaciones.descargar(self.datos, 'v9.9.9', consultador=lambda: info,
+                                      descargador=lambda url: iter([b'x' * 200]), instalador=True)
+        self.assertIn('oficial', str(ctx.exception))
+
+    def test_descargar_instalador_sin_asset_mensaje_claro(self):
+        info = {'ultima': 'v9.9.9', 'instalador': ''}
+        with self.assertRaises(actualizaciones.ErrorActualizacion) as ctx:
+            actualizaciones.descargar(self.datos, 'v9.9.9', consultador=lambda: info,
+                                      descargador=lambda url: iter([b'x']), instalador=True)
+        self.assertIn('no trae instalador', str(ctx.exception))
+
+    def test_modo_congelado_descarga_instalador(self):
+        paquete = _zip_paquete({'kori-9.9.9/kori.py': 'v\n'})
+        with patch.object(actualizaciones, '_es_congelado', return_value=True):
+            with self.assertRaises(actualizaciones.ErrorActualizacion) as ctx:
+                # congelado + release sin instalador → mensaje honesto (no intenta código)
+                actualizaciones.descargar(self.datos, 'v9.9.9',
+                                          consultador=lambda: {'ultima': 'v9.9.9', 'instalador': ''},
+                                          descargador=lambda url: iter([paquete]))
+            self.assertIn('no trae instalador', str(ctx.exception))
+            registro = actualizaciones.descargar(
+                self.datos, 'v9.9.9',
+                consultador=lambda: {'ultima': 'v9.9.9',
+                                     'instalador': {'nombre': 'Kori-Setup-v9.9.9.exe',
+                                                    'url': 'https://github.com/KryoDevs/kori/releases/download/v9.9.9/Kori-Setup-v9.9.9.exe',
+                                                    'tamano': 0, 'digest': ''}},
+                descargador=lambda url: iter([b'PK' + b'x' * 300]))
+        self.assertEqual(registro['tipo'], 'instalador')
+
+    def test_aplicar_instalador_abre_asistente_tras_cierre(self):
+        contenido = b'PK' + b'x' * 300
+        activo = {'nombre': 'Kori-Setup-v9.9.9.exe',
+                   'url': 'https://github.com/KryoDevs/kori/releases/download/v9.9.9/Kori-Setup-v9.9.9.exe',
+                   'tamano': 0,
+                   'digest': 'sha256:' + hashlib.sha256(contenido).hexdigest()}
+        actualizaciones.descargar(self.datos, 'v9.9.9',
+                                  consultador=lambda: {'ultima': 'v9.9.9', 'instalador': activo},
+                                  descargador=lambda url: iter([contenido]), instalador=True)
+        with patch.object(actualizaciones, '_es_windows', return_value=True), \
+             patch.object(actualizaciones.subprocess, 'Popen') as falso:
+            resultado = actualizaciones.aplicar(self.datos, pid=4321)
+        self.assertEqual(resultado['tipo'], 'instalador')
+        self.assertTrue(resultado['iniciado'])
+        comando = falso.call_args[0][0]
+        self.assertIn('esperar-instalador.ps1', comando[-3])
+        self.assertIn('4321', comando[-2])
+        self.assertEqual(actualizaciones.descarga_listada(self.datos)['estado'], 'aplicada')
+
+    def test_aplicar_instalador_sin_windows(self):
+        registro = {'tipo': 'instalador', 'de': '1.0.6', 'a': 'v9.9.9', 'estado': 'lista',
+                    'archivo': 'Kori-Setup-v9.9.9.exe'}
+        actualizaciones._guardar_registro(self.datos, registro)
+        with patch.object(actualizaciones, '_es_windows', return_value=False):
+            with self.assertRaises(actualizaciones.ErrorActualizacion) as ctx:
+                actualizaciones.aplicar(self.datos)
+        self.assertIn('Windows', str(ctx.exception))
 
     def test_url_zip_valida_etiquetas(self):
         self.assertTrue(actualizaciones._url_zip('v1.0.6').endswith('/tags/v1.0.6'))

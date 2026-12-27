@@ -96,9 +96,12 @@ iniciado por ti, nunca automático:
 3. Si algo sale mal: `python actualizaciones.py deshacer <carpeta>` restaura
    los archivos del respaldo.
 
-Requiere instalación desde el código (con `iniciar_kori.bat`); para
-instalaciones con instalador, el panel enlaza a la página de releases. En modo
-**Sin internet**, con `verificar_actualizacion: false` o con
+Requiere instalación desde el código (con `iniciar_kori.bat`). Las
+instalaciones hechas con instalador (Kori.exe) tienen su propio camino: si la
+release trae `Kori-Setup` publicado (lo compila y publica CI en cada etiqueta),
+el panel ofrece **Descargar instalador vX** y lo ejecuta al cerrar Kori; si la
+release aún no trae instalador, el panel lo dice y enlaza a la página de
+releases. En modo **Sin internet**, con `verificar_actualizacion: false` o con
 `KORI_SIN_ACTUALIZACIONES=1` el actualizador queda bloqueado.
 
 ### Ritual de versión (para mantener el proyecto sano)
