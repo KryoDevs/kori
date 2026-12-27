@@ -19,6 +19,7 @@ TEST_DATA = tempfile.mkdtemp(prefix="kori_unittest_data_")
 os.environ["KORI_DATA"] = TEST_DATA
 
 import kori  # noqa: E402
+import actualizaciones  # noqa: E402
 
 
 class TestKoriBlindajesYHerramientas(unittest.TestCase):
@@ -1200,6 +1201,91 @@ class TestKoriBlindajesYHerramientas(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
             kori._COWORK_ACTIVO["id"] = ""
+
+
+class TestApiActualizacion(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        kori.preparar_datos()
+
+    def setUp(self):
+        kori.guardar_json("config.json", dict(kori.CONFIG_BASE))
+
+    def _servidor(self):
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), kori.Manejador)
+        hilo = threading.Thread(target=srv.serve_forever, daemon=True)
+        hilo.start()
+        return srv
+
+    def _consulta(self, cuerpo=None, ruta="/api/actualizacion"):
+        url = f"http://127.0.0.1:{self.puerto}{ruta}"
+        if cuerpo is None:
+            req = urllib.request.Request(url, headers={"X-Kori-Token": kori.TOKEN})
+            return urllib.request.urlopen(req, timeout=5)
+        req = urllib.request.Request(url, data=json.dumps(cuerpo).encode("utf-8"),
+                                     headers={"X-Kori-Token": kori.TOKEN,
+                                              "Content-Type": "application/json"}, method="POST")
+        return urllib.request.urlopen(req, timeout=5)
+
+    def test_get_y_buscar_y_guardas(self):
+        srv = self._servidor()
+        self.puerto = srv.server_address[1]
+        try:
+            # GET: campos y forma del estado (sin red: estado parcheado)
+            with patch.object(actualizaciones, "estado", return_value={
+                    "disponible": True, "actual": actualizaciones.VERSION,
+                    "ultima": "v9.9.9", "url": "https://github.com/KryoDevs/kori/releases/tag/v9.9.9"}), \
+                 patch.object(actualizaciones, "descarga_listada", return_value={}):
+                with self._consulta() as resp:
+                    datos = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(datos["actual"], kori.VERSION)
+            self.assertTrue(datos["instalacion_fuente"])
+            self.assertIs(datos["consulta"]["disponible"], True)
+            self.assertIn("descarga", datos)
+
+            # POST buscar usa consulta sincrónica
+            with patch.object(actualizaciones, "estado", return_value={
+                    "disponible": False, "actual": actualizaciones.VERSION,
+                    "ultima": "v1.0.5", "url": ""}) as falso:
+                with self._consulta({"accion": "buscar"}) as resp:
+                    datos = json.loads(resp.read().decode("utf-8"))
+            falso.assert_called_once_with(forzar=True)
+            self.assertIs(datos["consulta"]["disponible"], False)
+
+            # POST descargar pasa por el descargador en hilo (parcheado: sin red)
+            def falso_descargar(ruta_datos, version=""):
+                return actualizaciones._fijar_desc(estado="en_curso", fase="descargando",
+                                                   version=version, listo=False)
+            with patch.object(actualizaciones, "descargar_en_hilo", side_effect=falso_descargar) as falso:
+                with self._consulta({"accion": "descargar", "version": "v9.9.9"}) as resp:
+                    datos = json.loads(resp.read().decode("utf-8"))
+            falso.assert_called_once()
+            self.assertEqual(falso.call_args[0][1], "v9.9.9")
+            self.assertEqual(datos["descarga"]["estado"], "en_curso")
+
+            # POST aplicar: devuelto tal cual y sin apagar el servidor de prueba
+            with patch.object(actualizaciones, "aplicar", return_value={
+                    "iniciado": True, "version": "v9.9.9", "mensaje": "ok"}) as falso, \
+                 patch.object(kori, "apagar", lambda: None):
+                with self._consulta({"accion": "aplicar"}) as resp:
+                    datos = json.loads(resp.read().decode("utf-8"))
+            falso.assert_called_once()
+            self.assertTrue(datos["iniciado"])
+
+            # Acción desconocida → error legible
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                self._consulta({"accion": "instalar"})
+            self.assertIn("no reconocida", ctx.exception.read().decode("utf-8"))
+
+            # Sin internet (o verificación apagada) rechaza con mensaje claro
+            cfg = dict(kori.CONFIG_BASE)
+            cfg["sin_internet"] = True
+            kori.guardar_json("config.json", cfg)
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                self._consulta({"accion": "buscar"})
+            self.assertIn("apagado", ctx.exception.read().decode("utf-8"))
+        finally:
+            srv.server_close()
 
 
 if __name__ == "__main__":
