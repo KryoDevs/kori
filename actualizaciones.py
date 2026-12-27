@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -35,7 +36,16 @@ _TIMEOUT = 2.5
 
 _lock = threading.Lock()
 _cache = {"ts": 0.0, "en_curso": False,
-          "dato": {"disponible": None, "actual": VERSION, "ultima": "", "url": ""}}
+          "dato": {"disponible": None, "actual": VERSION, "ultima": "", "url": "", "instalador": ""}}
+
+
+def _es_congelado():
+    """True si corre como ejecutable compilado (Kori.exe) y no como código."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def _es_windows():
+    return os.name == "nt"
 
 
 def _parsear(version):
@@ -59,6 +69,19 @@ def _comparar(a, b):
     return None
 
 
+def _elegir_instalador(activos):
+    """Elige el instalador .exe publicado como asset de la release, si lo hay."""
+    for activo in activos:
+        nombre = str(activo.get("name") or "")
+        bajo = nombre.lower()
+        if bajo.startswith("kori") and bajo.endswith(".exe"):
+            return {"nombre": nombre,
+                    "url": str(activo.get("browser_download_url") or ""),
+                    "tamano": int(activo.get("size") or 0),
+                    "digest": str(activo.get("digest") or "")}
+    return ""
+
+
 def _consultar():
     req = urllib.request.Request(
         f"https://api.github.com/repos/{REPO}/releases/latest",
@@ -67,11 +90,12 @@ def _consultar():
         with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:
             dato = json.loads(resp.read(20_000).decode("utf-8"))
     except Exception:
-        return {"disponible": None, "actual": VERSION, "ultima": "", "url": ""}
+        return {"disponible": None, "actual": VERSION, "ultima": "", "url": "", "instalador": ""}
     etiqueta = str(dato.get("tag_name") or "").strip()
     url = str(dato.get("html_url") or "")
     mayor = _comparar(VERSION, etiqueta)
-    return {"disponible": mayor, "actual": VERSION, "ultima": etiqueta, "url": url}
+    return {"disponible": mayor, "actual": VERSION, "ultima": etiqueta, "url": url,
+            "instalador": _elegir_instalador(dato.get("assets") or [])}
 
 
 def _hilo_actualizar():
@@ -85,7 +109,7 @@ def _hilo_actualizar():
 def estado(forzar=False):
     """Estado cacheado, sin bloquear el hilo que consulta; forzar consulta sincrónica."""
     if os.environ.get("KORI_SIN_ACTUALIZACIONES") == "1":
-        return {"disponible": None, "actual": VERSION, "ultima": "", "url": ""}
+        return {"disponible": None, "actual": VERSION, "ultima": "", "url": "", "instalador": ""}
     if forzar:
         dato = _consultar()
         with _lock:
@@ -161,6 +185,11 @@ def descarga_listada(ruta_datos):
     registro = _leer_registro(ruta_datos)
     if registro.get("estado") not in ("lista", "aplicando", "aplicada") or not registro.get("a"):
         return {}
+    if registro.get("tipo") == "instalador":
+        instalador = _dir_descargas(ruta_datos) / str(registro.get("archivo") or "")
+        if not instalador.is_file():
+            return {}
+        return {k: registro[k] for k in ("de", "a", "bytes", "cuando", "estado", "tipo", "archivo") if k in registro}
     etapa = _dir_descargas(ruta_datos) / f"version-{str(registro['a']).lstrip('vV ')}"
     if _raiz_paquete(etapa) is None:
         return {}
@@ -228,8 +257,8 @@ def _raiz_paquete(etapa):
     return None
 
 
-def descargar(ruta_datos, version="", consultador=None, descargador=None):
-    """Descarga sincrónica del paquete de la versión, con verificación y etapa lista."""
+def descargar(ruta_datos, version="", consultador=None, descargador=None, instalador=None):
+    """Descarga sincrónica: el instalador oficial si corre como Kori.exe, el código si no."""
     if os.environ.get("KORI_SIN_ACTUALIZACIONES") == "1":
         raise ErrorActualizacion("El actualizador está apagado con KORI_SIN_ACTUALIZACIONES=1.")
     _fijar_desc(estado="en_curso", fase="consultando", version=str(version or ""),
@@ -245,6 +274,10 @@ def descargar(ruta_datos, version="", consultador=None, descargador=None):
         if not etiqueta:
             raise ErrorActualizacion("No hay ninguna versión publicada en GitHub Releases todavía; "
                                      "publica una etiqueta vX.Y.Z y vuelve a intentar.")
+        quiere_instalador = (_es_congelado() if instalador is None else bool(instalador))
+        if quiere_instalador:
+            _fijar_desc(fase="descargando", version=etiqueta)
+            return _descargar_instalador(ruta_datos, etiqueta, info, descargador)
         url = _url_zip(etiqueta)
         _fijar_desc(fase="descargando", version=etiqueta)
         etapa = carpeta / f"version-{etiqueta.lstrip('vV ')}"
@@ -284,6 +317,84 @@ def descargar(ruta_datos, version="", consultador=None, descargador=None):
     return dict(registro)
 
 
+def _descargar_instalador(ruta_datos, etiqueta, info, descargador):
+    """Descarga el instalador .exe de la release, verificado contra lo publicado."""
+    activo = info.get("instalador") or {}
+    if not activo.get("url"):
+        raise ErrorActualizacion(
+            f"La versión {etiqueta} no trae instalador publicado en Releases. Bájalo desde la página "
+            "de releases (enlace arriba), o usa la versión de código (iniciar_kori.bat), que sí se "
+            "actualiza sola.")
+    url = str(activo["url"])
+    partes = urllib.parse.urlsplit(url)
+    if partes.scheme != "https" or partes.netloc != "github.com" or "/releases/download/" not in partes.path:
+        raise ErrorActualizacion("La URL del instalador no es una descarga oficial de GitHub Releases; bloqueada.")
+    nombre = Path(partes.path).name or "Kori-Setup.exe"
+    carpeta = _dir_descargas(ruta_datos)
+    carpeta.mkdir(parents=True, exist_ok=True)
+    final = carpeta / f"instalador-{etiqueta.lstrip('vV ')}-{nombre}"
+    temporal = final.with_suffix(final.suffix + ".part")
+    sha = hashlib.sha256()
+    total = 0
+    try:
+        with temporal.open("wb") as destino:
+            for bloque in descargador(url):
+                total += len(bloque)
+                if total > MAX_ZIP_BYTES:
+                    raise ErrorActualizacion("El instalador supera el límite de descarga; no se ejecuta nada.")
+                destino.write(bloque)
+                sha.update(bloque)
+        digest = str(activo.get("digest") or "")
+        if digest.startswith("sha256:"):
+            if sha.hexdigest() != digest.split(":", 1)[1]:
+                raise ErrorActualizacion("El SHA-256 del instalador no coincide con el publicado por GitHub; no se ejecuta nada.")
+        elif activo.get("tamano") and total != int(activo["tamano"]):
+            raise ErrorActualizacion("El tamaño del instalador no coincide con el publicado; no se ejecuta nada.")
+        os.replace(temporal, final)
+    finally:
+        temporal.unlink(missing_ok=True)
+    registro = {"tipo": "instalador", "de": VERSION, "a": etiqueta, "asset": nombre,
+                "archivo": final.name, "sha256": sha.hexdigest(), "bytes": total,
+                "cuando": time.strftime("%Y-%m-%dT%H:%M:%S"), "estado": "lista"}
+    _guardar_registro(ruta_datos, registro)
+    _fijar_desc(estado="lista", fase="verificada", version=etiqueta, bytes=total, total=total,
+                error="", listo=True)
+    return dict(registro)
+
+
+_ESPERAR_INSTALADOR_PS1 = (
+    "param([int]$Proceso, [string]$Instalador)\n"
+    "for ($i = 0; $i -lt 900; $i++) {\n"
+    "  if (-not (Get-Process -Id $Proceso -ErrorAction SilentlyContinue)) { break }\n"
+    "  Start-Sleep -Seconds 1\n"
+    "}\n"
+    "Start-Sleep -Seconds 2\n"
+    "Start-Process -FilePath $Instalador\n"
+)
+
+
+def _aplicar_instalador(ruta_datos, registro, pid=0):
+    if not _es_windows():
+        raise ErrorActualizacion("El instalador es un programa de Windows: ejecútalo a mano desde data/actualizaciones.")
+    carpeta = _dir_descargas(ruta_datos)
+    instalador = carpeta / str(registro.get("archivo") or "")
+    if not instalador.is_file():
+        raise ErrorActualizacion("El instalador descargado ya no está; vuelve a «Actualizar» en Ajustes.")
+    espera = carpeta / "esperar-instalador.ps1"
+    espera.write_text(_ESPERAR_INSTALADOR_PS1, encoding="utf-8-sig")  # BOM: PowerShell 5.1 lo requiere
+    comando = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+               "-File", str(espera), str(int(pid or 0)), str(instalador)]
+    subprocess.Popen(comando, cwd=str(carpeta), stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, **_banderas_desacoplado())
+    registro["estado"] = "aplicada"
+    registro["aplicada_cuando"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    _guardar_registro(ruta_datos, registro)
+    _fijar_desc(estado="inactivo", fase="", version=registro["a"], listo=False)
+    return {"iniciado": True, "tipo": "instalador", "version": registro["a"],
+            "mensaje": f"Kori se cerrará y se abrirá el instalador oficial de {registro['a']}; "
+                       "termina el asistente y Kori quedará actualizada. Tus datos y credenciales no se tocan."}
+
+
 def descargar_en_hilo(ruta_datos, version=""):
     if os.environ.get("KORI_SIN_ACTUALIZACIONES") == "1":
         raise ErrorActualizacion("El actualizador está apagado con KORI_SIN_ACTUALIZACIONES=1.")
@@ -319,6 +430,8 @@ def aplicar(ruta_datos, pid=0):
     registro = _leer_registro(ruta_datos)
     if registro.get("estado") not in ("lista", "aplicando") or not registro.get("a"):
         raise ErrorActualizacion("No hay ninguna descarga verificada para aplicar; primero «Actualizar» en Ajustes.")
+    if registro.get("tipo") == "instalador":
+        return _aplicar_instalador(ruta_datos, registro, pid)
     if _comparar(VERSION, registro["a"]) is False:
         raise ErrorActualizacion(f"La descarga ({registro['a']}) no es más nueva que tu versión ({VERSION}); "
                                  "borra la carpeta data/actualizaciones si quieres reinstalarla.")

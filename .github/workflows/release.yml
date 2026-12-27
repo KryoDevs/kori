@@ -1,0 +1,45 @@
+name: Instaladores de release (Windows)
+
+# Compila Kori.exe y el instalador oficial en cada etiqueta vX.Y.Z y los
+# publica como assets de la GitHub Release, para que el botón de actualización
+# de las instalaciones con instalador (Kori.exe) pueda descargarlos y abrirlos.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  instalador:
+    name: Compilar y publicar instalador de Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compilar ejecutables (PyInstaller)
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\build_windows.ps1
+      - name: Instalar Inno Setup
+        continue-on-error: true
+        run: choco install innosetup -y --no-progress
+      - name: Compilar Kori-Setup.exe
+        continue-on-error: true
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\compilar_instalador.ps1 -InnoCompiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+      - name: Publicar assets en la release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if (Test-Path "dist\installer\Kori-Setup.exe") {
+            Copy-Item "dist\installer\Kori-Setup.exe" "dist\Kori-Setup-$tag.exe" -Force
+            gh release upload "$tag" "dist\Kori-Setup-$tag.exe" --clobber
+            Write-Host "Publicado: Kori-Setup-$tag.exe"
+          } else {
+            Write-Host "Sin Kori-Setup.exe (Inno Setup no disponible); se publica solo el paquete portátil."
+          }
+          Compress-Archive -Path "dist\Kori.exe","dist\kori-mcp.exe","dist\instalar_kori.ps1","dist\desinstalar_kori.ps1" -DestinationPath "dist\Kori-portable-$tag.zip" -Force
+          gh release upload "$tag" "dist\Kori-portable-$tag.zip" --clobber
+          Write-Host "Publicado: Kori-portable-$tag.zip"

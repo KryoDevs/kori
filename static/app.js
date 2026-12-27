@@ -2577,13 +2577,18 @@ async function cargarActualizaciones() {
   const lista = info.listada || {};
   const desc = info.descarga || {};
   const btn = $('btnActualizarAhora');
-  $('ajActNotaFuente').hidden = info.instalacion_fuente !== false;
+  const exeModo = info.instalacion_fuente === false;
+  const instalador = c.instalador || '';
+  const notaFuente = $('ajActNotaFuente');
+  notaFuente.hidden = true;
+  notaFuente.textContent = '';
   $('ajActNotas').hidden = !c.url;
   if (c.url) $('ajActNotas').href = c.url;
   $('btnBuscarActualizacion').disabled = !!info.sin_internet || !info.verificar;
   btn.hidden = true;
   btn.disabled = false;
   btn.dataset.accion = '';
+  btn.dataset.tipo = '';
   if (desc.estado === 'en_curso') {
     const pct = desc.total ? Math.min(100, Math.round((desc.bytes / desc.total) * 100)) : null;
     $('ajActDescarga').hidden = false;
@@ -2600,6 +2605,34 @@ async function cargarActualizaciones() {
   if (desc.estado === 'error') {
     est.className = 'aj-carga mal';
     est.textContent = `La descarga falló y no se tocó nada: ${desc.error}`;
+    return;
+  }
+  if (exeModo) {
+    if (lista.tipo === 'instalador' && lista.estado === 'lista') {
+      notaFuente.hidden = false;
+      notaFuente.textContent = `Esta instalación es del instalador (Kori.exe). Instalador de ${lista.a} descargado y verificado: al ejecutarlo, Kori se cierra y se abre el asistente oficial.`;
+      btn.hidden = false;
+      btn.dataset.accion = 'aplicar';
+      btn.dataset.tipo = 'instalador';
+      btn.textContent = `Ejecutar instalador ${lista.a}`;
+      return;
+    }
+    if (lista.tipo === 'instalador' && lista.estado === 'aplicada') {
+      notaFuente.hidden = false;
+      notaFuente.textContent = `El instalador de ${lista.a} se abrió al cerrar Kori. Si no fue así, ejecútalo a mano: está en data/actualizaciones (${lista.archivo || 'Kori-Setup.exe'}).`;
+      return;
+    }
+    notaFuente.hidden = false;
+    notaFuente.textContent = instalador
+      ? `Esta instalación es del instalador (Kori.exe): la actualización baja «${instalador.nombre}» de GitHub Releases, lo verifica (SHA-256) y lo ejecuta al cerrar Kori. Tus datos y credenciales no se tocan.`
+      : 'Esta instalación es del instalador (Kori.exe) y esta versión aún no trae instalador publicado en Releases: bájalo desde la página de releases (enlace arriba) o usa la versión de código (iniciar_kori.bat), que sí se actualiza sola.';
+    if (c.disponible === true && instalador && !info.sin_internet && info.verificar) {
+      btn.hidden = false;
+      btn.dataset.accion = 'descargar';
+      btn.dataset.tipo = 'instalador';
+      btn.dataset.version = c.ultima;
+      btn.textContent = `Descargar instalador ${c.ultima}`;
+    }
     return;
   }
   if (desc.estado === 'aplicando' || lista.estado === 'aplicando') {
@@ -2654,10 +2687,15 @@ $('btnActualizarAhora').addEventListener('click', async () => {
   const accion = btn.dataset.accion;
   try {
     if (accion === 'aplicar') {
-      if (!window.confirm('Kori se cerrará para aplicar la versión nueva y volverá a abrirse sola. Tus datos y credenciales no se tocan. ¿Continuar?')) return;
+      const texto = btn.dataset.tipo === 'instalador'
+        ? 'Kori se cerrará y se abrirá el asistente del instalador oficial. Termina el asistente y Kori quedará actualizada; tus datos y credenciales no se tocan. ¿Continuar?'
+        : 'Kori se cerrará para aplicar la versión nueva y volverá a abrirse sola. Tus datos y credenciales no se tocan. ¿Continuar?';
+      if (!window.confirm(texto)) return;
       btn.disabled = true;
       await api('/api/actualizacion', { accion: 'aplicar' });
-      $('ajActEstado').textContent = 'Cerrando Kori para aplicar la actualización…';
+      $('ajActEstado').textContent = btn.dataset.tipo === 'instalador'
+        ? 'Cerrando Kori; el instalador oficial se abrirá al terminar el cierre…'
+        : 'Cerrando Kori para aplicar la actualización…';
       reconectarTrasActualizar();
     } else if (accion === 'descargar') {
       btn.disabled = true;

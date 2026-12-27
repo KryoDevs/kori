@@ -6103,13 +6103,14 @@ class Manejador(BaseHTTPRequestHandler):
         elif ruta == "/api/actualizacion":
             cfg = config()
             apagado = bool(cfg.get("sin_internet")) or not cfg.get("verificar_actualizacion", True)
-            consulta = ({"disponible": None, "actual": VERSION, "ultima": "", "url": ""}
+            consulta = ({"disponible": None, "actual": VERSION, "ultima": "", "url": "", "instalador": ""}
                         if apagado else actualizaciones.estado())
             self._json(200, {
                 "actual": VERSION,
                 "verificar": bool(cfg.get("verificar_actualizacion", True)),
                 "sin_internet": bool(cfg.get("sin_internet")),
                 "instalacion_fuente": (BASE / "kori.py").is_file(),
+                "congelado": bool(getattr(sys, "frozen", False)),
                 "consulta": consulta,
                 "descarga": actualizaciones.descarga_estado(),
                 "listada": actualizaciones.descarga_listada(DATA),

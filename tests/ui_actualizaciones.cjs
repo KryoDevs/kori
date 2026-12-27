@@ -17,10 +17,20 @@ const espera = ms => new Promise(resolve => setTimeout(resolve, ms));
 let modo = 'disponible';           // versión mostrada en la consulta a GitHub
 let fase = 'inicial';              // inicial | descargando | lista | cerrando | reiniciada | aldia
 let servidorVivo = false;
+let exeModo = false;               // instalación del instalador (Kori.exe)
+let conAsset = false;              // la release trae Kori-Setup publicado
 const peticiones = [];
-const consulta = () => modo === 'aldia'
-  ? { disponible: false, actual: '1.0.5', ultima: 'v1.0.5', url: '' }
-  : { disponible: true, actual: '1.0.5', ultima: 'v1.0.6', url: 'https://github.com/KryoDevs/kori/releases/tag/v1.0.6' };
+const consulta = () => {
+  const base = modo === 'aldia'
+    ? { disponible: false, actual: '1.0.5', ultima: 'v1.0.5', url: '' }
+    : { disponible: true, actual: '1.0.5', ultima: 'v1.0.6', url: 'https://github.com/KryoDevs/kori/releases/tag/v1.0.6' };
+  if (exeModo && conAsset && modo !== 'aldia') {
+    return { ...base, instalador: { nombre: 'Kori-Setup-v1.0.6.exe',
+      url: 'https://github.com/KryoDevs/kori/releases/download/v1.0.6/Kori-Setup-v1.0.6.exe',
+      tamano: 41943040, digest: 'sha256:abc' } };
+  }
+  return { ...base, instalador: '' };
+};
 const descarga = () => {
   if (fase === 'descargando') return { estado: 'en_curso', fase: 'descargando', version: 'v1.0.6', bytes: 1048576, total: 4194304, error: '' };
   if (fase === 'lista') return { estado: 'lista', fase: 'verificada', version: 'v1.0.6', bytes: 4194304, total: 4194304, error: '', listo: true };
@@ -28,7 +38,7 @@ const descarga = () => {
   return { estado: 'inactivo', fase: '', version: '', bytes: 0, total: 0, error: '', listo: false };
 };
 const apiActualizacion = () => ({
-  actual: '1.0.5', verificar: true, sin_internet: false, instalacion_fuente: true,
+  actual: '1.0.5', verificar: true, sin_internet: false, instalacion_fuente: !exeModo, congelado: exeModo,
   consulta: consulta(),
   descarga: descarga(),
   listada: fase === 'lista' ? { de: '1.0.5', a: 'v1.0.6', bytes: 4194304, cuando: '2026-12-27T10:00:00', estado: 'lista' }
@@ -108,6 +118,24 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 40));
   $('btnBuscarActualizacion').click(); await tick(); await tick();
   assert.match($('ajActEstado').textContent, /Estás al día: 1\.0\.5/);
   assert.equal($('btnActualizarAhora').hidden, true);
+
+  // 7) Modo instalador (Kori.exe) sin asset publicado: nota honesta y sin botón
+  exeModo = true; conAsset = false;
+  $('btnBuscarActualizacion').click(); await tick(); await tick();
+  assert.equal($('ajActNotaFuente').hidden, false);
+  assert.match($('ajActNotaFuente').textContent, /aún no trae instalador publicado/);
+  assert.match($('ajActNotaFuente').textContent, /versión de código/);
+  assert.equal($('btnActualizarAhora').hidden, true);
+
+  // 8) Modo instalador con asset: botón de descargar instalador
+  modo = 'disponible'; fase = 'inicial'; conAsset = true;
+  $('btnBuscarActualizacion').click(); await tick(); await tick();
+  assert.match($('ajActNotaFuente').textContent, /lo verifica \(SHA-256\)/);
+  assert.equal($('btnActualizarAhora').hidden, false);
+  assert.equal($('btnActualizarAhora').textContent, 'Descargar instalador v1.0.6');
+  $('btnActualizarAhora').click(); await tick();
+  assert.ok(peticiones.includes('accion:descargar'));
+  assert.equal($('ajActDescarga').hidden, false);
   console.log('OK: panel de actualizaciones con botón sincronizado, progreso, aplicar y reconexión.');
   w.close();
 })().catch(error => { console.error(error); w.close(); process.exitCode = 1; });
