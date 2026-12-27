@@ -342,6 +342,7 @@ const ETIQUETA = {
   buscar_web: 'Buscar en la web', estado_pc: 'Revisar el PC', calcular_subred: 'Calcular subred',
   calcular_vlsm: 'Calcular VLSM', probar_conexion: 'Probar conexión', diagnosticar_red: 'Diagnóstico de red',
   ejecutar_comando: 'Ejecutar comando', abrir: 'Abrir', claude_code_action: 'Acción de Claude Code',
+  espacio_trabajo: 'Espacio de trabajo', spotify_control: 'Spotify',
 };
 
 function resumenArgs(nombre, a = {}) {
@@ -367,6 +368,8 @@ function resumenArgs(nombre, a = {}) {
   if (nombre === 'calcular_telecom') return `${a.tipo || ''} · ${a.parametros || a.redes || ''}`;
   if (nombre === 'calcular_subred') return a.red || '';
   if (nombre === 'calcular_vlsm') return `${a.red || ''} → ${a.hosts || ''}`;
+  if (nombre === 'espacio_trabajo') return `${a.accion || ''} ${a.nombre || a.id || ''}`.trim();
+  if (nombre === 'spotify_control') return `${a.accion || ''} ${a.consulta || a.uri || ''}`.trim();
   if (nombre === 'probar_conexion') return `${a.tipo || 'ping'} ${a.destino || ''}`;
   if (nombre === 'diagnosticar_red') return `${a.modo || 'dns'} ${a.destino || ''} ${a.puertos || ''}`.trim();
   if (nombre === 'claude_code_action') {
