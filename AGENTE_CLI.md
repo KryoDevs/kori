@@ -76,10 +76,30 @@ queda bloqueado porque necesita red.
 `version.py` sigue siendo la única fuente de versión. Con
 `verificar_actualizacion` activo (por defecto), Kori consulta
 `api.github.com/repos/KryoDevs/kori/releases/latest` una vez cada 6 horas en un
-hilo de fondo y muestra el aviso en `/estado` del agente y en `/api/estado`
-del chat. Solo **informa**; nunca descarga ni instala nada. Desactívalo en
-Ajustes vía `/api/config` (`verificar_actualizacion: false`) o con la variable
-de entorno `KORI_SIN_ACTUALIZACIONES=1`.
+hilo de fondo y muestra el aviso en `/estado` del agente, en `/api/estado`
+del chat y en el panel **Ajustes → Actualizaciones**.
+
+### Actualizar con un clic (Ajustes → Actualizaciones)
+
+Cuando hay una versión nueva publicada en GitHub Releases, aparece el botón
+**Actualizar a vX.Y.Z** (y un aviso en el pie del panel). El flujo, siempre
+iniciado por ti, nunca automático:
+
+1. **Descarga y verifica**: baja el paquete oficial de la etiqueta desde
+   `codeload.github.com`, comprueba tamaño, integridad ZIP, rutas seguras
+   (anti zip-slip) y que contenga `kori.py`. Con SHA-256 registrado.
+2. **Reiniciar y aplicar** (con confirmación): Kori se cierra, un proceso
+   aparte espera el cierre, reemplaza el código moviendo lo sustituido a
+   `data/actualizaciones/respaldo/`, marca el registro `aplicada` y vuelve a
+   abrir Kori. Tus datos (`data/`) y credenciales no se tocan; `node_modules`
+   y `.git` se conservan.
+3. Si algo sale mal: `python actualizaciones.py deshacer <carpeta>` restaura
+   los archivos del respaldo.
+
+Requiere instalación desde el código (con `iniciar_kori.bat`); para
+instalaciones con instalador, el panel enlaza a la página de releases. En modo
+**Sin internet**, con `verificar_actualizacion: false` o con
+`KORI_SIN_ACTUALIZACIONES=1` el actualizador queda bloqueado.
 
 ### Ritual de versión (para mantener el proyecto sano)
 

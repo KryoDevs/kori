@@ -68,6 +68,7 @@
     </section>
 
     <footer class="pie">
+      <button class="btn fantasma" id="btnAvisoActualizacion" type="button" hidden title="Abrir Ajustes → Actualizaciones">Actualización</button>
       <button class="btn fantasma" id="btnAjustes" type="button">Ajustes</button>
       <button class="btn fantasma" id="btnTema" type="button" aria-label="Cambiar a tema oscuro" aria-pressed="false" title="Cambiar apariencia">Tema oscuro</button>
       <button class="btn fantasma" id="btnApagar" type="button" title="Apaga Kori y libera la memoria del modelo">Apagar</button>
@@ -453,6 +454,22 @@
         <button class="btn linea" type="button" id="btnDesconectarObsidian">Desconectar</button>
       </div>
       <p class="ayuda">La búsqueda solo recorre archivos .md y omite la configuración .obsidian, carpetas ocultas y enlaces simbólicos. Los extractos llegan al cerebro seleccionado: Local los procesa con Ollama; Nube los envía a Anthropic; API los envía a la URL configurada. Kori los conserva en el historial local del chat hasta iniciar una conversación nueva. Claude Code sigue limitado al proyecto enfocado.</p>
+    </section>
+
+    <section aria-labelledby="ajActTitulo">
+      <h3 id="ajActTitulo">Actualizaciones</h3>
+      <p class="ayuda">Compara tu versión con GitHub Releases y actualiza con un clic: descarga el código oficial de la versión nueva, lo verifica, guarda un respaldo de lo que reemplaza, cierra Kori y vuelve a abrirlo. Tus datos (<code>data</code>) y tus credenciales no se tocan; nada se descarga ni se instala sin que lo pidas.</p>
+      <p class="aj-carga" id="ajActEstado" role="status" aria-live="polite"></p>
+      <div class="descarga" id="ajActDescarga" hidden>
+        <div class="descarga-txt"><span id="ajActDescargaTxt">Descargando…</span></div>
+        <div class="progreso"><div id="ajActBarra"></div></div>
+      </div>
+      <div class="acciones">
+        <button class="btn linea" type="button" id="btnBuscarActualizacion">Buscar actualizaciones</button>
+        <button class="btn primario" type="button" id="btnActualizarAhora" hidden>Actualizar</button>
+        <a class="btn fantasma" id="ajActNotas" href="#" target="_blank" rel="noopener noreferrer" hidden>Notas de la versión</a>
+      </div>
+      <p class="ayuda" id="ajActNotaFuente" hidden>Esta instalación no parece ser de código (falta kori.py): si usaste el instalador, bájalo nuevo desde la página de releases.</p>
     </section>
 
     <section aria-labelledby="ajT4">

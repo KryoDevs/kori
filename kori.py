@@ -6100,6 +6100,20 @@ class Manejador(BaseHTTPRequestHandler):
                              "limites": "Evaluación orientativa con argumentos básicos. El proyecto, el flujo, los argumentos y otras políticas pueden bloquear una acción. No es un aislamiento del sistema operativo."})
         elif ruta == "/api/sistema/resumen":
             self._json(200, diagnostico_sistema.resumen(ram_bytes))
+        elif ruta == "/api/actualizacion":
+            cfg = config()
+            apagado = bool(cfg.get("sin_internet")) or not cfg.get("verificar_actualizacion", True)
+            consulta = ({"disponible": None, "actual": VERSION, "ultima": "", "url": ""}
+                        if apagado else actualizaciones.estado())
+            self._json(200, {
+                "actual": VERSION,
+                "verificar": bool(cfg.get("verificar_actualizacion", True)),
+                "sin_internet": bool(cfg.get("sin_internet")),
+                "instalacion_fuente": (BASE / "kori.py").is_file(),
+                "consulta": consulta,
+                "descarga": actualizaciones.descarga_estado(),
+                "listada": actualizaciones.descarga_listada(DATA),
+            })
         elif ruta == "/api/obsidian":
             self._json(200, estado_obsidian())
         elif ruta == "/api/proyectos":
@@ -6399,6 +6413,26 @@ class Manejador(BaseHTTPRequestHandler):
                     raise ErrorHerramienta(f"No se pudo borrar el modelo en Ollama ({type(e).__name__}).") from None
                 _cache_info.pop(nombre, None)
                 self._json(200, {"ok": True})
+            elif ruta == "/api/actualizacion":
+                accion = str(d.get("accion") or "")
+                cfg = config()
+                if cfg.get("sin_internet") or not cfg.get("verificar_actualizacion", True):
+                    raise ErrorHerramienta("El actualizador está apagado: sal del modo Sin internet y activa "
+                                           "«Verificar actualizaciones» en Ajustes.")
+                if accion == "buscar":
+                    self._json(200, {"consulta": actualizaciones.estado(forzar=True)})
+                elif accion == "descargar":
+                    version = str(d.get("version") or "").strip()
+                    actualizaciones.descargar_en_hilo(DATA, version)
+                    auditar("actualizacion_descarga", {"version": version or "ultima"})
+                    self._json(200, {"descarga": actualizaciones.descarga_estado()})
+                elif accion == "aplicar":
+                    resultado = actualizaciones.aplicar(DATA, pid=os.getpid())
+                    auditar("actualizacion_aplicar", {"version": str(resultado.get("version") or "")})
+                    self._json(200, resultado)
+                    threading.Thread(target=apagar, daemon=True).start()
+                else:
+                    raise ErrorHerramienta("Acción de actualización no reconocida; usa buscar, descargar o aplicar.")
             elif ruta == "/api/apagar":
                 control_mouse.control.cancelar_todos()
                 CONV.detener.set()

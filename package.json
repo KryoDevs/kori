@@ -8,5 +8,6 @@
   "devDependencies": {
     "@playwright/test": "^1.56.1",
     "jsdom": "^26.1.0"
-  }
+  },
+  "test": "undefined && node tests/ui_actualizaciones.cjs"
 }

@@ -1,19 +1,31 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Comprobación opcional de nuevas versiones contra GitHub Releases.
+"""Comprobación y actualización de versiones contra GitHub Releases.
 
-Es un aviso informativo, no un actualizador: nunca descarga ni instala nada.
-Consulta api.github.com una vez por TTL en un hilo aparte para no bloquear
-/api/estado; falla en silencio (devuelve disponible=None) sin red ni si
-la persona desactivó la opción con verificar_actualizacion=false.
+La consulta de versiones es informativa y automática (una vez por TTL en un
+hilo aparte). La actualización en cambio nunca es automática: solo cuando la
+persona la pide desde Ajustes se descarga el paquete oficial de la versión
+desde codeload.github.com, se verifica (ZIP, tamaño, rutas seguras, presencia
+de kori.py) y queda lista para aplicar. Aplicarla cierra Kori, reemplaza el
+código conservando un respaldo de lo reemplazado y vuelve a abrirlo; los datos
+en data/ y las credenciales no se tocan. La consulta falla en silencio
+(devuelve disponible=None) sin red o si la persona la desactivó con
+verificar_actualizacion=false; KORI_SIN_ACTUALIZACIONES=1 apaga ambas cosas.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
+import shutil
+import subprocess
+import sys
 import threading
 import time
 import urllib.request
+import zipfile
+from pathlib import Path, PurePosixPath
 
 from version import VERSION
 
@@ -87,3 +99,359 @@ def estado(forzar=False):
             _cache["en_curso"] = True
             threading.Thread(target=_hilo_actualizar, daemon=True, name="kori-actualizaciones").start()
         return dict(_cache["dato"])
+
+
+# --------------------------------------------------------------- actualizador
+
+class ErrorActualizacion(ValueError):
+    """Error legible para el usuario desde el actualizador."""
+
+
+ETIQUETA_RE = re.compile(r"^v?\d+(?:\.\d+){0,3}$")
+MAX_ZIP_BYTES = 200 * 1024 * 1024
+MAX_DESEMPAQUETADO = 500 * 1024 * 1024
+MAX_ARCHIVOS = 20_000
+CARPETAS_EXCLUIDAS = {"data", ".git", ".hg", ".svn", "node_modules", "__pycache__",
+                      ".venv", "venv", ".arena", ".cache", ".mypy_cache",
+                      ".pytest_cache", ".ruff_cache", ".tox"}
+NOMBRE_DIR = "actualizaciones"
+
+_desc = {"estado": "inactivo", "fase": "", "version": "", "bytes": 0, "total": 0,
+         "error": "", "listo": False, "ts": 0.0}
+_desc_lock = threading.Lock()
+
+
+def _raiz_app():
+    return Path(__file__).resolve().parent
+
+
+def _dir_descargas(ruta_datos):
+    return Path(ruta_datos) / NOMBRE_DIR
+
+
+def _leer_registro(ruta_datos):
+    try:
+        return json.loads((_dir_descargas(ruta_datos) / "registro.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _guardar_registro(ruta_datos, registro):
+    carpeta = _dir_descargas(ruta_datos)
+    carpeta.mkdir(parents=True, exist_ok=True)
+    temporal = carpeta / "registro.json.part"
+    temporal.write_text(json.dumps(registro, ensure_ascii=False, indent=2), "utf-8")
+    os.replace(temporal, carpeta / "registro.json")
+
+
+def _fijar_desc(**campos):
+    with _desc_lock:
+        campos["ts"] = time.time()
+        _desc.update(campos)
+        return dict(_desc)
+
+
+def descarga_estado():
+    with _desc_lock:
+        return dict(_desc)
+
+
+def descarga_listada(ruta_datos):
+    """Descarga según el registro en disco (sobrevive a un reinicio y a la aplicación)."""
+    registro = _leer_registro(ruta_datos)
+    if registro.get("estado") not in ("lista", "aplicando", "aplicada") or not registro.get("a"):
+        return {}
+    etapa = _dir_descargas(ruta_datos) / f"version-{str(registro['a']).lstrip('vV ')}"
+    if _raiz_paquete(etapa) is None:
+        return {}
+    return {k: registro[k] for k in ("de", "a", "bytes", "cuando", "estado") if k in registro}
+
+
+def _url_zip(etiqueta):
+    etiqueta = str(etiqueta or "").strip()
+    if not ETIQUETA_RE.match(etiqueta):
+        raise ErrorActualizacion(f"Versión no reconocida ({etiqueta!r}); se esperaba una etiqueta como v1.0.6.")
+    numero = etiqueta.lstrip("vV ")
+    return f"https://codeload.github.com/{REPO}/zip/refs/tags/v{numero}"
+
+
+def _flujo_url(url, tamano=65536):
+    req = urllib.request.Request(url, headers={"User-Agent": "Kori-Actualizaciones/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as respuesta:  # noqa: S310 - URL propia de GitHub
+        cabecera = respuesta.headers.get("Content-Length") or ""
+        if cabecera.isdigit():
+            _fijar_desc(total=int(cabecera))
+        while True:
+            bloque = respuesta.read(tamano)
+            if not bloque:
+                break
+            with _desc_lock:
+                _desc["bytes"] += len(bloque)
+            yield bloque
+
+
+def _extraer_zip_seguro(ruta_zip, destino):
+    try:
+        paquete = zipfile.ZipFile(ruta_zip)
+    except zipfile.BadZipFile as e:
+        raise ErrorActualizacion(f"El paquete descargado no es un ZIP válido ({e}).") from e
+    with paquete:
+        lista = paquete.infolist()
+        if len(lista) > MAX_ARCHIVOS:
+            raise ErrorActualizacion("El paquete tiene demasiados archivos; por seguridad no se desempaqueta.")
+        if sum(i.file_size for i in lista) > MAX_DESEMPAQUETADO:
+            raise ErrorActualizacion("El paquete es demasiado grande; por seguridad no se desempaqueta.")
+        raiz = destino.resolve()
+        destino.mkdir(parents=True, exist_ok=True)
+        for info in lista:
+            nombre = info.filename
+            if info.is_dir():
+                continue
+            partes = PurePosixPath(nombre.replace("\\", "/")).parts
+            if (not partes or nombre.startswith(("/", "\\")) or ".." in partes
+                    or re.match(r"^[A-Za-z]:", nombre) or partes[0] == "/"):
+                raise ErrorActualizacion(f"El paquete contiene una ruta no segura ({nombre}); no se desempaqueta.")
+            final = (destino / "/".join(partes)).resolve()
+            if raiz not in final.parents:
+                raise ErrorActualizacion(f"El paquete intenta escribir fuera de la carpeta ({nombre}); bloqueado.")
+            paquete.extract(info, destino)
+
+
+def _raiz_paquete(etapa):
+    if (etapa / "kori.py").is_file():
+        return etapa
+    for hijo in etapa.iterdir():
+        if hijo.is_dir() and (hijo / "kori.py").is_file():
+            return hijo
+    return None
+
+
+def descargar(ruta_datos, version="", consultador=None, descargador=None):
+    """Descarga sincrónica del paquete de la versión, con verificación y etapa lista."""
+    if os.environ.get("KORI_SIN_ACTUALIZACIONES") == "1":
+        raise ErrorActualizacion("El actualizador está apagado con KORI_SIN_ACTUALIZACIONES=1.")
+    _fijar_desc(estado="en_curso", fase="consultando", version=str(version or ""),
+                bytes=0, total=0, error="", listo=False)
+    consultador = consultador or _consultar
+    descargador = descargador or _flujo_url
+    carpeta = _dir_descargas(ruta_datos)
+    parte = carpeta / "paquete.zip.part"
+    etapa = ""
+    try:
+        info = consultador()
+        etiqueta = str(version or info.get("ultima") or "").strip()
+        if not etiqueta:
+            raise ErrorActualizacion("No hay ninguna versión publicada en GitHub Releases todavía; "
+                                     "publica una etiqueta vX.Y.Z y vuelve a intentar.")
+        url = _url_zip(etiqueta)
+        _fijar_desc(fase="descargando", version=etiqueta)
+        etapa = carpeta / f"version-{etiqueta.lstrip('vV ')}"
+        sha = hashlib.sha256()
+        total = 0
+        carpeta.mkdir(parents=True, exist_ok=True)
+        with parte.open("wb") as destino:
+            for bloque in descargador(url):
+                total += len(bloque)
+                if total > MAX_ZIP_BYTES:
+                    raise ErrorActualizacion("El paquete supera el límite de descarga; no se toca nada.")
+                destino.write(bloque)
+                sha.update(bloque)
+        if total < 100:
+            raise ErrorActualizacion("La descarga llegó vacía o ilegible; no se toca nada.")
+        _fijar_desc(fase="verificando", bytes=total)
+        try:
+            _extraer_zip_seguro(parte, etapa)
+            if _raiz_paquete(etapa) is None:
+                raise ErrorActualizacion("El paquete descargado no contiene kori.py; no se toca nada.")
+        except Exception:
+            shutil.rmtree(etapa, ignore_errors=True)
+            raise
+    except ErrorActualizacion as e:
+        _fijar_desc(estado="error", fase="", error=str(e), listo=False)
+        raise
+    except Exception as e:  # red cortada, disco lleno: queda visible en el estado
+        _fijar_desc(estado="error", fase="", error=f"Fallo inesperado durante la descarga: {e}", listo=False)
+        raise ErrorActualizacion(f"Fallo inesperado durante la descarga: {e}") from e
+    finally:
+        parte.unlink(missing_ok=True)
+    registro = {"de": VERSION, "a": etiqueta, "sha256": sha.hexdigest(), "bytes": total,
+                "cuando": time.strftime("%Y-%m-%dT%H:%M:%S"), "estado": "lista"}
+    _guardar_registro(ruta_datos, registro)
+    _fijar_desc(estado="lista", fase="verificada", version=etiqueta, bytes=total, total=total,
+                error="", listo=True)
+    return dict(registro)
+
+
+def descargar_en_hilo(ruta_datos, version=""):
+    if os.environ.get("KORI_SIN_ACTUALIZACIONES") == "1":
+        raise ErrorActualizacion("El actualizador está apagado con KORI_SIN_ACTUALIZACIONES=1.")
+    with _desc_lock:
+        if _desc["estado"] == "en_curso":
+            return dict(_desc)   # ya hay una descarga en marcha: no lanzar otra
+        _desc.update(estado="en_curso", fase="consultando", version=str(version or ""),
+                     bytes=0, total=0, error="", listo=False, ts=time.time())
+    threading.Thread(target=_descarga_hilo, args=(ruta_datos, version),
+                     daemon=True, name="kori-descarga-actualizacion").start()
+    return descarga_estado()
+
+
+def _descarga_hilo(ruta_datos, version):
+    try:
+        descargar(ruta_datos, version)
+    except Exception as e:  # el estado ya quedó en "error"; por si acaso:
+        _fijar_desc(estado="error", fase="", error=str(e), listo=False)
+
+
+def _banderas_desacoplado():
+    if os.name == "nt":
+        return {"creationflags": (getattr(subprocess, "DETACHED_PROCESS", 0)
+                                  | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                                  | getattr(subprocess, "CREATE_NO_WINDOW", 0))}
+    return {"start_new_session": True}
+
+
+def aplicar(ruta_datos, pid=0):
+    """Prepara el proceso desacoplado que espera el cierre, copia y relanza."""
+    if os.environ.get("KORI_SIN_ACTUALIZACIONES") == "1":
+        raise ErrorActualizacion("El actualizador está apagado con KORI_SIN_ACTUALIZACIONES=1.")
+    registro = _leer_registro(ruta_datos)
+    if registro.get("estado") not in ("lista", "aplicando") or not registro.get("a"):
+        raise ErrorActualizacion("No hay ninguna descarga verificada para aplicar; primero «Actualizar» en Ajustes.")
+    if _comparar(VERSION, registro["a"]) is False:
+        raise ErrorActualizacion(f"La descarga ({registro['a']}) no es más nueva que tu versión ({VERSION}); "
+                                 "borra la carpeta data/actualizaciones si quieres reinstalarla.")
+    app = _raiz_app()
+    if not (app / "kori.py").is_file():
+        raise ErrorActualizacion("Esta instalación no es una carpeta de código de Kori (falta kori.py); "
+                                 "usa el instalador o el paquete de la release para actualizar.")
+    etapa = _dir_descargas(ruta_datos) / f"version-{str(registro['a']).lstrip('vV ')}"
+    if _raiz_paquete(etapa) is None:
+        raise ErrorActualizacion("La carpeta de la descarga ya no está; vuelve a «Actualizar» en Ajustes.")
+    registro["estado"] = "aplicando"
+    _guardar_registro(ruta_datos, registro)
+    comando = [sys.executable, str(Path(__file__).resolve()), "aplicar", str(etapa), str(app)]
+    if pid:
+        comando += ["--pid", str(pid)]
+    subprocess.Popen(comando, cwd=str(app), stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, **_banderas_desacoplado())
+    _fijar_desc(estado="aplicando", fase="reiniciando", version=registro["a"], listo=False)
+    return {"iniciado": True, "version": registro["a"],
+            "mensaje": "Kori se cerrará en unos segundos, aplicará la versión y volverá a abrirse; "
+                       "guarda lo que tengas a mano."}
+
+
+def copiar_paquete(paquete, app):
+    """Copia el código nuevo sobre la instalación: lo reemplazado pasa al respaldo."""
+    paquete, app = Path(paquete), Path(app).resolve()
+    origen = _raiz_paquete(paquete)
+    if origen is None:
+        raise ErrorActualizacion("El paquete a aplicar no contiene kori.py.")
+    respaldo = app / "data" / NOMBRE_DIR / "respaldo"
+    reemplazados, nuevos = [], []
+    for ruta in sorted(origen.rglob("*")):
+        if not ruta.is_file():
+            continue
+        rel = ruta.relative_to(origen)
+        if any(parte in CARPETAS_EXCLUIDAS for parte in rel.parts):
+            continue
+        destino = app / rel
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        if destino.exists():
+            previo = respaldo / rel
+            previo.parent.mkdir(parents=True, exist_ok=True)
+            if previo.exists():
+                previo.unlink()
+            shutil.move(str(destino), str(previo))
+            reemplazados.append(str(rel))
+        shutil.copy2(ruta, destino)
+        nuevos.append(str(rel))
+    return {"reemplazados": reemplazados, "nuevos": nuevos, "respaldo": str(respaldo)}
+
+
+def deshacer_respaldo(app):
+    """Restaura los archivos que la última aplicación reemplazó (los nuevos quedan)."""
+    app = Path(app).resolve()
+    respaldo = app / "data" / NOMBRE_DIR / "respaldo"
+    if not respaldo.is_dir():
+        raise ErrorActualizacion("No hay respaldo para deshacer.")
+    restaurados = 0
+    for ruta in sorted(respaldo.rglob("*")):
+        if not ruta.is_file():
+            continue
+        rel = ruta.relative_to(respaldo)
+        if any(parte in CARPETAS_EXCLUIDAS for parte in rel.parts):
+            continue
+        destino = app / rel
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ruta, destino)
+        restaurados += 1
+    return {"restaurados": restaurados}
+
+
+def _pid_vivo(pid):
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            hecho = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"],
+                                   capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return bool(re.search(rf"\s{pid}\s", hecho.stdout or ""))
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _esperar_salida(pid, segundos=900):
+    vencido = time.time() + segundos
+    while _pid_vivo(pid):
+        if time.time() > vencido:
+            raise ErrorActualizacion("Kori no se cerró a tiempo; no se tocó nada. "
+                                     "Cierra Kori y ejecuta: python actualizaciones.py aplicar <paquete> <carpeta>")
+        time.sleep(1.0)
+    time.sleep(1.0)   # margen para que el proceso libere sus archivos
+
+
+def _relanzar(app):
+    if os.name == "nt":
+        bat = app / "iniciar_kori.bat"
+        if bat.is_file():
+            os.startfile(str(bat))  # noqa: S606 - ruta local verificada
+            return
+    subprocess.Popen([sys.executable, str(app / "kori.py")], cwd=str(app),
+                     **_banderas_desacoplado())
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description="Aplicar o deshacer una actualización de Kori (uso interno).")
+    subcomandos = parser.add_subparsers(dest="comando", required=True)
+    aplicar_p = subcomandos.add_parser("aplicar", help="espera el cierre de Kori, copia el paquete y lo relanza")
+    aplicar_p.add_argument("paquete")
+    aplicar_p.add_argument("app")
+    aplicar_p.add_argument("--pid", type=int, default=0)
+    aplicar_p.add_argument("--esperar", type=int, default=900)
+    deshacer_p = subcomandos.add_parser("deshacer", help="restaura los archivos del respaldo")
+    deshacer_p.add_argument("app")
+    argumentos = parser.parse_args()
+    try:
+        if argumentos.comando == "aplicar":
+            _esperar_salida(argumentos.pid, argumentos.esperar)
+            resultado = copiar_paquete(argumentos.paquete, argumentos.app)
+            try:
+                registro = json.loads((Path(argumentos.app) / "data" / NOMBRE_DIR / "registro.json").read_text("utf-8"))
+                registro["estado"] = "aplicada"
+                registro["aplicada_cuando"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+                _guardar_registro(Path(argumentos.app) / "data", registro)
+            except (OSError, ValueError):
+                pass
+            _relanzar(Path(argumentos.app).resolve())
+            print(json.dumps(resultado, ensure_ascii=False))
+        else:
+            print(json.dumps(deshacer_respaldo(argumentos.app), ensure_ascii=False))
+    except ErrorActualizacion as e:
+        print(f"[Kori] No se pudo completar: {e}", file=sys.stderr)
+        raise SystemExit(1)

@@ -1912,6 +1912,14 @@ async function refrescarEstado() {
     if (estado.info.sin_internet) { hablar.callar(); hablar.elegir(); rec?.abort(); }
     try { sessionStorage.removeItem('kori-recarga'); } catch { /* nada */ }
     pintarEstado();
+    const act = estado.info?.actualizacion;
+    const aviso = $('btnAvisoActualizacion');
+    if (act?.disponible === true && act.ultima) {
+      aviso.hidden = false;
+      aviso.textContent = `Actualizar a ${act.ultima}`;
+    } else {
+      aviso.hidden = true;
+    }
   } catch {
     estado.info = null;
     $('estado').className = 'estado mal';
@@ -2544,11 +2552,149 @@ async function abrirAjustes(foco) {
   api('/api/perfil').then((p) => { $('ajPerfil').value = p.texto; }).catch(() => {});
   cargarSkills();
   cargarObsidian();
+  cargarActualizaciones();
   await cargarModelos(true);
   if (foco) $(foco)?.focus();
 }
 $('btnAjustes').addEventListener('click', () => abrirAjustes());
 $('btnCerrarAjustes').addEventListener('click', () => $('dlgAjustes').close());
+
+/* ------------------------------------------------------------ Actualizaciones */
+let sondeoAct = null;
+
+async function cargarActualizaciones() {
+  const est = $('ajActEstado');
+  let info;
+  try {
+    info = await api('/api/actualizacion');
+  } catch (e) {
+    est.className = 'aj-carga mal';
+    est.textContent = `No se pudo consultar el estado de actualización: ${e.message}`;
+    return;
+  }
+  est.className = 'aj-carga';
+  const c = info.consulta || {};
+  const lista = info.listada || {};
+  const desc = info.descarga || {};
+  const btn = $('btnActualizarAhora');
+  $('ajActNotaFuente').hidden = info.instalacion_fuente !== false;
+  $('ajActNotas').hidden = !c.url;
+  if (c.url) $('ajActNotas').href = c.url;
+  $('btnBuscarActualizacion').disabled = !!info.sin_internet || !info.verificar;
+  btn.hidden = true;
+  btn.disabled = false;
+  btn.dataset.accion = '';
+  if (desc.estado === 'en_curso') {
+    const pct = desc.total ? Math.min(100, Math.round((desc.bytes / desc.total) * 100)) : null;
+    $('ajActDescarga').hidden = false;
+    $('ajActDescargaTxt').textContent = pct === null
+      ? `Descargando ${desc.version || 'la versión'}… ${(desc.bytes / 1048576).toFixed(1)} MB`
+      : `Descargando ${desc.version}… ${pct} %`;
+    $('ajActBarra').style.width = (pct === null ? 30 : pct) + '%';
+    est.textContent = 'Descargando la versión nueva desde GitHub…';
+    if (!sondeoAct) sondeoAct = setInterval(() => { cargarActualizaciones(); }, 1500);
+    return;
+  }
+  if (sondeoAct) { clearInterval(sondeoAct); sondeoAct = null; }
+  $('ajActDescarga').hidden = true;
+  if (desc.estado === 'error') {
+    est.className = 'aj-carga mal';
+    est.textContent = `La descarga falló y no se tocó nada: ${desc.error}`;
+    return;
+  }
+  if (desc.estado === 'aplicando' || lista.estado === 'aplicando') {
+    est.textContent = 'Kori se está cerrando para aplicar la versión nueva; esta ventana se reconecta sola.';
+    return;
+  }
+  if (lista.estado === 'aplicada') {
+    est.textContent = `Kori actualizada a ${lista.a}. El respaldo de lo reemplazado queda en data/actualizaciones/respaldo.`;
+    return;
+  }
+  if (lista.estado === 'lista') {
+    est.textContent = `Descarga verificada: ${lista.a} (${(Number(lista.bytes) / 1048576).toFixed(1)} MB). Falta reiniciar y aplicar.`;
+    btn.hidden = false;
+    btn.dataset.accion = 'aplicar';
+    btn.textContent = `Reiniciar y aplicar ${lista.a}`;
+    return;
+  }
+  if (info.sin_internet || !info.verificar) {
+    est.textContent = 'Actualizaciones apagadas (modo Sin internet o «Verificar actualizaciones» desactivado en Ajustes).';
+    return;
+  }
+  if (c.disponible === true) {
+    est.textContent = `Actualización disponible: ${c.ultima} (tu versión: ${c.actual}).`;
+    btn.hidden = false;
+    btn.dataset.accion = 'descargar';
+    btn.dataset.version = c.ultima;
+    btn.textContent = `Actualizar a ${c.ultima}`;
+  } else if (c.disponible === false) {
+    est.textContent = `Estás al día: ${c.actual}. Última versión en GitHub: ${c.ultima || c.actual}.`;
+  } else {
+    est.textContent = 'Sin datos de GitHub todavía: busca ahora, o publica una etiqueta vX.Y.Z en el repositorio si aún no hay releases.';
+  }
+}
+
+$('btnAvisoActualizacion').addEventListener('click', () => abrirAjustes());
+
+$('btnBuscarActualizacion').addEventListener('click', async () => {
+  const est = $('ajActEstado');
+  est.className = 'aj-carga';
+  est.textContent = 'Consultando GitHub Releases…';
+  try {
+    await api('/api/actualizacion', { accion: 'buscar' });
+    await cargarActualizaciones();
+  } catch (e) {
+    est.className = 'aj-carga mal';
+    est.textContent = `No se pudo consultar: ${e.message}`;
+  }
+});
+
+$('btnActualizarAhora').addEventListener('click', async () => {
+  const btn = $('btnActualizarAhora');
+  const accion = btn.dataset.accion;
+  try {
+    if (accion === 'aplicar') {
+      if (!window.confirm('Kori se cerrará para aplicar la versión nueva y volverá a abrirse sola. Tus datos y credenciales no se tocan. ¿Continuar?')) return;
+      btn.disabled = true;
+      await api('/api/actualizacion', { accion: 'aplicar' });
+      $('ajActEstado').textContent = 'Cerrando Kori para aplicar la actualización…';
+      reconectarTrasActualizar();
+    } else if (accion === 'descargar') {
+      btn.disabled = true;
+      await api('/api/actualizacion', { accion: 'descargar', version: btn.dataset.version || '' });
+      await cargarActualizaciones();
+    }
+  } catch (e) {
+    $('ajActEstado').className = 'aj-carga mal';
+    $('ajActEstado').textContent = `No se pudo: ${e.message}`;
+    btn.disabled = false;
+  }
+});
+
+function reconectarTrasActualizar() {
+  const est = $('ajActEstado');
+  let intentos = 0;
+  const reloj = setInterval(async () => {
+    intentos += 1;
+    try {
+      const r = await fetch('/api/estado', { headers: { 'X-Kori-Token': TOKEN } });
+      if (r.ok) {
+        clearInterval(reloj);
+        await refrescarEstado();
+        const version = estado.info?.version;
+        est.className = 'aj-carga';
+        est.textContent = version ? `Kori actualizada. Versión en marcha: ${version}.` : 'Kori volvió a estar en línea.';
+        await cargarActualizaciones();
+        return;
+      }
+    } catch { /* sigue esperando a que vuelva */ }
+    if (intentos > 90) {
+      clearInterval(reloj);
+      est.className = 'aj-carga mal';
+      est.textContent = 'Kori no volvió a responder. Ábrela de nuevo con iniciar_kori.bat (el respaldo queda en data/actualizaciones).';
+    }
+  }, 2000);
+}
 $('btnGuardarRespuesta').addEventListener('click', async () => {
   const boton = $('btnGuardarRespuesta');
   boton.disabled = true;
