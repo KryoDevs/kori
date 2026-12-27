@@ -219,6 +219,7 @@ def _extraer_zip_seguro(ruta_zip, destino):
 
 
 def _raiz_paquete(etapa):
+    etapa = Path(etapa)
     if (etapa / "kori.py").is_file():
         return etapa
     for hijo in etapa.iterdir():
