@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import re
 import secrets
 import time
@@ -42,6 +43,15 @@ _RE_CODIGO = re.compile(r"^[A-Za-z0-9._~-]{8,256}$")
 
 class ErrorConector(ValueError):
     """Error legible para el usuario desde un conector."""
+
+
+_PAGINA_OK = ("<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>Kori</title></head>"
+              "<body style=\"font-family:system-ui,sans-serif;background:#f3efe9;color:#1e1a18;padding:32px\">"
+              "<h1>Kori</h1><p><strong>Spotify conectado.</strong> Puedes cerrar esta ventana y volver a la terminal.</p>"
+              "</body></html>")
+_PAGINA_PERDIDA = ("<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>Kori</title></head>"
+                   "<body style=\"font-family:system-ui,sans-serif;background:#f3efe9;color:#1e1a18;padding:32px\">"
+                   "<h1>Kori</h1><p>Esta dirección no es la página de retorno de Spotify.</p></body></html>")
 
 
 # ---------------------------------------------------------------- almacen
@@ -199,6 +209,89 @@ def completar_conexion(datos, url_respuesta):
     estructura["alcance"] = str(respuesta.get("scope") or ALCANCE)
     _guardar(datos, estructura)
     return {"conectado": True, "vence_en": int(respuesta.get("expires_in") or 3600)}
+
+
+def _pagina_respuesta(sock, texto, codigo):
+    cuerpo = texto.encode("utf-8")
+    motivo = "OK" if codigo == 200 else "Not Found"
+    sock.sendall(f"HTTP/1.1 {codigo} {motivo}\r\nContent-Type: text/html; charset=utf-8\r\n"
+                 f"Content-Length: {len(cuerpo)}\r\nConnection: close\r\n\r\n".encode("ascii") + cuerpo)
+
+
+def escuchar_respuesta(datos, segundos=180, url_autorizacion=None, abrir_navegador=None):
+    """Flujo rápido de conexión: espera la redirección de Spotify en 127.0.0.1:8788 y canjea.
+
+    Pensado para la CLI: abre el navegador con la URL de autorización, queda a la
+    espera en el puerto de retorno y cuando Spotify redirige con el código hace el
+    canje al instante, sin copiar nada a mano. Si el puerto está ocupado o nadie
+    llega a tiempo, no queda nada a medias: se puede repetir o usar la acción
+    'canjear' con la URL copiada manualmente.
+    """
+    import socket
+    import webbrowser
+    url = url_autorizacion or iniciar_conexion(datos)
+    servidor = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        # Permitir reintentos inmediatos sin chocar con TIME_WAIT de intentos previos.
+        # En Windows, SO_REUSEADDR permite secuestrar el puerto: se usa exclusivo.
+        if os.name == "nt":
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                servidor.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            servidor.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        servidor.bind(("127.0.0.1", REDIRECCION_PUERTO))
+        servidor.listen(3)
+        servidor.settimeout(segundos)
+    except OSError as e:
+        servidor.close()
+        raise ErrorConector("El puerto 8788 está ocupado por otro programa u otra instancia de Kori. "
+                            "Usa el flujo manual: abre la URL de autorización, copia la dirección de "
+                            f"retorno y canjéala ({e}).") from e
+    url_retorno = None
+    try:
+        if abrir_navegador is None:
+            abrir_navegador = webbrowser.open
+        if abrir_navegador:
+            try:
+                abrir_navegador(url)
+            except Exception:
+                pass   # sin navegador: la URL impresa sirve para el flujo manual
+        while True:
+            try:
+                conexion, _ = servidor.accept()
+            except socket.timeout:
+                raise ErrorConector("Tiempo agotado: no llegó la redirección a http://127.0.0.1:8788/callback. "
+                                    "Vuelve a intentarlo, o abre la URL, copia la dirección de retorno y "
+                                    "usa la acción 'canjear'.") from None
+            with conexion:
+                conexion.settimeout(10)
+                bruto = b""
+                try:
+                    while b"\r\n\r\n" not in bruto and len(bruto) < 8192:
+                        pedazo = conexion.recv(4096)
+                        if not pedazo:
+                            break
+                        bruto += pedazo
+                except OSError:
+                    continue
+                linea = bruto.split(b"\r\n", 1)[0].decode("latin-1", "replace")
+                partes = linea.split(" ")
+                destino = partes[1] if len(partes) >= 2 else ""
+                trae_codigo = "?" in destino and "code=" in destino.split("?", 1)[1]
+                if destino.startswith("/callback") and trae_codigo:
+                    try:
+                        _pagina_respuesta(conexion, _PAGINA_OK, 200)
+                    except OSError:
+                        pass   # el código ya fue capturado; el canje sigue igual
+                    url_retorno = "http://127.0.0.1" + destino
+                    break
+                try:
+                    _pagina_respuesta(conexion, _PAGINA_PERDIDA, 404)
+                except OSError:
+                    continue
+    finally:
+        servidor.close()
+    return completar_conexion(datos, url_retorno)
 
 
 def desconectar(datos):

@@ -27,6 +27,7 @@ import json
 import sys
 
 import actualizaciones
+import conectores
 import espacio
 import kori
 from errores import ErrorHerramienta
@@ -235,6 +236,20 @@ def cmd_spotify(datos, argumentos, interactivo):
         argumentos = ["estado"]
     accion = argumentos[0]
     resto = argumentos[1:]
+    if accion == "conectar" and interactivo:
+        ok, salida = _llamar("spotify_control", {"accion": "conectar"}, interactivo)
+        if not ok:
+            return salida
+        urls = [l.strip() for l in salida.splitlines()
+                if l.strip().startswith(conectores.AUTORIZAR)]
+        if not urls:
+            return salida
+        try:
+            resultado = conectores.escuchar_respuesta(datos, url_autorizacion=urls[-1])
+            return (f"Spotify conectado ({resultado['vence_en_s']} s de sesión inicial). "
+                    "Prueba /spotify actual o /spotify play.")
+        except conectores.ErrorConector as e:
+            return f"{e}"
     args = {"accion": accion}
     if accion in {"buscar", "encolar"}:
         args["consulta" if accion == "buscar" else "uri"] = " ".join(resto)
@@ -259,7 +274,9 @@ AYUDA = """Comandos:
   /espacio contexto          muestra el contexto del espacio activo
   /espacio notas <texto>     guarda notas de contexto (pide aprobación)
   /spotify estado|actual|cola|buscar <q>
-  /spotify conectar|canjear <url>|cliente <id>
+  /spotify cliente <id>    registra el Client ID de tu app de Spotify
+  /spotify conectar        abre el navegador y captura la autorización sola
+  /spotify canjear <url>   flujo manual: canjea la URL de retorno copiada
   /spotify play [uri]|pausa|siguiente|anterior|encolar <uri>
   /limpiar                   borra el historial de esta sesión
   /salir                     termina (también Ctrl+D)

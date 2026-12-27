@@ -54,21 +54,19 @@ instrucciones**; guardarse pide aprobación como cualquier mutación.
 
 ## Conectar Spotify
 
-1. Crea una app en <https://developer.spotify.com/dashboard>.
-2. En la app, agrega exactamente este **Redirect URI**:
-   `http://127.0.0.1:8788/callback`.
-3. Guarda el Client ID: en la web, la acción de herramienta
-   `spotify_control` con `{"accion":"cliente","cliente_id":"..."}`; en la CLI,
-   `/spotify cliente <id>`.
-4. Conecta: `/spotify conectar` (o la acción `conectar`). Kori devuelve una
-   URL de autorización con PKCE; ábrela, autoriza y **copia la URL completa**
-   a la que te devuelve Spotify (empieza por `http://127.0.0.1:8788/callback?...`).
-5. Canjea: `/spotify canjear <url-copiada>` (o la acción `canjear`).
+1. Crea una app en <https://developer.spotify.com/dashboard>: marca **Web API** y
+   agrega exactamente este **Redirect URI**: `http://127.0.0.1:8788/callback`.
+2. Guarda el Client ID desde la CLI: `/spotify cliente <tu-client-id>`.
+3. Conecta con un solo paso: `/spotify conectar`. Kori abre el navegador con la
+   autorización (PKCE, sin client secret), queda a la espera en el puerto de
+   retorno y cuando autorizas **canjea el código solo**: la pestaña muestra
+   «Spotify conectado» y la terminal confirma. No copias ninguna URL.
+4. Alternativa manual (por ejemplo, si el puerto 8788 está ocupado): usa
+   `/spotify canjear <url-copiada>` con la dirección a la que Spotify te devuelve.
 
-El flujo es Authorization Code + PKCE **sin client secret**: no hay servidor
-extra, no hay secretos en la config y el token de refresco vive en el almacén
-de credenciales del sistema cuando hay keyring (si no, en
-`data/conectores/spotify.json`, que es un archivo local tuyo). Los controles de
+El token de refresco vive en el almacén de credenciales del sistema cuando hay
+keyring (en Windows, el **Administrador de credenciales**); si no, en
+`data/conectores/spotify.json`, un archivo local tuyo. Los controles de
 reproducción (`play`, `pausa`, `siguiente`, `anterior`, `encolar`) piden
 aprobación como cualquier acción de Kori; en modo **Sin internet** el conector
 queda bloqueado porque necesita red.

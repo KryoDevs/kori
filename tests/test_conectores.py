@@ -128,6 +128,78 @@ class PruebasConectores(unittest.TestCase):
         with self.assertRaises(conectores.ErrorConector):
             conectores.spotify_accion(kori.DATA, {'accion': 'volumen'})
 
+    def test_escuchar_respuesta_flujo_completo(self):
+        """Navegador simulado: petición ajena (404), luego el callback, y canje automático."""
+        import threading
+        import time
+        import urllib.error
+        import urllib.request
+        conectores.guardar_cliente(kori.DATA, 'Abcdefgh12345678')
+        abiertas = []
+
+        def navegador(url):
+            abiertas.append(url)
+            return True
+
+        def navegador_simulado():
+            for _ in range(120):
+                pendiente = conectores._leer(kori.DATA).get('pendiente') or {}
+                if pendiente.get('estado'):
+                    break
+                time.sleep(0.05)
+            else:
+                return
+            time.sleep(0.3)   # deja que el listener llegue a accept()
+            try:
+                # Petición ajena bajo la ruta de retorno pero sin código: debe responderse 404
+                # y no consumir la espera (un callback real siempre trae ?code=).
+                urllib.request.urlopen('http://127.0.0.1:8788/callback/favicon.ico', timeout=3)
+            except urllib.error.HTTPError:
+                pass   # 404 esperado: no es la página de retorno
+            except OSError:
+                return
+            url = f"{conectores.REDIRECCION_URI}?code=CODIGO123&state={pendiente['estado']}"
+            for _ in range(3):
+                try:
+                    urllib.request.urlopen(url, timeout=3)
+                    return
+                except OSError:
+                    time.sleep(0.2)
+
+        with patch.object(conectores, '_http_json', return_value=(
+                {'access_token': 'at', 'refresh_token': 'rt', 'expires_in': 3600,
+                 'scope': conectores.ALCANCE}, 200)):
+            hilo = threading.Thread(target=navegador_simulado, daemon=True)
+            hilo.start()
+            resultado = conectores.escuchar_respuesta(kori.DATA, segundos=10, abrir_navegador=navegador)
+            hilo.join(timeout=5)
+        self.assertTrue(resultado['conectado'])
+        self.assertEqual(len(abiertas), 1)
+        self.assertIn('accounts.spotify.com/authorize', abiertas[0])
+        self.assertTrue(conectores.estado(kori.DATA)['conectado'])
+
+    def test_escuchar_respuesta_tiempo_agotado(self):
+        conectores.guardar_cliente(kori.DATA, 'Abcdefgh12345678')
+        with self.assertRaises(conectores.ErrorConector):
+            conectores.escuchar_respuesta(kori.DATA, segundos=1, abrir_navegador=lambda url: False)
+
+    def test_escuchar_respuesta_puerto_ocupado(self):
+        import os
+        import socket as socket_mod
+        bloqueo = socket_mod.socket()
+        if os.name != 'nt':
+            # Evita que TIME_WAIT de corridas anteriores impida armar el bloqueo;
+            # en Windows el rebind sobre TIME_WAIT ya está permitido por omisión.
+            bloqueo.setsockopt(socket_mod.SOL_SOCKET, socket_mod.SO_REUSEADDR, 1)
+        bloqueo.bind(('127.0.0.1', conectores.REDIRECCION_PUERTO))
+        bloqueo.listen(1)
+        try:
+            with self.assertRaises(conectores.ErrorConector) as contexto:
+                conectores.escuchar_respuesta(kori.DATA, segundos=2, abrir_navegador=lambda url: False)
+            self.assertIn('8788', str(contexto.exception))
+        finally:
+            bloqueo.close()
+
     def test_politica_aplica_lecturas_y_mutaciones(self):
         import politica_permisos
         catalogo = {'espacio_trabajo': None, 'spotify_control': None}
