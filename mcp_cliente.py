@@ -15,6 +15,8 @@ import subprocess
 import threading
 from collections import deque
 
+from version import VERSION as VERSION_PRODUCTO
+
 VERSION_PROTOCOLO = "2024-11-05"
 
 
@@ -127,7 +129,7 @@ class ClienteMCP:
         resultado = self._pedir("initialize", {
             "protocolVersion": VERSION_PROTOCOLO,
             "capabilities": {"tools": {}},
-            "clientInfo": {"name": "kori", "version": "1.0.8"},
+            "clientInfo": {"name": "kori", "version": VERSION_PRODUCTO},
         })
         self._notificar("notifications/initialized", {})
         return resultado
