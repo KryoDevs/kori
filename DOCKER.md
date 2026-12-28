@@ -58,7 +58,11 @@ parado. Las credenciales de Spotify sin keyring quedan en
 Cada etiqueta `vX.Y.Z` publica la imagen de dos formas (workflow de release):
 
 - **GHCR**: `ghcr.io/kryodevs/kori:vX.Y.Z` y `ghcr.io/kryodevs/kori:latest`.
-  La primera publicación crea el paquete; ajusta su visibilidad a pública en
+  Es best-effort: si la organización tiene restringida la creación de
+  paquetes por GITHUB_TOKEN (Settings → Packages → Package creation), el
+  push falla sin romper la release — habilita la creación de paquetes para
+  el repo o haz el primer push desde una sesión con permisos. La primera
+  publicación crea el paquete; ajusta su visibilidad a pública en
   Settings → Packages si quieres hacer `docker pull` sin autenticarte.
 - **Asset de la release**: `Kori-imagen-docker-vX.Y.Z.tar.gz` (imagen guardada
   con `docker save` y comprimida). Útil para servidores sin salida a ghcr.io:

@@ -76,6 +76,10 @@ jobs:
           gh release upload "${GITHUB_REF_NAME}" "dist/Kori-imagen-docker-${GITHUB_REF_NAME}.tar.gz" --clobber
           echo "Publicado: Kori-imagen-docker-${GITHUB_REF_NAME}.tar.gz"
       - name: Publicar en GHCR
+        # Best-effort: si la organización no permite crear paquetes con
+        # GITHUB_TOKEN, el asset tar.gz de la release queda como canal de
+        # distribución y aquí no se rompe la publicación.
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
