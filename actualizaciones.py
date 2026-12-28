@@ -108,6 +108,14 @@ def _hilo_actualizar():
         _cache["dato"] = dato
 
 
+def edad_consulta():
+    """Segundos desde la última consulta exitosa a GitHub; None si nunca."""
+    with _lock:
+        if _cache["ts"] <= 0.0:
+            return None
+        return max(0, int(time.time() - _cache["ts"]))
+
+
 def estado(forzar=False):
     """Estado cacheado, sin bloquear el hilo que consulta; forzar consulta sincrónica."""
     if os.environ.get("KORI_SIN_ACTUALIZACIONES") == "1":

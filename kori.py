@@ -6124,6 +6124,7 @@ class Manejador(BaseHTTPRequestHandler):
                 "instalacion_fuente": (BASE / "kori.py").is_file(),
                 "congelado": bool(getattr(sys, "frozen", False)),
                 "consulta": consulta,
+                "consulta_edad_s": actualizaciones.edad_consulta() if not apagado else None,
                 "descarga": actualizaciones.descarga_estado(),
                 "listada": actualizaciones.descarga_listada(DATA),
             })

@@ -65,6 +65,17 @@ class PruebasActualizaciones(unittest.TestCase):
         estado = actualizaciones.estado()
         self.assertEqual(set(estado), {'disponible', 'actual', 'ultima', 'url', 'instalador'})
 
+    def test_edad_de_consulta_para_busqueda_en_vivo(self):
+        self.assertIsNone(actualizaciones.edad_consulta())
+        with patch.object(actualizaciones, '_consultar', return_value={
+                'disponible': False, 'actual': actualizaciones.VERSION, 'ultima': 'v1.0.5', 'url': '',
+                'instalador': ''}):
+            actualizaciones.estado(forzar=True)
+        edad = actualizaciones.edad_consulta()
+        self.assertIsInstance(edad, int)
+        self.assertGreaterEqual(edad, 0)
+        self.assertLess(edad, 60)
+
 
 def _zip_paquete(nombres):
     bufer = io.BytesIO()
