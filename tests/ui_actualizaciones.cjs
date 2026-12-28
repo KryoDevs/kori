@@ -19,8 +19,11 @@ let fase = 'inicial';              // inicial | descargando | lista | cerrando |
 let servidorVivo = false;
 let exeModo = false;               // instalación del instalador (Kori.exe)
 let conAsset = false;              // la release trae Kori-Setup publicado
+let sinDatos = false;              // caché vacía: la consulta a GitHub aún no corrió
+let edad = 3600;                   // segundos desde la última consulta
 const peticiones = [];
 const consulta = () => {
+  if (sinDatos) return { disponible: null, actual: '1.0.5', ultima: '', url: '', instalador: '' };
   const base = modo === 'aldia'
     ? { disponible: false, actual: '1.0.5', ultima: 'v1.0.5', url: '' }
     : { disponible: true, actual: '1.0.5', ultima: 'v1.0.6', url: 'https://github.com/KryoDevs/kori/releases/tag/v1.0.6' };
@@ -40,6 +43,7 @@ const descarga = () => {
 const apiActualizacion = () => ({
   actual: '1.0.5', verificar: true, sin_internet: false, instalacion_fuente: !exeModo, congelado: exeModo,
   consulta: consulta(),
+  consulta_edad_s: sinDatos ? null : edad,
   descarga: descarga(),
   listada: fase === 'lista' ? { de: '1.0.5', a: 'v1.0.6', bytes: 4194304, cuando: '2026-12-27T10:00:00', estado: 'lista' }
     : fase === 'cerrando' ? { de: '1.0.5', a: 'v1.0.6', bytes: 4194304, cuando: '2026-12-27T10:00:00', estado: 'aplicando' }
@@ -57,7 +61,7 @@ w.fetch = async (url, opciones = {}) => {
     if (metodo === 'POST') {
       const cuerpo = JSON.parse(opciones.body || '{}');
       peticiones.push(`accion:${cuerpo.accion}`);
-      if (cuerpo.accion === 'buscar') return respuesta({ consulta: consulta() });
+      if (cuerpo.accion === 'buscar') { sinDatos = false; edad = 5; return respuesta({ consulta: consulta() }); }
       if (cuerpo.accion === 'descargar') { fase = 'descargando'; return respuesta({ descarga: descarga() }); }
       if (cuerpo.accion === 'aplicar') { fase = 'cerrando'; return respuesta({ iniciado: true, version: 'v1.0.6', mensaje: 'ok' }); }
     }
@@ -136,6 +140,17 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 40));
   $('btnActualizarAhora').click(); await tick();
   assert.ok(peticiones.includes('accion:descargar'));
   assert.equal($('ajActDescarga').hidden, false);
-  console.log('OK: panel de actualizaciones con botón sincronizado, progreso, aplicar y reconexión.');
+  // 9) En vivo: caché vacía → consulta a GitHub automática sin pulsar el botón
+  exeModo = false; conAsset = false; fase = 'inicial';
+  sinDatos = true; edad = 3600;
+  peticiones.length = 0;
+  $('btnCerrarAjustes').click(); $('btnAjustes').click(); await tick(); await tick(); await tick();
+  assert.ok(peticiones.some((p, i) => p === 'accion:buscar' && peticiones[i - 1] === 'POST /api/actualizacion'),
+            'el panel consultó en vivo al detectar caché vacía');
+  sinDatos = false; edad = 45;
+  await tick(); await tick();
+  assert.match($('ajActEstado').textContent, /consulta hace 1 min|consulta hace un momento/);
+  assert.equal($('btnBuscarActualizacion').disabled, false);
+  console.log('OK: panel de actualizaciones con botón sincronizado, búsqueda en vivo, progreso, aplicar y reconexión.');
   w.close();
 })().catch(error => { console.error(error); w.close(); process.exitCode = 1; });

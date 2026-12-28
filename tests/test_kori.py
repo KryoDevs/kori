@@ -1208,6 +1208,9 @@ class TestApiActualizacion(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         kori.preparar_datos()
+        # /api/estado consulta CONV.lock: sin main() el servidor de prueba no la crea.
+        if kori.CONV is None:
+            kori.CONV = kori.Conversacion()
 
     def setUp(self):
         kori.guardar_json("config.json", dict(kori.CONFIG_BASE))
@@ -1304,6 +1307,7 @@ class TestApiActualizacion(unittest.TestCase):
             self.assertEqual(datos["actual"], kori.VERSION)
             self.assertTrue(datos["instalacion_fuente"])
             self.assertIs(datos["consulta"]["disponible"], True)
+            self.assertIn("consulta_edad_s", datos)
             self.assertIn("descarga", datos)
 
             # POST buscar usa consulta sincrónica

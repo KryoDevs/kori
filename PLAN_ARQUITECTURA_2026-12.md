@@ -173,11 +173,22 @@ Desarrollo, con aviso en el chat, toggle en Permisos y entrada
 `auto_aprobada` en bitácora; M7 `bitacora.resumen()`: agrega activa +
 rotaciones con rechazos/errores/auto-aprobaciones, expuesto en
 `GET /api/bitacora/resumen` y `python kori.py --bitacora-resumen`;
-pendiente la tarjeta en Diagnóstico, el endpoint ya existe).
+pendiente la tarjeta en Diagnóstico, el endpoint ya existe) y **M3
+completo en 4 pasos** (kori.py: 7192 → 5710 líneas): 1) `configuracion.py`
+(CONFIG_BASE, mezclar, preferencias de respuesta; reexport por identidad),
+2) `promptr.py` (`prompt_sistema` con inyección de dependencias), 3)
+`registro_runtime.py` (validar_argumentos, necesita_confirmacion, auditar,
+ejecutar_herramienta con guardas y telemetría inyectadas), 4)
+`servidor_http.py` (CuerpoGrande + Manejador, 265 referencias resueltas a
+`kori.X` en tiempo de llamada; `import kori` y `python kori.py` intactos
+con guard `sys.modules` en `__main__`). Además el **actualizador consultó
+en vivo**: el panel pide a GitHub Releases solo cuando la caché está vacía
+o vencida (>6 h), con guarda de 60 s y frescura visible
+(`consulta_edad_s`).
 Divergencia histórica documentada en la prueba de M1: `'descargar'` está en
 lecturas del taller pero no en su enum (el esquema la rechaza antes).
-`historial_chat.py` conserva su semántica propia de respaldo (se evalúa
-migrarlo en M3).
+`historial_chat.py` sigue en kori (sus llamadas viven en el motor de chat;
+migrarlo requeriría inyectar el estado de conversación: paso futuro).
 
 | Sprint | Contenido | Por qué ese orden |
 | --- | --- | --- |

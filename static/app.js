@@ -2571,6 +2571,7 @@ $('btnCerrarAjustes').addEventListener('click', () => $('dlgAjustes').close());
 
 /* ------------------------------------------------------------ Actualizaciones */
 let sondeoAct = null;
+let ultimaConsultaEnVivo = 0;
 
 async function cargarActualizaciones() {
   const est = $('ajActEstado');
@@ -2617,6 +2618,31 @@ async function cargarActualizaciones() {
     est.textContent = `La descarga falló y no se tocó nada: ${desc.error}`;
     return;
   }
+  // En vivo: sin datos de GitHub (caché vacía o vencida hace más de 6 h) →
+  // consultar ahora, sin obligar a que la persona encuentre el botón.
+  const vencida = info.consulta_edad_s === null || info.consulta_edad_s > 6 * 3600;
+  if ((c.disponible === null || vencida) && Date.now() - ultimaConsultaEnVivo > 60000) {
+    ultimaConsultaEnVivo = Date.now();
+    est.textContent = 'Consultando GitHub Releases en vivo…';
+    $('btnBuscarActualizacion').disabled = true;
+    $('btnBuscarActualizacion').textContent = 'Consultando…';
+    try {
+      await api('/api/actualizacion', { accion: 'buscar' });
+    } catch (e) {
+      $('btnBuscarActualizacion').disabled = false;
+      $('btnBuscarActualizacion').textContent = 'Buscar actualizaciones';
+      est.className = 'aj-carga mal';
+      est.textContent = `No se pudo consultar GitHub: ${e.message}`;
+      return;
+    }
+    $('btnBuscarActualizacion').disabled = false;
+    $('btnBuscarActualizacion').textContent = 'Buscar actualizaciones';
+    await cargarActualizaciones();
+    return;
+  }
+  const frescura = info.consulta_edad_s === null ? ''
+    : info.consulta_edad_s < 90 ? ' · consulta hace un momento'
+    : ` · consulta hace ${Math.round(info.consulta_edad_s / 60)} min`;
   if (exeModo) {
     if (lista.tipo === 'instalador' && lista.estado === 'lista') {
       notaFuente.hidden = false;
@@ -2670,10 +2696,11 @@ async function cargarActualizaciones() {
     btn.dataset.accion = 'descargar';
     btn.dataset.version = c.ultima;
     btn.textContent = `Actualizar a ${c.ultima}`;
+    est.textContent += frescura;
   } else if (c.disponible === false) {
-    est.textContent = `Estás al día: ${c.actual}. Última versión en GitHub: ${c.ultima || c.actual}.`;
+    est.textContent = `Estás al día: ${c.actual}. Última versión en GitHub: ${c.ultima || c.actual}.${frescura}`;
   } else {
-    est.textContent = 'Sin datos de GitHub todavía: busca ahora, o publica una etiqueta vX.Y.Z en el repositorio si aún no hay releases.';
+    est.textContent = `Sin datos de GitHub todavía${frescura || ''}: busca ahora, o publica una etiqueta vX.Y.Z en el repositorio si aún no hay releases.`;
   }
 }
 
