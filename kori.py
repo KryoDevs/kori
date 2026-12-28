@@ -28,6 +28,8 @@ import conectores
 import espacio
 import actualizaciones
 import almacen
+from configuracion import (CONFIG_BASE, DETALLES_RESPUESTA, IDIOMAS_RESPUESTA,  # noqa: F401 - reexporta
+                           mezclar, preferencias_respuesta)
 from errores import ErrorHerramienta
 from texto import sin_tildes as _sin_tildes
 from version import VERSION
@@ -278,47 +280,8 @@ ESPECIALIDADES = [
 ]
 _ESPECIALIDADES_POR_ID = {e["id"]: e for e in ESPECIALIDADES}
 
-IDIOMAS_RESPUESTA = {
-    "es": "Responde en español, salvo que la persona solicite otro idioma en ese mensaje.",
-    "en": "Responde en inglés, salvo que la persona solicite otro idioma en ese mensaje.",
-    "pt": "Responde en portugués, salvo que la persona solicite otro idioma en ese mensaje.",
-    "auto": "Responde en el idioma del mensaje de la persona, salvo que ella solicite otro idioma.",
-}
-DETALLES_RESPUESTA = {
-    "normal": "Adapta la longitud a la pregunta y conserva las advertencias importantes.",
-    "breve": "Prefiere respuestas breves, sin omitir riesgos, resultados ni pasos esenciales.",
-    "detallado": "Ofrece explicaciones detalladas y pasos cuando sean útiles, sin inventar datos.",
-}
-
-
-def preferencias_respuesta(cfg):
-    idioma = cfg.get("idioma_respuesta")
-    detalle = cfg.get("detalle_respuesta")
-    return (idioma if isinstance(idioma, str) and idioma in IDIOMAS_RESPUESTA else "es",
-            detalle if isinstance(detalle, str) and detalle in DETALLES_RESPUESTA else "normal")
-
-
-CONFIG_BASE = {
-    "usuario": "Kryo",
-    "puerto": 8765,
-    "cerebro": "local",
-    "local": {"url": "http://127.0.0.1:11434", "modelo": "qwen3:4b-instruct", "contexto": 8192, "hilos": 0,
-              "mantener": "30m"},
-    "nube": {"api_key": "", "modelo": "claude-haiku-5-5", "max_tokens": 4096, "buscar_web": True},
-    "compatible": {"url": "", "modelo": "", "api_key": ""},
-    "sin_internet": False,
-    "permisos": "desarrollo",  # lectura | documentos | desarrollo
-    "preguntar_modelo": True,
-    "verificar_actualizacion": True,   # aviso de versión nueva contra GitHub Releases; no instala nada
-    "auto_aprobar_bajo_riesgo": False,  # M6: solo comandos sin riesgos reconocidos, perfil Desarrollo; queda en bitácora
-    "modo_tutor": False,
-    "idioma_respuesta": "es",
-    "detalle_respuesta": "normal",
-    "modo_experto": "combinado",   # "combinado" | "seleccion"
-    "areas_experto": [],           # ids de ESPECIALIDADES cuando modo_experto == "seleccion"
-    "proyecto_activo": "",         # id o nombre del proyecto fijado en el chat ("" = automatico)
-    "obsidian": {"vault": ""},     # carpeta local del vault; lectura/busqueda y creacion aprobada
-}
+# CONFIG_BASE, IDIOMAS_RESPUESTA, DETALLES_RESPUESTA y preferencias_respuesta
+# viven en configuracion.py (M3); este módulo los reexporta arriba.
 ELECCION = {"hecha": False}
 
 IGNORAR_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build",
@@ -368,16 +331,6 @@ def guardar_json(nombre, valor):
     """Escritura atómica con fsync vía la capa única de datos (almacen)."""
     with _lock_datos:
         almacen.guardar_json(DATA / nombre, valor)
-
-
-def mezclar(base, extra):
-    out = dict(base)
-    for k, v in (extra or {}).items():
-        if isinstance(v, dict) and isinstance(out.get(k), dict):
-            out[k] = mezclar(out[k], v)
-        else:
-            out[k] = v
-    return out
 
 
 def config():
