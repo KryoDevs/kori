@@ -246,7 +246,8 @@ def _crear_en_windows(args, cwd, memoria_mb, cpu_s, timeout):
 
     fd_out = msvcrt.open_osfhandle(lectura_out, os.O_RDONLY)
     fd_err = msvcrt.open_osfhandle(lectura_err, os.O_RDONLY)
-    return ({"handle": pi.hProceso.value, "pid": pi.pid, "job": job.value if job else None,
+    # los campos c_void_p de una estructura ya se leen como int (no instancia)
+    return ({"handle": pi.hProceso, "pid": pi.pid, "job": job,
              "fd_out": fd_out, "fd_err": fd_err}, avisos)
 
 
