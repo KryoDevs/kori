@@ -144,7 +144,7 @@ def _preexec_posix(nivel, escritura, memoria_mb, cpu_s, timeout):
 
 # ------------------------------------------------------------------ Windows
 def _crear_en_windows(args, cwd, memoria_mb, cpu_s, timeout):
-    """CreateProcessW con jaula de Job Object. Devuelve (proceso, job, avisos)."""
+    """CreateProcessW con jaula de Job Object. Devuelve (proceso, avisos)."""
     import ctypes
     import ctypes.wintypes as wt
     import msvcrt
@@ -165,34 +165,36 @@ def _crear_en_windows(args, cwd, memoria_mb, cpu_s, timeout):
                     ("pid", wt.DWORD), ("tid", wt.DWORD)]
 
     kernel32 = ctypes.windll.kernel32
+    kernel32.CreateJobObjectW.restype = wt.HANDLE
+    kernel32.CreateFileW.restype = wt.HANDLE
     avisos = []
     sa = SA_ESTRUCTURA()
     sa.nLength = ctypes.sizeof(sa)
     sa.bInheritHandle = True
     si = INFO_ARRANQUE()
     si.cb = ctypes.sizeof(si)
-    si.dwFlags = 0x100  # STARTF_USESTDHANDLES
     pi = INFO_PROCESO()
 
     def tuberia():
-        lectura = wt.HANDLE()
-        escritura = wt.HANDLE()
+        lectura, escritura = wt.HANDLE(), wt.HANDLE()
         if not kernel32.CreatePipe(ctypes.byref(lectura), ctypes.byref(escritura),
                                    ctypes.byref(sa), 0):
-            raise OSError("CreatePipe falló")
+            raise OSError("CreatePipe falló.")
         kernel32.SetHandleInformation(lectura, 1, 0)  # el extremo de lectura no se hereda
-        return int(lectura), int(escritura)
+        return lectura.value, escritura.value  # .value: int siempre (evita int(HANDLE))
 
     lectura_out, escritura_out = tuberia()
     lectura_err, escritura_err = tuberia()
     nulo = kernel32.CreateFileW("NUL", 0x80000000, 3, ctypes.byref(sa), 3, 0, None)
+    if not nulo:
+        raise OSError("No se pudo abrir NUL para la entrada estándar.")
     si.entrada_std = wt.HANDLE(nulo)
     si.salida_std = wt.HANDLE(escritura_out)
     si.error_std = wt.HANDLE(escritura_err)
 
     job = kernel32.CreateJobObjectW(None, None)
     if job:
-        # JOBOBJECT_EXTENDED_LIMIT_INFORMATION: límites de memoria, CPU, procesos y kill-on-close.
+        # JOBOBJECT_EXTENDED_LIMIT_INFORMATION: memoria, CPU total, nº procesos, kill-on-close.
         class LimitesBasicos(ctypes.Structure):
             _fields_ = [("tengo_proceso", ctypes.c_longlong), ("tengo_trabajo", ctypes.c_longlong),
                         ("banderas", wt.DWORD), ("min_ws", ctypes.c_size_t), ("max_ws", ctypes.c_size_t),
@@ -233,18 +235,18 @@ def _crear_en_windows(args, cwd, memoria_mb, cpu_s, timeout):
             kernel32.CloseHandle(wt.HANDLE(h))
         raise OSError(f"CreateProcessW falló (error {kernel32.GetLastError()}).")
 
-    if job and not kernel32.AssignProcessToJobObject(job, pi.hProcess):
+    if job and not kernel32.AssignProcessToJobObject(job, pi.hProceso):
         avisos.append("No se pudo asignar el proceso al Job Object: sin aislamiento de recursos.")
         kernel32.CloseHandle(job)
         job = None
-    kernel32.ResumeThread(pi.hThread)
-    kernel32.CloseHandle(pi.hThread)
+    kernel32.ResumeThread(pi.hHilo)
+    kernel32.CloseHandle(pi.hHilo)
     for h in (escritura_out, escritura_err, nulo):
         kernel32.CloseHandle(wt.HANDLE(h))
 
     fd_out = msvcrt.open_osfhandle(lectura_out, os.O_RDONLY)
     fd_err = msvcrt.open_osfhandle(lectura_err, os.O_RDONLY)
-    return ({"handle": int(pi.hProceso), "pid": pi.pid, "job": int(job) if job else None,
+    return ({"handle": pi.hProceso.value, "pid": pi.pid, "job": job.value if job else None,
              "fd_out": fd_out, "fd_err": fd_err}, avisos)
 
 
@@ -253,9 +255,7 @@ def _esperar_en_windows(proceso, timeout):
     import ctypes.wintypes as wt
     kernel32 = ctypes.windll.kernel32
     detuvo = False
-    codigo_salida = kernel32.WaitForSingleObject(wt.HANDLE(proceso["handle"]),
-                                                 int(timeout * 1000))
-    if codigo_salida != 0:  # WAIT_TIMEOUT u otro: se termina el trabajo completo
+    if kernel32.WaitForSingleObject(wt.HANDLE(proceso["handle"]), int(timeout * 1000)) != 0:
         if proceso["job"]:
             kernel32.TerminateJobObject(wt.HANDLE(proceso["job"]), 124)
         else:
@@ -265,6 +265,15 @@ def _esperar_en_windows(proceso, timeout):
     codigo = wt.DWORD(259)
     kernel32.GetExitCodeProcess(wt.HANDLE(proceso["handle"]), ctypes.byref(codigo))
     return (124 if codigo.value == 259 else codigo.value), detuvo
+
+
+def _cerrar_windows(proceso):
+    import ctypes
+    import ctypes.wintypes as wt
+    kernel32 = ctypes.windll.kernel32
+    if proceso["job"]:
+        kernel32.CloseHandle(wt.HANDLE(proceso["job"]))  # KILL_ON_JOB_CLOSE: muere todo
+    kernel32.CloseHandle(wt.HANDLE(proceso["handle"]))
 
 
 def _drenar(fd, recipiente):
