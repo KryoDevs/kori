@@ -120,3 +120,16 @@ jobs:
         run: |
           python -m pip install bandit
           python -m bandit -r . -x ./node_modules,./tests,./skills -f txt --exit-zero
+
+  docker:
+    name: Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar compose (la clave remota es obligatoria)
+        run: KORI_CLAVE_REMOTA=clave-de-prueba-1234567890 docker compose config >/dev/null
+      - name: Compilar la imagen
+        run: docker build -t kori-ci .
+      - name: Estructura de la imagen
+        run: |
+          docker run --rm --entrypoint python kori-ci -c "import kori, agente, espacio, conectores, actualizaciones; print('módulos OK')"

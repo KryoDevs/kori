@@ -1,0 +1,45 @@
+# Kori — autoalojamiento con Docker Compose. Ver DOCKER.md.
+#
+# Antes de arrancar: copia .env.example a .env y define KORI_CLAVE_REMOTA
+# (16+ caracteres). El navegador pedirá ese usuario/clave (usuario: kori)
+# además del token que Kori gestiona solo.
+services:
+  kori:
+    build: .
+    image: kryodevs/kori:local
+    container_name: kori
+    ports:
+      - "8765:8765"   # interfaz web
+      - "8788:8788"   # retorno de Spotify
+    environment:
+      KORI_HOST: 0.0.0.0
+      KORI_PUERTO: "8765"
+      KORI_PERMITIR_REMOTO: "1"
+      KORI_CLAVE_REMOTA: ${KORI_CLAVE_REMOTA:?Copia .env.example a .env y define KORI_CLAVE_REMOTA (minimo 16 caracteres)}
+      KORI_SPOTIFY_BIND: 0.0.0.0
+      # En contenedor la actualización es por imagen (docker compose build/pull),
+      # no por el actualizador de archivos:
+      KORI_SIN_ACTUALIZACIONES: "1"
+      # Cerebro en la nube (opcional):
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - ./data:/app/data
+    extra_hosts:
+      # Linux: hace que host.docker.internal apunte al anfitrión (Ollama del host).
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # Ollama dentro del stack (opcional): docker compose --profile ollama up -d
+  # y usa http://ollama:11434 como URL local en Ajustes o en data/config.json.
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    profiles: ["ollama"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  ollama:

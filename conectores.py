@@ -218,6 +218,12 @@ def _pagina_respuesta(sock, texto, codigo):
                  f"Content-Length: {len(cuerpo)}\r\nConnection: close\r\n\r\n".encode("ascii") + cuerpo)
 
 
+def _bind_host():
+    """Host de escucha del retorno de Spotify. 127.0.0.1 en uso normal; con
+    KORI_SPOTIFY_BIND=0.0.0.0 el proxy de Docker puede entregar el callback."""
+    return (os.environ.get("KORI_SPOTIFY_BIND") or "127.0.0.1").strip() or "127.0.0.1"
+
+
 def escuchar_respuesta(datos, segundos=180, url_autorizacion=None, abrir_navegador=None):
     """Flujo rápido de conexión: espera la redirección de Spotify en 127.0.0.1:8788 y canjea.
 
@@ -239,7 +245,7 @@ def escuchar_respuesta(datos, segundos=180, url_autorizacion=None, abrir_navegad
                 servidor.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         else:
             servidor.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        servidor.bind(("127.0.0.1", REDIRECCION_PUERTO))
+        servidor.bind((_bind_host(), REDIRECCION_PUERTO))
         servidor.listen(3)
         servidor.settimeout(segundos)
     except OSError as e:
