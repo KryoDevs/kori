@@ -3859,12 +3859,12 @@ PERFILES = [
      "desc": "El modelo grande con la memoria de trabajo más amplia. El más lento."},
 ]
 CATALOGO = [
-    {"nombre": "qwen3:4b-instruct", "gb": 2.5, "nota": "Rápido y muy bueno con herramientas. Recomendado base."},
-    {"nombre": "qwen2.5-coder:7b", "gb": 4.7, "nota": "Especializado en programación, refactorización, SQL y scripts."},
-    {"nombre": "qwen3:8b", "gb": 5.2, "nota": "Más preciso en razonamiento general y redes, mitad de velocidad."},
-    {"nombre": "qwen2.5-coder:14b", "gb": 9.0, "nota": "Nivel alto en ingeniería de software (aprovecha tus 32 GB de RAM)."},
-    {"nombre": "qwen3:14b", "gb": 9.3, "nota": "El más capaz generalista que cabe holgado en 32 GB de RAM."},
-    {"nombre": "llama3.2:3b", "gb": 2.0, "nota": "Ultraliviano para ahorrar batería, menos preciso con herramientas."},
+    {"nombre": "qwen3:4b-instruct", "gb": 2.5, "nota": "Rápido y muy bueno con herramientas. Recomendado base. Licencia Apache-2.0."},
+    {"nombre": "qwen2.5-coder:7b", "gb": 4.7, "nota": "Especializado en programación, refactorización, SQL y scripts. Licencia Apache-2.0."},
+    {"nombre": "qwen3:8b", "gb": 5.2, "nota": "Más preciso en razonamiento general y redes, mitad de velocidad. Licencia Apache-2.0."},
+    {"nombre": "qwen2.5-coder:14b", "gb": 9.0, "nota": "Nivel alto en ingeniería de software (aprovecha tus 32 GB de RAM). Licencia Apache-2.0."},
+    {"nombre": "qwen3:14b", "gb": 9.3, "nota": "El más capaz generalista que cabe holgado en 32 GB de RAM. Licencia Apache-2.0."},
+    {"nombre": "llama3.2:3b", "gb": 2.0, "nota": "Ultraliviano para ahorrar batería, menos preciso con herramientas. Licencia Meta Llama 3.2 Community, no Apache: tiene restricciones de marca y de uso a gran escala."},
 ]
 MODELOS_NUBE = [
     {"nombre": "claude-haiku-5-5", "nota": "Haiku 5.5: rápido y económico"},

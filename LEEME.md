@@ -181,3 +181,7 @@ Ejemplo (cambia las rutas por las tuyas):
 - Comprueba citas, cifras, ortografía y el documento final antes de entregarlo. Kori tiene instrucciones para revisar y marcar datos pendientes, pero no garantiza corrección académica ni cumplimiento APA.
 
 Pruebas sin Ollama: `python -m unittest discover -s tests -q`. El estado actualizado y los límites están en [GUIA_TALLER.md](GUIA_TALLER.md); la auditoría inicial se conserva como documento histórico.
+
+## Licencia
+
+Kori se distribuye bajo la [Licencia Apache-2.0](LICENSE) (Copyright 2026 KryoDevs). El cerebro por defecto (`qwen3:4b-instruct`) y los modelos Qwen recomendados son Apache-2.0; `llama3.2:3b` usa la Meta Llama 3.2 Community License (con restricciones propias) y los cerebros en la nube (Claude) los términos comerciales de Anthropic.
