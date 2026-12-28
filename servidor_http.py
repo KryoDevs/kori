@@ -319,7 +319,7 @@ class Manejador(BaseHTTPRequestHandler):
                 capacidades.append({"nombre": nombre, "descripcion": meta.get("descripcion", ""),
                                     "perfil_permite_base": permitido, "confirmacion": confirmacion})
             self._json(200, {"perfil": perfil, "sin_internet": bool(cfg.get("sin_internet")),
-                             "herramientas": capacidades,
+                             "herramientas": capacidades, "sandbox": kori.ejecutor.estado(),
                              "limites": "Evaluación orientativa con argumentos básicos. El proyecto, el flujo, los argumentos y otras políticas pueden bloquear una acción. No es un aislamiento del sistema operativo."})
         elif ruta == "/api/sistema/resumen":
             self._json(200, diagnostico_sistema.resumen(kori.ram_bytes))

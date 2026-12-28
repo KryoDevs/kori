@@ -197,8 +197,13 @@ declarados sin humo — recursos (Job Object con ctypes en Windows,
 setsid+rlimits en POSIX), solo lectura por kernel con Landlock en Linux
 (regla `/` de lectura y carpeta de workspace como única escribible),
 árbol de procesos que muere entero al timeout o al apagar, degradación
-honesta (estricto niega; no estricto avisa). Integración a
-`ejecutar_comando` con `riesgos_comandos` queda para el paso 2.
+honesta (estricto niega; no estricto avisa). **Paso 2 (integrado)**:
+`h_ejecutar_comando` y `_ps_fijo` corren por el ejecutor con
+`nivel_sugerido` (lecturas puras → solo lectura por kernel en Linux;
+git-mutación con proyecto → workspace; el resto → recursos), línea
+«Aislamiento» honesta en cada respuesta, timeout que mata el árbol
+completo, evento `sandbox_aplicado` en bitácora y tarjeta del nivel
+disponible en «Permisos y herramientas».
 Además el **actualizador consultó
 en vivo**: el panel pide a GitHub Releases solo cuando la caché está vacía
 o vencida (>6 h), con guarda de 60 s y frescura visible

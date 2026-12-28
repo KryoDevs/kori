@@ -100,9 +100,22 @@ en la plataforma, no se finge**. Dos comportamientos, elegidos por llamada:
    pruebas que corren en CI real: ubuntu-latest valida Landlock (bloqueo de
    escritura, workspace, degradación) y windows-latest valida el Job Object
    (muerte del árbol, techo de memoria, UI). No se integra aún en Kori.
-2. **Paso 2: integración** — `h_ejecutar_comando` y `_ps_fijo` pasan por el
-   ejecutor con el nivel según `riesgos_comandos`; tarjeta honesta del nivel
-   de aislamiento en Diagnóstico; evento `sandbox_aplicado` en la bitácora.
+2. **Paso 2 — integración (APLICADO en esta rama)** — `h_ejecutar_comando` y
+   `_ps_fijo` corren por el ejecutor. Clasificación (`riesgos_comandos.
+   nivel_sugerido`): lecturas puras → `solo_lectura`; mutaciones de Git con
+   proyecto activo → `workspace`; todo lo demás (riesgos conocidos,
+   redirecciones, subcomandos, sudo/tee, comandos desconocidos) →
+   `recursos`; siempre `estricto=False` para que Windows degrade a
+   `recursos` en lugar de bloquear, con la degradación declarada en la
+   respuesta (`[se pidió X: no garantizable aquí]`) y avisos del sandbox.
+   La respuesta añade la línea «Aislamiento: <nivel> (<garantía real>)»;
+   el timeout ahora dice que la jaula detuvo TODO el árbol (sin huérfanos).
+   Cada comando deja `sandbox_aplicado` en la bitácora (nivel pedido vs
+   aplicado, árbol detenido, riesgos). `/api/capacidades` expone
+   `ejecutor.estado()` y el panel «Permisos y herramientas» muestra la
+   tarjeta honesta del nivel disponible en el equipo. El texto del perfil
+   pasó de «no son un sandbox» a «aprobación y sandbox son controles
+   distintos».
 3. **Fase Windows avanzada** — token restringido y ACLs (con VM de pruebas);
    posible filtro de red en fase futura.
 

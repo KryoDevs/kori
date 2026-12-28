@@ -1,5 +1,4 @@
 """Política y autorizaciones: pruebas sin ejecución de acciones sobre el equipo."""
-import subprocess
 import threading
 import time
 import unittest
@@ -41,12 +40,16 @@ class PoliticaTests(unittest.TestCase):
         with patch.object(kori, 'config', return_value={'permisos': 'roto'}):
             self.assertFalse(kori.ejecutar_herramienta('calcular_subred', {'red': '192.168.0.1/24'})[0])
 
-    def test_aprobacion_y_timeout_no_prometen_parada_de_procesos_hijos(self):
+    def test_aprobacion_declara_la_jaula_y_el_timeout_detiene_el_arbol(self):
         detalle = kori.detalle_confirmacion('ejecutar_comando', {'comando': 'ejemplo'})
-        self.assertIn('procesos hijos', detalle['aviso'])
+        self.assertIn('jaula del sandbox', detalle['aviso'])
+        self.assertIn('TODO el árbol', detalle['aviso'])
         self.assertIn('Detener el chat no garantiza', detalle['aviso'])
-        with patch.object(kori.subprocess, 'run', side_effect=subprocess.TimeoutExpired('ejemplo', 120)):
-            with self.assertRaisesRegex(ErrorHerramienta, 'procesos hijos podrían seguir'):
+        resultado = {"codigo": 124, "salida": "", "error": "", "fallo": "",
+                     "nivel_solicitado": "recursos", "nivel_aplicado": "recursos",
+                     "garantias": [], "avisos": [], "detuvo_arbol": True}
+        with patch.object(kori.ejecutor, 'ejecutar', return_value=resultado):
+            with self.assertRaisesRegex(ErrorHerramienta, 'TODO el árbol'):
                 kori.h_ejecutar_comando({'comando': 'ejemplo'})
 
     def test_documentos_y_sin_internet(self):
