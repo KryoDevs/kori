@@ -383,6 +383,7 @@ def _reproduccion(datos):
         "dispositivo": str((respuesta.get("device") or {}).get("name") or "") if isinstance(respuesta.get("device"), dict) else "",
         "aleatorio": respuesta.get("shuffle_state"),
         "uri": str(item.get("uri") or ""),
+        "portada": ((((item.get("album") or {}).get("images") or [{}])[0].get("url")) or "") if isinstance(item.get("album"), dict) else "",
     }
 
 

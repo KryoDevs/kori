@@ -2603,6 +2603,7 @@ async function abrirAjustes(foco) {
   cargarObsidian();
   cargarActualizaciones();
   cargarMcp();
+  cargarSpotify();
   await cargarModelos(true);
   if (foco) $(foco)?.focus();
 }
@@ -2661,6 +2662,127 @@ $('btnMcpRecargar').addEventListener('click', async () => {
 });
 $('btnAjustes').addEventListener('click', () => abrirAjustes());
 $('btnCerrarAjustes').addEventListener('click', () => $('dlgAjustes').close());
+
+/* ------------------------------------------------- Zona Spotify: música en vivo */
+let spotifyEnVivo = { activo: false, reproduciendo: false, avance_s: 0, duracion_s: 0 };
+let spotifyTemporizador = null;
+
+async function cargarSpotify() {
+  let r;
+  try { r = await api('/api/spotify'); } catch (e) { ocultarZonaSpotify(); return; }
+  pintaAjustesSpotify(r);
+  pintaZonaSpotify(r);
+}
+
+function ocultarZonaSpotify() {
+  $('zonaSpotify').hidden = true;
+  if (spotifyTemporizador) { clearInterval(spotifyTemporizador); spotifyTemporizador = null; }
+  spotifyEnVivo.activo = false;
+}
+
+function spotifyMmss(segundos) {
+  const s = Math.max(0, Math.floor(segundos || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function pintaZonaSpotify(r) {
+  const zona = $('zonaSpotify');
+  if (!r.conectado || !r.activo) { ocultarZonaSpotify(); return; }
+  spotifyEnVivo = { activo: true, reproduciendo: !!r.reproduciendo,
+    avance_s: r.avance_s || 0, duracion_s: r.duracion_s || 0 };
+  zona.hidden = false;
+  zona.classList.toggle('pausa', !r.reproduciendo);
+  $('spotifyCancion').textContent = r.cancion || 'Pista';
+  $('spotifyArtista').textContent = [r.artistas, r.album].filter(Boolean).join(' · ') || ' ';
+  const portada = $('spotifyPortada');
+  if (r.portada && portada.src !== r.portada) portada.src = r.portada;
+  portada.hidden = !r.portada;
+  $('btnSpotifyPlay').textContent = r.reproduciendo ? '⏸' : '▶';
+  $('btnSpotifyPlay').setAttribute('aria-label', r.reproduciendo ? 'Pausar la reproducción' : 'Reanudar la reproducción');
+  spotifyTinta();
+  if (spotifyTemporizador) clearInterval(spotifyTemporizador);
+  spotifyTemporizador = setInterval(spotifyTinta, 1000);
+}
+
+function spotifyTinta() {
+  const v = spotifyEnVivo;
+  if (!v.activo) return;
+  const pct = v.duracion_s ? Math.min(100, Math.round((v.avance_s / v.duracion_s) * 100)) : 0;
+  $('spotifyAvance').style.width = `${pct}%`;
+  $('spotifyTiempos').textContent = `${spotifyMmss(v.avance_s)} / ${spotifyMmss(v.duracion_s)}`;
+}
+
+function pintaAjustesSpotify(r) {
+  const lista = $('spotifyEstadoLista');
+  if (!lista) return;
+  const fila = (tipo, titulo, detalle, boton) => {
+    const li = el('li', { class: `diagnostico-item ${tipo}` },
+      el('span', { class: 'diag-icono', 'aria-hidden': 'true', text: tipo === 'ok' ? '✓' : tipo === 'error' ? '!' : '·' }),
+      el('div', {}, el('strong', { text: titulo }), el('span', { text: detalle })));
+    if (boton) li.append(el('button', { class: 'btn linea', type: 'button', text: boton.texto,
+      'aria-label': boton.etiqueta, onclick: boton.ejecutar }));
+    return li;
+  };
+  lista.replaceChildren(r.conectado
+    ? fila('ok', `Spotify · conectado${r.sesion_valida ? ' (sesión válida)' : ' (sesión por renovar)'}`,
+        r.activo ? `${r.cancion} — ${r.artistas} en ${r.dispositivo || 'un dispositivo'}`
+          : `Sin reproducción activa${r.error ? `: ${r.error}` : ''}.`,
+        { texto: 'Desconectar', etiqueta: 'Desconectar Spotify',
+          ejecutar: async () => { await spotifyPedir('desconectar'); } })
+    : fila('error', 'Spotify · sin conectar',
+        `Crea una app en developer.spotify.com/dashboard con URI de retorno ${r.redirect_uri || 'http://127.0.0.1:8788/callback'}, guarda su Client ID y pulsa Conectar Spotify.`));
+}
+
+async function spotifyPedir(accion, extra = {}) {
+  const r = await api('/api/spotify', { accion, ...extra });
+  await cargarSpotify();
+  return r;
+}
+
+$('btnSpotifyPlay').addEventListener('click', () =>
+  spotifyPedir(spotifyEnVivo.reproduciendo ? 'pausa' : 'play').catch(() => {}));
+$('btnSpotifySiguiente').addEventListener('click', () => spotifyPedir('siguiente').catch(() => {}));
+$('btnSpotifyAnterior').addEventListener('click', () => spotifyPedir('anterior').catch(() => {}));
+
+$('btnSpotifyCliente').addEventListener('click', async () => {
+  const aviso = $('ajSpotifyEstado');
+  const id = $('ajSpotifyCliente').value.trim();
+  if (!id) { aviso.textContent = 'Escribe el Client ID de tu app de Spotify.'; return; }
+  aviso.textContent = 'Guardando el Client ID…';
+  try {
+    const r = await spotifyPedir('cliente', { cliente_id: id });
+    aviso.textContent = r.detalle || 'Guardado.';
+  } catch (e) { aviso.textContent = `No se pudo guardar: ${e.message}`; }
+});
+
+$('btnSpotifyConectar').addEventListener('click', async () => {
+  const aviso = $('ajSpotifyEstado');
+  aviso.textContent = 'Pidiendo la autorización a Spotify…';
+  try {
+    const r = await spotifyPedir('conectar');
+    const m = String(r.detalle || '').match(/https:\/\/accounts\.spotify\.com\/authorize\S+/);
+    if (!m) { aviso.textContent = r.detalle || 'No se pudo iniciar la conexión.'; return; }
+    $('enlaceSpotify').href = m[0];
+    $('enlaceSpotify').textContent = 'Abrir la página de autorización';
+    $('spotifyCanje').hidden = false;
+    aviso.textContent = '';
+  } catch (e) { aviso.textContent = `No se pudo iniciar: ${e.message}`; }
+});
+
+$('btnSpotifyCanjear').addEventListener('click', async () => {
+  const aviso = $('ajSpotifyEstado');
+  const url = $('ajSpotifyUrl').value.trim();
+  if (!url) { aviso.textContent = 'Pega la URL completa a la que Spotify te devolvió.'; return; }
+  aviso.textContent = 'Canjeando el código…';
+  try {
+    const r = await spotifyPedir('canjear', { url });
+    aviso.textContent = r.detalle || 'Spotify conectado.';
+    $('spotifyCanje').hidden = true;
+  } catch (e) { aviso.textContent = `No se pudo canjear: ${e.message}`; }
+});
+
+setInterval(cargarSpotify, 10000);
+cargarSpotify();
 
 /* ------------------------------------------------------------ Actualizaciones */
 let sondeoAct = null;

@@ -64,6 +64,18 @@ instrucciones**; guardarse pide aprobación como cualquier mutación.
 4. Alternativa manual (por ejemplo, si el puerto 8788 está ocupado): usa
    `/spotify canjear <url-copiada>` con la dirección a la que Spotify te devuelve.
 
+### Conectar desde la interfaz y zona de reproducción
+
+También puedes conectar sin terminal: **Ajustes → Spotify (música)** guarda el
+Client ID, pide la autorización con «Conectar Spotify» y termina pegando la URL
+de retorno. Cada acción desde la interfaz queda en la bitácora.
+
+Mientras suena música en una sesión conectada, en la esquina inferior derecha
+aparece una **zona pequeña con la portada, la pista, el avance y los controles**
+(anterior, pausar/reanudar, siguiente). En pausa se atenúa; sin conexión o sin
+reproducción activa se oculta sola. Las mismas lecturas y controles siguen
+disponibles para el chat con `spotify_control` (siempre con confirmación).
+
 El token de refresco vive en el almacén de credenciales del sistema cuando hay
 keyring (en Windows, el **Administrador de credenciales**); si no, en
 `data/conectores/spotify.json`, un archivo local tuyo. Los controles de
