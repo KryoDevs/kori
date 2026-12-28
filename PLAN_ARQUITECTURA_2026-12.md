@@ -191,7 +191,14 @@ dependencias, timeout por petición que mata al hijo colgado) + integración al
 catálogo (`mcp_runtime.py`, `data/mcp_servidores.json` validado sin bloquear el
 arranque, herramientas `mcp_<servidor>_<herramienta>` siempre confirmables,
 solo perfil Desarrollo, respuestas truncadas como datos, ficha con servidor y
-comando, `/api/mcp` y sección en Ajustes).
+comando, `/api/mcp` y sección en Ajustes). **Sprint 8 · M5 paso 1**: diseño y PoC del
+sandbox (`M5_SANDBOX_DISENO.md`, `ejecutor.py` stdlib puro): niveles
+declarados sin humo — recursos (Job Object con ctypes en Windows,
+setsid+rlimits en POSIX), solo lectura por kernel con Landlock en Linux
+(regla `/` de lectura y carpeta de workspace como única escribible),
+árbol de procesos que muere entero al timeout o al apagar, degradación
+honesta (estricto niega; no estricto avisa). Integración a
+`ejecutar_comando` con `riesgos_comandos` queda para el paso 2.
 Además el **actualizador consultó
 en vivo**: el panel pide a GitHub Releases solo cuando la caché está vacía
 o vencida (>6 h), con guarda de 60 s y frescura visible
