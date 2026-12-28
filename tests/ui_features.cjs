@@ -18,6 +18,7 @@ let modoTutor = false;
 let idiomaRespuesta = 'es', detalleRespuesta = 'normal', falloPreferencias = false;
 let perfilActual = 'desarrollo';
 let mcpConectado = false;
+let spotifyConectado = false, spotifyReproduciendo = false, spotifyPost = '';
 w.confirm = () => true;
 let flujo = { activo: false, sesion: null, historial: [] };
 const requests = [];
@@ -35,6 +36,22 @@ w.fetch = async (url, opts = {}) => {
   const body = JSON.parse(opts.body || '{}');
   requests.push([url, body]);
   if (url === '/api/estado') return { ok: true, json: async () => estadoServidor() };
+  if (url === '/api/spotify') {
+    if (opts.method === 'POST') {
+      spotifyPost = body.accion;
+      if (body.accion === 'cliente') return { ok: true, json: async () => ({ detalle: 'Client ID de Spotify registrado (16 caracteres). Ahora pulsa Conectar Spotify.' }) };
+      if (body.accion === 'conectar') return { ok: true, json: async () => ({ detalle: 'Abre esta URL, autoriza y pega la URL de retorno:\nhttps://accounts.spotify.com/authorize?client_id=x&scope=y&redirect_uri=z' }) };
+      if (body.accion === 'canjear') { spotifyConectado = true; spotifyReproduciendo = true; return { ok: true, json: async () => ({ detalle: 'Spotify conectado (3600 s de sesión inicial).' }) }; }
+      if (body.accion === 'play') spotifyReproduciendo = true;
+      if (body.accion === 'pausa') spotifyReproduciendo = false;
+      return { ok: true, json: async () => ({ detalle: 'Hecho.' }) };
+    }
+    return { ok: true, json: async () => spotifyConectado
+      ? { conectado: true, sesion_valida: true, cliente_id_registrado: true, activo: true,
+          reproduciendo: spotifyReproduciendo, cancion: 'Blinding Lights', artistas: 'The Weeknd',
+          album: 'After Hours', portada: '', avance_s: 42, duracion_s: 200, dispositivo: 'Este equipo' }
+      : { conectado: false, cliente_id_registrado: false, redirect_uri: 'http://127.0.0.1:8788/callback' } };
+  }
   if (url === '/api/mcp') {
     if (opts.method === 'POST') {
       if (body.accion === 'conectar') mcpConectado = true;
@@ -131,6 +148,35 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
   $('mcpServidores').querySelector('button').click(); await tick(); await tick(); await tick();
   assert.equal(mcpConectado, false, 'el botón Desconectar llama a /api/mcp');
   assert($('mcpServidores').textContent.includes('sin conexión'));
+  $('btnCerrarAjustes').click();
+
+  // Spotify: conexión guiada en Ajustes y zona en vivo con la pista.
+  $('btnAjustes').click(); await tick(); await tick(); await tick();
+  assert($('spotifyEstadoLista').textContent.includes('Spotify · sin conectar'));
+  assert($('spotifyEstadoLista').textContent.includes('127.0.0.1:8788/callback'),
+    'el estado muestra el URI de retorno que debe configurarse en la app de Spotify');
+  $('ajSpotifyCliente').value = 'abcd1234abcd1234';
+  $('btnSpotifyCliente').click(); await tick(); await tick(); await tick();
+  assert($('ajSpotifyEstado').textContent.includes('registrado'));
+  $('btnSpotifyConectar').click(); await tick(); await tick(); await tick();
+  assert.equal($('spotifyCanje').hidden, false, 'tras pedir autorización aparece el paso de canjear');
+  assert($('enlaceSpotify').href.includes('accounts.spotify.com/authorize'));
+  $('ajSpotifyUrl').value = 'http://127.0.0.1:8788/callback?code=abc';
+  $('btnSpotifyCanjear').click(); await tick(); await tick(); await tick();
+  assert($('spotifyEstadoLista').textContent.includes('conectado'), 'la lista pasa a conectado');
+  await tick();
+  assert.equal($('zonaSpotify').hidden, false, 'la zona Spotify aparece cuando suena música');
+  assert($('spotifyCancion').textContent.includes('Blinding Lights'));
+  assert($('spotifyArtista').textContent.includes('The Weeknd · After Hours'));
+  assert.equal($('btnSpotifyPlay').textContent, '⏸');
+  assert($('spotifyTiempos').textContent.includes('0:42'));
+  assert.equal($('spotifyPortada').hidden, true, 'sin portada la imagen se oculta');
+  $('btnSpotifyPlay').click(); await tick(); await tick(); await tick();
+  assert.equal(spotifyReproduciendo, false, 'el botón de la zona pausa la música');
+  assert($('zonaSpotify').classList.contains('pausa'), 'en pausa la zona se atenúa');
+  assert.equal($('btnSpotifyPlay').textContent, '▶');
+  $('btnSpotifySiguiente').click(); await tick(); await tick(); await tick();
+  assert.equal(spotifyPost, 'siguiente');
   $('btnCerrarAjustes').click();
 
   $('btnCapacidades').click(); await tick();

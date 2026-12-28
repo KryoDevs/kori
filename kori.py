@@ -3370,6 +3370,54 @@ def mcp_accion(accion, servidor):
     raise ErrorHerramienta("Acción MCP desconocida; usa conectar, desconectar o recargar.")
 
 
+_ACCIONES_SPOTIFY_UI = ("cliente", "conectar", "canjear", "desconectar",
+                        "play", "pausa", "siguiente", "anterior")
+
+
+def spotify_ahora():
+    """Estado de Spotify para la zona de reproducción de la interfaz; nunca revienta."""
+    try:
+        est = conectores.estado(DATA)
+    except Exception:
+        return {"conectado": False, "cliente_id_registrado": False,
+                "redirect_uri": conectores.REDIRECCION_URI}
+    if not est.get("conectado"):
+        return {"conectado": False, "cliente_id_registrado": bool(est.get("cliente_id_registrado")),
+                "redirect_uri": str(est.get("redirect_uri") or conectores.REDIRECCION_URI)}
+    base = {"conectado": True, "sesion_valida": bool(est.get("sesion_valida")),
+            "cliente_id_registrado": True, "activo": False, "error": ""}
+    try:
+        base.update(conectores._reproduccion(DATA))
+        base["activo"] = True
+    except Exception as e:
+        base["error"] = str(e)[:300]
+    return base
+
+
+def spotify_accion_ui(accion, cliente_id="", url="", uri=""):
+    """Control de Spotify desde la zona de la interfaz: acción del usuario, no del modelo."""
+    accion = str(accion or "").strip().lower()
+    if accion not in _ACCIONES_SPOTIFY_UI:
+        raise ErrorHerramienta("Acción Spotify desconocida; usa "
+                               + ", ".join(_ACCIONES_SPOTIFY_UI) + ".")
+    args = {"accion": accion}
+    if accion == "cliente":
+        args["cliente_id"] = str(cliente_id or "")
+    elif accion == "canjear":
+        args["url"] = str(url or "")
+    elif accion == "play":
+        args["uri"] = str(uri or "")
+    try:
+        salida = conectores.spotify_accion(DATA, args)
+    except conectores.ErrorConector as e:
+        raise ErrorHerramienta(str(e)) from None
+    try:
+        auditar("spotify_" + accion, {"detalle": str(salida)[:200]})
+    except Exception:
+        pass  # la bitácora nunca impide el control de música
+    return {"detalle": str(salida)}
+
+
 def conectar_mcp_al_arrancar():
     """Conecta los servidores declarados en hilo de fondo; los errores quedan en el estado."""
     for nombre in list(gestor_mcp.servidores_configurados()):

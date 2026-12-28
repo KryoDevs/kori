@@ -485,6 +485,20 @@
       <div class="acciones"><p class="aj-carga" id="mcpEstado" role="status" aria-live="polite"></p><span class="espacio"></span>
         <button class="btn linea" type="button" id="btnMcpRecargar">Recargar y conectar</button></div>
     </section>
+    <section>
+      <h3 id="ajSpotifyTitulo">Spotify (música)</h3>
+      <p class="ayuda">Conecta tu cuenta de Spotify y, mientras suena música, la esquina inferior derecha de Kori muestra la pista con su portada y controles. Necesitas crear una app en <code>developer.spotify.com/dashboard</code> con el URI de retorno <code>http://127.0.0.1:8788/callback</code>, guardar aquí su Client ID y autorizar en el navegador. Controlar la reproducción requiere Spotify Premium; ver la pista también funciona con la app gratuita abierta.</p>
+      <ul id="spotifyEstadoLista" class="diagnostico-lista"></ul>
+      <div class="fila"><label for="ajSpotifyCliente" class="oculto">Client ID</label><input id="ajSpotifyCliente" placeholder="Client ID de tu app de Spotify" maxlength="80" autocomplete="off"><button class="btn linea" type="button" id="btnSpotifyCliente">Guardar Client ID</button></div>
+      <div class="acciones"><p class="aj-carga" id="ajSpotifyEstado" role="status" aria-live="polite"></p><span class="espacio"></span>
+        <button class="btn linea" type="button" id="btnSpotifyConectar">Conectar Spotify</button></div>
+      <div id="spotifyCanje" hidden>
+        <p class="ayuda">Abre la URL de autorización, acepta, y pega aquí la dirección completa a la que Spotify te devuelve:</p>
+        <p class="ayuda"><a id="enlaceSpotify" target="_blank" rel="noreferrer"></a></p>
+        <label for="ajSpotifyUrl" class="oculto">URL de retorno de Spotify</label><textarea id="ajSpotifyUrl" rows="2" maxlength="1200" placeholder="http://127.0.0.1:8788/callback?code=…"></textarea>
+        <div class="acciones"><button class="btn primario" type="button" id="btnSpotifyCanjear">Terminar conexión</button></div>
+      </div>
+    </section>
   </div>
 </dialog>
 
@@ -848,6 +862,20 @@
     </details>
   </div>
 </dialog>
+<div id="zonaSpotify" class="zona-spotify" hidden role="group" aria-label="Spotify: pista en reproducción">
+  <img id="spotifyPortada" alt="" width="40" height="40" hidden>
+  <div class="spotify-info">
+    <div class="spotify-linea"><strong id="spotifyCancion"></strong><span class="eq" aria-hidden="true"><span></span><span></span><span></span></span></div>
+    <span id="spotifyArtista" class="spotify-artista"></span>
+    <div class="spotify-progreso" aria-hidden="true"><span id="spotifyAvance"></span></div>
+    <span id="spotifyTiempos" class="spotify-tiempos"></span>
+  </div>
+  <div class="spotify-controles">
+    <button id="btnSpotifyAnterior" class="btn linea" type="button" aria-label="Pista anterior" title="Pista anterior">⏮</button>
+    <button id="btnSpotifyPlay" class="btn primario" type="button" aria-label="Pausar" title="Reproducir o pausar">⏸</button>
+    <button id="btnSpotifySiguiente" class="btn linea" type="button" aria-label="Pista siguiente" title="Pista siguiente">⏭</button>
+  </div>
+</div>
 <script src="voz.js"></script>
 <script src="cowork-ui.js"></script>
 <script src="app.js"></script>
