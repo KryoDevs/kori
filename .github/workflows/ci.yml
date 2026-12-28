@@ -83,6 +83,7 @@ jobs:
       - name: Publicar artefactos de CI
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: Kori-Windows-${{ github.sha }}
           path: |
@@ -92,7 +93,7 @@ jobs:
             dist/desinstalar_kori.ps1
             dist/installer/Kori-Setup.exe
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
   interfaz:
     runs-on: ubuntu-latest
     steps:
