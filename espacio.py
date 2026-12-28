@@ -15,7 +15,7 @@ import threading
 import uuid
 from pathlib import Path
 
-import seguridad
+import almacen
 
 MAX_ESPACIOS = 20
 MAX_NOMBRE = 60
@@ -70,17 +70,12 @@ def normalizar(valor):
 
 
 def _leer(datos):
-    try:
-        import json
-        return normalizar(json.loads(_ruta(datos).read_text(encoding="utf-8")))
-    except (OSError, ValueError):
-        return normalizar(None)
+    return normalizar(almacen.leer_json(_ruta(datos), None))
 
 
 def _guardar(datos, estructura):
-    import json
     with _lock:
-        seguridad.atomico(_ruta(datos), json.dumps(estructura, ensure_ascii=False, indent=2).encode("utf-8"))
+        almacen.guardar_json(_ruta(datos), estructura)
 
 
 def listar(datos):

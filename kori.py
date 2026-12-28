@@ -27,6 +27,7 @@ import cowork
 import conectores
 import espacio
 import actualizaciones
+import almacen
 from errores import ErrorHerramienta
 from texto import sin_tildes as _sin_tildes
 from version import VERSION
@@ -358,28 +359,14 @@ def auditar(accion, detalles=None):
 
 
 def leer_json(nombre, defecto):
-    ruta = DATA / nombre
     with _lock_datos:
-        try:
-            return json.loads(ruta.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return defecto
+        return almacen.leer_json(DATA / nombre, defecto)
 
 
 def guardar_json(nombre, valor):
-    ruta = DATA / nombre
+    """Escritura atómica con fsync vía la capa única de datos (almacen)."""
     with _lock_datos:
-        ruta.parent.mkdir(parents=True, exist_ok=True)
-        tmp = ruta.with_suffix(ruta.suffix + ".tmp")
-        tmp.write_text(json.dumps(valor, ensure_ascii=False, indent=2), encoding="utf-8")
-        for intento in range(5):
-            try:
-                os.replace(tmp, ruta)
-                break
-            except PermissionError:
-                if intento == 4:
-                    raise
-                time.sleep(0.15)
+        almacen.guardar_json(DATA / nombre, valor)
 
 
 def mezclar(base, extra):
@@ -5863,6 +5850,8 @@ class Manejador(BaseHTTPRequestHandler):
 
     def _autorizado(self):
         dado = self.headers.get("X-Kori-Token") or ""
+        if not dado.isascii():   # cabecera no-ASCII rompería compare_digest: rechazar con 403, no caer
+            return False
         return self._host_valido() and secrets.compare_digest(dado, TOKEN)
 
     def _json(self, codigo, obj):

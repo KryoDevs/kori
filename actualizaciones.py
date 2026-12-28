@@ -28,6 +28,8 @@ import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
+import almacen
+
 from version import VERSION
 
 REPO = "KryoDevs/kori"
@@ -154,18 +156,11 @@ def _dir_descargas(ruta_datos):
 
 
 def _leer_registro(ruta_datos):
-    try:
-        return json.loads((_dir_descargas(ruta_datos) / "registro.json").read_text("utf-8"))
-    except (OSError, ValueError):
-        return {}
+    return almacen.leer_json(_dir_descargas(ruta_datos) / "registro.json", {})
 
 
 def _guardar_registro(ruta_datos, registro):
-    carpeta = _dir_descargas(ruta_datos)
-    carpeta.mkdir(parents=True, exist_ok=True)
-    temporal = carpeta / "registro.json.part"
-    temporal.write_text(json.dumps(registro, ensure_ascii=False, indent=2), "utf-8")
-    os.replace(temporal, carpeta / "registro.json")
+    almacen.guardar_json(_dir_descargas(ruta_datos) / "registro.json", registro)
 
 
 def _fijar_desc(**campos):

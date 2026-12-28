@@ -26,7 +26,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-import seguridad
+import almacen
 
 AUTORIZAR = "https://accounts.spotify.com/authorize"
 TOKEN = "https://accounts.spotify.com/api/token"
@@ -60,15 +60,12 @@ def _ruta(datos):
 
 
 def _leer(datos):
-    try:
-        valor = json.loads(_ruta(datos).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    valor = almacen.leer_json(_ruta(datos), {})
     return valor if isinstance(valor, dict) else {}
 
 
 def _guardar(datos, estructura):
-    seguridad.atomico(_ruta(datos), json.dumps(estructura, ensure_ascii=False, indent=2).encode("utf-8"))
+    almacen.guardar_json(_ruta(datos), estructura)
     return estructura
 
 

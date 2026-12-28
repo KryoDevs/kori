@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import socket
 import shutil
 import subprocess
 import sys
@@ -1210,6 +1211,30 @@ class TestApiActualizacion(unittest.TestCase):
 
     def setUp(self):
         kori.guardar_json("config.json", dict(kori.CONFIG_BASE))
+
+    def test_token_no_ascii_responde_403_no_cae(self):
+        """E-003: una cabecera no-ASCII (cliente de socket crudo) debe recibir 403
+        limpio, no tumbar la conexión con TypeError en compare_digest."""
+        srv = self._servidor()
+        self.puerto = srv.server_address[1]
+        try:
+            with socket.create_connection(("127.0.0.1", self.puerto), 5) as crudo:
+                crudo.sendall(b"GET /api/estado HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                              b"X-Kori-Token: tok\xcb\xben-japan\r\nConnection: close\r\n\r\n")
+                respuesta = b""
+                while True:
+                    bloque = crudo.recv(4096)
+                    if not bloque:
+                        break
+                    respuesta += bloque
+            linea_estado = respuesta.split(b"\r\n", 1)[0]
+            self.assertIn(b" 403", linea_estado,
+                          f"se esperaba 403 y llegó: {respuesta[:80]!r}")
+            # El servidor sigue vivo y el token real sigue funcionando:
+            with self._consulta() as resp:
+                self.assertEqual(resp.status, 200)
+        finally:
+            srv.server_close()
 
     def _servidor(self):
         srv = ThreadingHTTPServer(("127.0.0.1", 0), kori.Manejador)

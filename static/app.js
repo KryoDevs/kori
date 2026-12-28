@@ -509,6 +509,7 @@ function tarjetaConfirmar(ev) {
     } catch (e) { $('notaPie').textContent = `No se pudo enviar la aprobación: ${e.message}`; }
     tarjeta.remove();
   };
+  const btnRechazar = el('button', { class: 'btn linea', type: 'button', text: 'Rechazar', onclick: () => responder(false) });
   const tarjeta = el('div', { class: 'confirma', role: 'group', 'aria-label': titulos[ev.nombre] },
     el('h4', { text: titulos[ev.nombre] }),
     que ? el('p', { class: 'que', text: que }) : null,
@@ -518,7 +519,11 @@ function tarjetaConfirmar(ev) {
     d.riesgoso ? el('p', { class: 'riesgo', text: `Ojo: este comando ${(d.riesgos?.length ? d.riesgos : ['puede hacer cambios importantes']).join(', ')}. Léelo completo antes de aprobar.` }) : null,
     el('div', { class: 'botones' },
       el('button', { class: 'btn primario', type: 'button', text: verbo, onclick: () => responder(true) }),
-      el('button', { class: 'btn linea', type: 'button', text: 'Rechazar', onclick: () => responder(false) })));
+      btnRechazar));
+  // El foco inicial es Rechazar: un Enter accidental nunca debe aprobar una mutación.
+  const focoRechazar = () => { try { btnRechazar.focus(); } catch { /* aún no montada */ } };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focoRechazar);
+  else setTimeout(focoRechazar, 0);
   return tarjeta;
 }
 

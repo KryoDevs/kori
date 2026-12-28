@@ -161,6 +161,13 @@ vías nativas:
 
 ## 3. Orden sugerido (sprints)
 
+**Estado de ejecución (28-dic-2026):** Sprint 1 (E-001 foco en Rechazar,
+E-002 rotación de bitácora con empalme verificable, E-003 token no-ASCII →
+403 limpio, E-004 fsync) y M2 (`almacen.py` + migración de `kori`,
+`espacio.py`, `conectores.py`, `actualizaciones.py`) **implementados**.
+`historial_chat.py` conserva su semántica propia de respaldo (se evalúa
+migrarlo en M3).
+
 | Sprint | Contenido | Por qué ese orden |
 | --- | --- | --- |
 | 1 | Deuda de la auditoría: E-001 (foco en Rechazar), E-002 (rotación bitácora), E-003 (token no-ASCII), E-004 (`fsync`) | Barato, cierra riesgos conocidos antes de mover estructura |

@@ -17,6 +17,12 @@ from pathlib import Path
 _LOCK = threading.RLock()
 _REDACTAR = {"api_key", "clave", "password", "secret", "token", "authorization", "contenido", "texto",
              "texto_original", "texto_nuevo", "consulta", "prompt", "comando", "command", "evidencias", "brief"}
+# Rotación del archivo activo: al superar este tamaño, el historial pasa a un
+# archivo con fecha (verificable por sí solo) y la cadena continúa desde cero;
+# la primera entrada nueva documenta el empalme (hash final de la cadena rotada).
+# Evita que verificar(), que lee el archivo completo en cada registro, encarezca
+# cada escritura con el paso del tiempo. Los archivos rotados se conservan todos.
+_LIMITE_BYTES = 5 * 1024 * 1024
 
 
 def _huella(texto: str) -> str:
@@ -78,6 +84,15 @@ def registrar(ruta, accion, detalles=None):
         estado = verificar(archivo)
         if not estado["valida"]:
             raise OSError("La bitácora no supera la verificación; no se registra ni ejecuta la acción.")
+        rotacion = None
+        if (archivo.exists() and archivo.stat().st_size >= _LIMITE_BYTES
+                and estado["eventos"] > 0):
+            destino = archivo.with_name(
+                f"{archivo.stem}-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')}{archivo.suffix}")
+            os.replace(archivo, destino)
+            rotacion = {"archivo": destino.name, "eventos": estado["eventos"],
+                        "ultimo_hash_anterior": estado["ultimo_hash"]}
+            estado = {"valida": True, "eventos": 0, "ultimo_hash": "", "error": ""}
         entrada = {
             "secuencia": estado["eventos"] + 1,
             "utc": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
@@ -85,6 +100,8 @@ def registrar(ruta, accion, detalles=None):
             "detalles": _seguro(detalles or {}),
             "previo": estado["ultimo_hash"],
         }
+        if rotacion:
+            entrada["rotacion"] = rotacion
         huella = _huella(_canonica(entrada))
         linea = _canonica({**entrada, "hash": huella}) + "\n"
         archivo.parent.mkdir(parents=True, exist_ok=True)
