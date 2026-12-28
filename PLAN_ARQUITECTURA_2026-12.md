@@ -173,7 +173,7 @@ Desarrollo, con aviso en el chat, toggle en Permisos y entrada
 `auto_aprobada` en bitácora; M7 `bitacora.resumen()`: agrega activa +
 rotaciones con rechazos/errores/auto-aprobaciones, expuesto en
 `GET /api/bitacora/resumen` y `python kori.py --bitacora-resumen`;
-pendiente la tarjeta en Diagnóstico, el endpoint ya existe) y **M3
+tarjeta con los agregados en el diálogo Diagnóstico, consulta a mano) y **M3
 completo en 4 pasos** (kori.py: 7192 → 5710 líneas): 1) `configuracion.py`
 (CONFIG_BASE, mezclar, preferencias de respuesta; reexport por identidad),
 2) `promptr.py` (`prompt_sistema` con inyección de dependencias), 3)
@@ -181,7 +181,12 @@ completo en 4 pasos** (kori.py: 7192 → 5710 líneas): 1) `configuracion.py`
 ejecutar_herramienta con guardas y telemetría inyectadas), 4)
 `servidor_http.py` (CuerpoGrande + Manejador, 265 referencias resueltas a
 `kori.X` en tiempo de llamada; `import kori` y `python kori.py` intactos
-con guard `sys.modules` en `__main__`). Además el **actualizador consultó
+con guard `sys.modules` en `__main__`). **Sprint 6: rollout Docker** (job `imagen` en el workflow de release:
+compila en cada etiqueta, humo del contenedor con la política remota y
+verificación del token de sesión, publica `Kori-imagen-docker-vX.Y.Z.tar.gz`
+como asset y la imagen en GHCR; `compose.yaml` acepta
+`KORI_IMAGEN=ghcr.io/kryodevs/kori:vX.Y.Z` para arrancar sin compilar).
+Además el **actualizador consultó
 en vivo**: el panel pide a GitHub Releases solo cuando la caché está vacía
 o vencida (>6 h), con guarda de 60 s y frescura visible
 (`consulta_edad_s`).

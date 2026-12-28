@@ -53,9 +53,36 @@ Todo el estado de Kori está en `./data` del anfitrión (volumen montado en
 parado. Las credenciales de Spotify sin keyring quedan en
 `data/conectores/spotify.json` (dentro de `data`).
 
+## Imagen publicada (sin compilar)
+
+Cada etiqueta `vX.Y.Z` publica la imagen de dos formas (workflow de release):
+
+- **GHCR**: `ghcr.io/kryodevs/kori:vX.Y.Z` y `ghcr.io/kryodevs/kori:latest`.
+  La primera publicación crea el paquete; ajusta su visibilidad a pública en
+  Settings → Packages si quieres hacer `docker pull` sin autenticarte.
+- **Asset de la release**: `Kori-imagen-docker-vX.Y.Z.tar.gz` (imagen guardada
+  con `docker save` y comprimida). Útil para servidores sin salida a ghcr.io:
+  descarga, `docker load -i Kori-imagen-docker-vX.Y.Z.tar.gz` y arranca.
+
+Para usar la imagen publicada en vez de compilar (`build: .` sigue disponible
+para desarrollo):
+
+```bash
+export KORI_IMAGEN=ghcr.io/kryodevs/kori:v1.0.7
+docker compose pull kori
+docker compose up -d          # sin --build: usa la imagen traída
+```
+
+El workflow de release ejecuta un humo del contenedor antes de publicar:
+arranca con la política remota (`KORI_PERMITIR_REMOTO=1` + clave de prueba),
+espera la interfaz y verifica que el HTML lleva el token de sesión
+(`kori-token`); si falla, la imagen no se publica.
+
 ## Verificación
 
 - Estructural: `python -m unittest tests.test_docker` (valida Dockerfile,
-  compose y `.dockerignore`).
+  compose, `.dockerignore` y el job de release que publica la imagen).
 - CI: cada PR compila la imagen (`docker build`) y valida `compose.yaml`
   (`docker compose config`).
+- Release: en cada etiqueta, el job `imagen` compila, ejecuta el humo del
+  contenedor y publica el asset tar.gz y la imagen en GHCR.

@@ -6,7 +6,10 @@
 services:
   kori:
     build: .
-    image: kryodevs/kori:local
+    # Por defecto compila localmente (kryodevs/kori:local). Para usar la imagen
+    # publicada: KORI_IMAGEN=ghcr.io/kryodevs/kori:vX.Y.Z docker compose pull
+    # y luego up -d (sin --build). Ver DOCKER.md, sección «Imagen publicada».
+    image: ${KORI_IMAGEN:-kryodevs/kori:local}
     container_name: kori
     ports:
       - "8765:8765"   # interfaz web

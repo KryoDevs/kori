@@ -93,6 +93,9 @@ w.fetch = async (url, opts = {}) => {
     return respuesta({ activa: activo, conversaciones: items, retencion: 30 });
   }
   if (url === '/api/bitacora') return respuesta({ verificacion: { valida: true, eventos: 0 }, eventos: [] });
+  if (url === '/api/bitacora/resumen') return respuesta({ total: 12, archivos: 1, danados: 0,
+    por_accion: { leer_archivo: 5, ejecutar_comando: 4 }, rechazos: 1, errores: 0, auto_aprobadas: 2,
+    primera: '2026-12-27T10:00:00', ultima: '2026-12-27T12:30:00' });
   if (url === '/api/chat') {
     if (falloChat) throw new TypeError('conexión de prueba interrumpida');
     return respuesta({});
@@ -158,6 +161,15 @@ const tick = (n = 2) => new Promise((resolve) => setTimeout(resolve, n * 25));
   assert($('equipoResultados').textContent.includes('2.0 GiB disponibles de 4.0 GiB'));
   assert($('equipoEstado').textContent.includes('No revisa archivos'));
   assert.equal($('btnEstadoEquipo').disabled, false);
+  $('btnBitacoraResumen').click(); await tick();
+  const resumenTxt = $('bitacoraResumen').textContent;
+  assert(resumenTxt.includes('12 en 1 archivo'), resumenTxt);
+  assert(resumenTxt.includes('2026-12-27T10:00:00'));
+  assert(resumenTxt.includes('leer_archivo ×5'));
+  assert(resumenTxt.includes('2 comando(s) aprobado(s) sin ficha'));
+  assert(resumenTxt.includes('1 herramienta(s) que Kryo decidió no ejecutar'));
+  assert(resumenTxt.includes('Sin registros dañados'));
+  assert.equal($('btnBitacoraResumen').disabled, false);
   $('btnCopiarDiagnostico').click(); await tick();
   assert(diagnosticoCopiado.includes('"clave_configurada": true'));
   assert(!diagnosticoCopiado.includes('/ruta/privada'));

@@ -2079,6 +2079,45 @@ function detenerMonitoreoEquipo() {
   $('equipoEnVivo').checked = false;
 }
 $('dlgDiagnostico').addEventListener('close', detenerMonitoreoEquipo);
+
+/* Resumen de la bitácora en Diagnóstico (M7): agregados locales, sin contenidos. */
+$('btnBitacoraResumen').addEventListener('click', async () => {
+  const boton = $('btnBitacoraResumen');
+  const aviso = $('bitacoraResumenEstado');
+  boton.disabled = true;
+  aviso.textContent = 'Consultando la bitácora local…';
+  try {
+    const r = await api('/api/bitacora/resumen');
+    const d = { total: 0, archivos: 0, rechazos: 0, errores: 0, auto_aprobadas: 0, danados: 0,
+                por_accion: {}, primera: '', ultima: '', ...r };
+    const fila = (tipo, titulo, detalle) => el('li', { class: `diagnostico-item ${tipo}` },
+      el('span', { class: 'diag-icono', 'aria-hidden': 'true', text: tipo === 'ok' ? '✓' : tipo === 'error' ? '!' : '·' }),
+      el('div', {}, el('strong', { text: titulo }), el('span', { text: detalle })));
+    const filas = [
+      fila('ok', 'Eventos registrados', d.total
+        ? `${d.total} en ${d.archivos} archivo(s). Primera actividad: ${d.primera || '—'} UTC; última: ${d.ultima || '—'} UTC.`
+        : 'Sin registros todavía: la bitácora se llena al usar herramientas.'),
+      fila(d.rechazos ? 'aviso' : 'ok', 'Permisos rechazados',
+        `${d.rechazos} herramienta(s) que Kryo decidió no ejecutar.`),
+      fila(d.errores ? 'aviso' : 'ok', 'Errores de herramientas',
+        `${d.errores} falla(s) registrada(s) al ejecutar acciones.`),
+      fila('ok', 'Auto-aprobaciones bajo riesgo',
+        `${d.auto_aprobadas} comando(s) aprobado(s) sin ficha, con la opción activa y sin riesgos reconocidos.`),
+    ];
+    const frecuentes = Object.entries(d.por_accion || {}).sort((a, b) => b[1] - a[1]).slice(0, 3)
+      .map(([nombre, veces]) => `${nombre} ×${veces}`).join(', ');
+    if (frecuentes) filas.push(fila('neutro', 'Acciones más frecuentes', frecuentes));
+    filas.push(d.danados
+      ? fila('error', 'Cadena verificable', `${d.danados} registro(s) dañado(s): la secuencia SHA-256 no cierra. Revisa data/bitacora.jsonl antes de confiar en el historial.`)
+      : fila('ok', 'Cadena verificable', 'Sin registros dañados: la secuencia SHA-256 cierra correctamente.'));
+    $('bitacoraResumen').replaceChildren(...filas);
+    aviso.textContent = 'Resumen actualizado; se consulta a mano, no en vivo.';
+  } catch (e) {
+    aviso.textContent = `No se pudo leer el resumen: ${e.message}`;
+  } finally {
+    boton.disabled = false;
+  }
+});
 $('equipoEnVivo').addEventListener('change', () => {
   equipoRevision++;
   clearTimeout(equipoTemporizador);
