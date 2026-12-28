@@ -149,14 +149,30 @@ def _crear_en_windows(args, cwd, memoria_mb, cpu_s, timeout):
     import ctypes.wintypes as wt
     import msvcrt
 
+    class SA_ESTRUCTURA(ctypes.Structure):
+        _fields_ = [("nLength", wt.DWORD), ("lpSecurityDescriptor", wt.LPVOID),
+                    ("bInheritHandle", wt.BOOL)]
+    class INFO_ARRANQUE(ctypes.Structure):
+        _fields_ = [("cb", wt.DWORD), ("lpReservado", wt.LPWSTR), ("lpEscritorio", wt.LPWSTR),
+                    ("lpTitulo", wt.LPWSTR), ("x", wt.DWORD), ("y", wt.DWORD),
+                    ("ancho", wt.DWORD), ("alto", wt.DWORD), ("chars_x", wt.DWORD),
+                    ("chars_y", wt.DWORD), ("atributos", wt.DWORD), ("banderas", wt.DWORD),
+                    ("mostrar", wt.WORD), ("reservado2", wt.WORD),
+                    ("reservado_ptr", ctypes.c_void_p), ("entrada_std", wt.HANDLE),
+                    ("salida_std", wt.HANDLE), ("error_std", wt.HANDLE)]
+    class INFO_PROCESO(ctypes.Structure):
+        _fields_ = [("hProceso", wt.HANDLE), ("hHilo", wt.HANDLE),
+                    ("pid", wt.DWORD), ("tid", wt.DWORD)]
+
     kernel32 = ctypes.windll.kernel32
     avisos = []
-    sa = wt.SECURITY_ATTRIBUTES()
+    sa = SA_ESTRUCTURA()
+    sa.nLength = ctypes.sizeof(sa)
     sa.bInheritHandle = True
-    si = wt.STARTUPINFOW()
+    si = INFO_ARRANQUE()
     si.cb = ctypes.sizeof(si)
     si.dwFlags = 0x100  # STARTF_USESTDHANDLES
-    pi = wt.PROCESS_INFORMATION()
+    pi = INFO_PROCESO()
 
     def tuberia():
         lectura = wt.HANDLE()
@@ -170,9 +186,9 @@ def _crear_en_windows(args, cwd, memoria_mb, cpu_s, timeout):
     lectura_out, escritura_out = tuberia()
     lectura_err, escritura_err = tuberia()
     nulo = kernel32.CreateFileW("NUL", 0x80000000, 3, ctypes.byref(sa), 3, 0, None)
-    si.hStdInput = wt.HANDLE(nulo)
-    si.hStdOutput = wt.HANDLE(escritura_out)
-    si.hStdError = wt.HANDLE(escritura_err)
+    si.entrada_std = wt.HANDLE(nulo)
+    si.salida_std = wt.HANDLE(escritura_out)
+    si.error_std = wt.HANDLE(escritura_err)
 
     job = kernel32.CreateJobObjectW(None, None)
     if job:
@@ -228,7 +244,7 @@ def _crear_en_windows(args, cwd, memoria_mb, cpu_s, timeout):
 
     fd_out = msvcrt.open_osfhandle(lectura_out, os.O_RDONLY)
     fd_err = msvcrt.open_osfhandle(lectura_err, os.O_RDONLY)
-    return ({"handle": int(pi.hProcess), "pid": pi.dwProcessId, "job": int(job) if job else None,
+    return ({"handle": int(pi.hProceso), "pid": pi.pid, "job": int(job) if job else None,
              "fd_out": fd_out, "fd_err": fd_err}, avisos)
 
 
