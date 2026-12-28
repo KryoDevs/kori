@@ -2602,9 +2602,63 @@ async function abrirAjustes(foco) {
   cargarSkills();
   cargarObsidian();
   cargarActualizaciones();
+  cargarMcp();
   await cargarModelos(true);
   if (foco) $(foco)?.focus();
 }
+
+/* ------------------------------------------------------------ Servidores MCP (M4) */
+async function cargarMcp() {
+  const lista = $('mcpServidores');
+  const aviso = $('mcpAvisos');
+  const fila = (tipo, titulo, detalle, accion) => {
+    const li = el('li', { class: `diagnostico-item ${tipo}` },
+      el('span', { class: 'diag-icono', 'aria-hidden': 'true', text: tipo === 'ok' ? '✓' : tipo === 'error' ? '!' : '·' }),
+      el('div', {}, el('strong', { text: titulo }), el('span', { text: detalle })));
+    if (accion) li.append(el('button', { class: 'btn linea', type: 'button', text: accion.texto,
+      'aria-label': accion.etiqueta, onclick: accion.ejecutar }));
+    return li;
+  };
+  try {
+    const r = await api('/api/mcp');
+    lista.replaceChildren(...r.servidores.map((s) => s.conectado
+      ? fila('ok', `${s.nombre} · ${s.herramientas.length} herramienta(s)`,
+          `Comando declarado: ${s.comando} ${s.argumentos.join(' ')} → ${s.herramientas.map((h) => h.nombre).join(', ') || 'sin herramientas'}`,
+          { texto: 'Desconectar', etiqueta: `Desconectar el servidor MCP ${s.nombre}`,
+            ejecutar: async () => { await mcpAccion('desconectar', s.nombre); } })
+      : fila('error', `${s.nombre} · sin conexión`,
+          s.error ? `Comando declarado: ${s.comando} ${s.argumentos.join(' ')}. Último error: ${s.error}`
+            : `Comando declarado: ${s.comando} ${s.argumentos.join(' ')}. Sin conectar.`,
+          { texto: 'Conectar', etiqueta: `Conectar el servidor MCP ${s.nombre}`,
+            ejecutar: async () => { await mcpAccion('conectar', s.nombre); } })));
+    aviso.textContent = (r.avisos || []).join(' ') || (r.herramientas
+      ? `${r.herramientas} herramienta(s) MCP disponibles para el chat (perfil Desarrollo, siempre con confirmación).`
+      : 'Sin servidores MCP: añádelos a data/mcp_servidores.json y pulsa Recargar.');
+  } catch (e) {
+    lista.replaceChildren(fila('error', 'No se pudo consultar /api/mcp', e.message));
+    aviso.textContent = '';
+  }
+}
+async function mcpAccion(accion, servidor) {
+  const estado = $('mcpEstado');
+  estado.textContent = accion === 'conectar' ? `Conectando ${servidor}…` : `Desconectando ${servidor}…`;
+  try {
+    await api('/api/mcp', { accion, servidor });
+    await cargarMcp();
+    estado.textContent = 'Listo.';
+  } catch (e) {
+    estado.textContent = `No se pudo ${accion === 'conectar' ? 'conectar' : 'desconectar'}: ${e.message}`;
+    await cargarMcp();
+  }
+}
+$('btnMcpRecargar').addEventListener('click', async () => {
+  $('mcpEstado').textContent = 'Recargando la lista de servidores…';
+  try {
+    await api('/api/mcp', { accion: 'recargar' });
+  } catch (e) { /* el estado visible lo pinta cargarMcp */ }
+  await cargarMcp();
+  $('mcpEstado').textContent = '';
+});
 $('btnAjustes').addEventListener('click', () => abrirAjustes());
 $('btnCerrarAjustes').addEventListener('click', () => $('dlgAjustes').close());
 

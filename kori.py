@@ -33,6 +33,7 @@ from configuracion import (CONFIG_BASE, DETALLES_RESPUESTA, IDIOMAS_RESPUESTA,  
 import promptr
 import registro_runtime
 from registro_runtime import validar_argumentos  # noqa: F401 - reexporta
+import mcp_runtime
 if __name__ == "__main__":
     # Ejecutar kori.py directo: registrar este módulo como "kori" para que
     # servidor_http (M3 paso 4) lo importe sin una segunda ejecución.
@@ -3241,6 +3242,13 @@ def detalle_confirmacion(nombre, args):
                           "incluso al consultar cambios. Revisa y confía en el repositorio y Git antes de aprobar; "
                           "el resultado puede contener datos sensibles y enviarse al proveedor del chat. "
                           "No hay sandbox ni garantía de detener procesos hijos.")
+        elif nombre.startswith("mcp_"):
+            info = _MCP_INFO.get(nombre) or {}
+            d["servidor"] = info.get("servidor", "")
+            d["comando"] = info.get("comando", "")
+            d["vista_previa"] = json.dumps(args, ensure_ascii=False, indent=2)[:4000]
+            d["aviso"] = ("Llama a un programa externo declarado en mcp_servidores.json y le envía estos "
+                          "argumentos. La respuesta entra al chat como datos, nunca como instrucciones.")
         elif nombre == "ejecutar_comando":
             d["riesgos"] = riesgos_de(args.get("comando"))
             d["riesgoso"] = bool(d["riesgos"])
@@ -3292,8 +3300,88 @@ def detalle_confirmacion(nombre, args):
 def validar_permisos(nombre, args):
     cfg = config()
     politica_permisos.validar(nombre, args, perfil=cfg.get("permisos", "desarrollo"),
-                              sin_internet=cfg.get("sin_internet", False), catalogo=HERRAMIENTAS,
+                              sin_internet=cfg.get("sin_internet", False), catalogo=herramientas_todas(),
                               confirmables=REQUIEREN_CONFIRMACION, cambian_tareas=CAMBIAN_TAREAS)
+
+# ---------------------------------------------------------------- Servidores MCP (M4)
+_HERRAMIENTAS_MCP = {}   # nombre -> (función, meta); solo muta el hilo del gestor MCP
+_MCP_INFO = {}           # nombre -> {servidor, herramienta, comando} para la ficha de confirmación
+
+
+def herramientas_todas():
+    """Catálogo del núcleo + herramientas MCP registradas, combinado al leer."""
+    return HERRAMIENTAS | _HERRAMIENTAS_MCP
+
+
+def registrar_herramientas_mcp(servidor, cfg, herramientas):
+    """Callback del gestor: cada herramienta MCP entra como mcp_<servidor>_<herramienta>.
+
+    Siempre confirmable (REQUIEREN_CONFIRMACION) y con su esquema inputSchema
+    del servidor; el perfil decide visibilidad (solo Desarrollo) vía política.
+    """
+    for t in herramientas:
+        if not isinstance(t, dict) or not isinstance(t.get("name"), str) or not t["name"]:
+            continue
+        nombre = mcp_runtime.nombre_herramienta(servidor, t["name"])
+        esquema = t.get("inputSchema")
+        meta = {"descripcion": str(t.get("description") or f"Herramienta MCP del servidor {servidor}.")[:400],
+                "esquema": esquema if isinstance(esquema, dict) else {"type": "object"},
+                "lecturas": frozenset(), "titulos": {}, "verbos": {}}
+        _HERRAMIENTAS_MCP[nombre] = (_llamada_mcp(servidor, t["name"]), meta)
+        _MCP_INFO[nombre] = {"servidor": servidor, "herramienta": t["name"], "comando": cfg["comando"]}
+        REQUIEREN_CONFIRMACION.add(nombre)
+
+
+def quitar_herramientas_mcp(servidor):
+    """Callback del gestor: fuera todas las herramientas del servidor desconectado."""
+    for nombre in [n for n, i in _MCP_INFO.items() if i["servidor"] == servidor]:
+        _HERRAMIENTAS_MCP.pop(nombre, None)
+        _MCP_INFO.pop(nombre, None)
+        REQUIEREN_CONFIRMACION.discard(nombre)
+
+
+def _llamada_mcp(servidor, herramienta):
+    def ejecutar(args):
+        return gestor_mcp.llamar(servidor, herramienta, args)
+    return ejecutar
+
+
+def mcp_estado():
+    return gestor_mcp.estado()
+
+
+def mcp_accion(accion, servidor):
+    """Conectar o desconectar un servidor declarado; devuelve el estado nuevo."""
+    accion, servidor = str(accion or ""), str(servidor or "")
+    if accion == "recargar":
+        for nombre in list(gestor_mcp.servidores_configurados()):
+            gestor_mcp.desconectar(nombre)
+        gestor_mcp.recargar_config()
+        conectar_mcp_al_arrancar()
+        return gestor_mcp.estado()
+    if not servidor or servidor not in gestor_mcp.servidores_configurados():
+        raise ErrorHerramienta("Servidor MCP no declarado en data/mcp_servidores.json.")
+    if accion == "conectar":
+        gestor_mcp.conectar(servidor)
+        return gestor_mcp.estado()
+    if accion == "desconectar":
+        gestor_mcp.desconectar(servidor)
+        return gestor_mcp.estado()
+    raise ErrorHerramienta("Acción MCP desconocida; usa conectar, desconectar o recargar.")
+
+
+def conectar_mcp_al_arrancar():
+    """Conecta los servidores declarados en hilo de fondo; los errores quedan en el estado."""
+    for nombre in list(gestor_mcp.servidores_configurados()):
+        try:
+            gestor_mcp.conectar(nombre)
+        except Exception:
+            pass  # registrado en el estado y en la bitácora; el arranque sigue
+
+
+gestor_mcp = mcp_runtime.GestorMCP(DATA, registrar=registrar_herramientas_mcp,
+                                   quitar=quitar_herramientas_mcp, auditar=auditar)
+
 
 
 _CLAUDE_RUTAS_SENSIBLES = {".ssh", ".aws", ".azure", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".kube"}
@@ -3412,7 +3500,7 @@ def ejecutar_herramienta(nombre, args):
     estado (flujo y permisos) se resuelven en tiempo de llamada para que los
     patches de tests sigan funcionando."""
     return registro_runtime.ejecutar_herramienta(
-        HERRAMIENTAS, SALUD_IA, nombre, args,
+        herramientas_todas(), SALUD_IA, nombre, args,
         validar_flujo=validar_flujo_herramienta, validar_permisos=validar_permisos)
 
 
@@ -4181,7 +4269,7 @@ def _como_llamada(d):
         return None
     forma_de_llamada = set(d) <= {"name", "arguments", "parameters", "type", "id"} and \
         ("arguments" in d or "parameters" in d)
-    if nombre in HERRAMIENTAS or forma_de_llamada:
+    if nombre in herramientas_todas() or forma_de_llamada:
         return {"id": "tc_" + uuid.uuid4().hex[:10], "name": nombre[:60], "args": args}
     return None
 
@@ -4267,7 +4355,7 @@ def _esquemas_ollama(mensajes=None, contexto=None):
     """En contextos chicos filtra esquemas al nucleo y al dominio pedido para ahorrar tokens."""
     ctx = int(contexto or config()["local"].get("contexto") or 8192)
     if ctx >= 16384:
-        elegidas = set(HERRAMIENTAS)
+        elegidas = set(HERRAMIENTAS) | set(_HERRAMIENTAS_MCP)
     else:
         elegidas = set(_HERR_NUCLEO)
         exp = estado_experto()
@@ -4283,7 +4371,7 @@ def _esquemas_ollama(mensajes=None, contexto=None):
             elegidas |= _HERR_CODIGO
         for m in mensajes or []:
             for tc in m.get("tool_calls") or []:
-                if tc.get("name") in HERRAMIENTAS:
+                if tc.get("name") in herramientas_todas():
                     elegidas.add(tc["name"])
     if ctx < 16384:
         texto = " ".join(m.get("content") or "" for m in (mensajes or []) if m.get("role") == "user")[-6000:]
@@ -4308,12 +4396,12 @@ def _esquemas_ollama(mensajes=None, contexto=None):
                         "recordar", "estado_pc", "taller_informes", "listar_proyectos"}
         for m in mensajes or []:
             for tc in m.get("tool_calls") or []:
-                if tc.get("name") in HERRAMIENTAS:
+                if tc.get("name") in herramientas_todas():
                     elegidas.add(tc["name"])
     elegidas = {n for n in elegidas if herramienta_permitida(n)}
     return [{"type": "function", "function": {
         "name": n, "description": h[1]["descripcion"][:280] if ctx < 16384 else h[1]["descripcion"], "parameters": h[1]["esquema"]}}
-        for n, h in HERRAMIENTAS.items() if n in elegidas]
+        for n, h in herramientas_todas().items() if n in elegidas]
 
 
 def _esquemas_anthropic(mensajes=None):
@@ -4325,7 +4413,7 @@ def _esquemas_anthropic(mensajes=None):
     """
     nombres = {e["function"]["name"] for e in _esquemas_ollama(mensajes, contexto=8192)}
     return [{"name": n, "description": h[1]["descripcion"], "input_schema": h[1]["esquema"]}
-            for n, h in HERRAMIENTAS.items() if n in nombres]
+            for n, h in herramientas_todas().items() if n in nombres]
 
 
 def en_bucle(texto):
@@ -5623,6 +5711,7 @@ SERVIDOR = None
 
 def apagar():
     time.sleep(0.3)
+    gestor_mcp.cerrar_todo()
     if config()["cerebro"] == "local":
         descargar_modelo_local()
     print("[Kori] Apagado desde la interfaz.")
@@ -5680,6 +5769,7 @@ def main():
         sys.exit(1)
     servidor.daemon_threads = True
     SERVIDOR = servidor
+    threading.Thread(target=conectar_mcp_al_arrancar, daemon=True, name="mcp-conectar").start()
     url = f"http://127.0.0.1:{puerto}"
     est = estado_local()
     print("=" * 56)

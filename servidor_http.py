@@ -325,6 +325,8 @@ class Manejador(BaseHTTPRequestHandler):
             self._json(200, diagnostico_sistema.resumen(kori.ram_bytes))
         elif ruta == "/api/bitacora/resumen":
             self._json(200, bitacora.resumen(kori.ruta_bitacora()))
+        elif ruta == "/api/mcp":
+            self._json(200, kori.mcp_estado())
         elif ruta == "/api/actualizacion":
             cfg = kori.config()
             apagado = bool(cfg.get("sin_internet")) or not cfg.get("verificar_actualizacion", True)
@@ -608,6 +610,8 @@ class Manejador(BaseHTTPRequestHandler):
                 actual["skills_off"] = sorted(off)
                 kori.guardar_json("config.json", actual)
                 self._json(200, {"ok": True})
+            elif ruta == "/api/mcp":
+                self._json(200, kori.mcp_accion(d.get("accion"), d.get("servidor")))
             elif ruta == "/api/perfil":
                 texto = str(d.get("texto") or "")
                 if len(texto) > 6000:

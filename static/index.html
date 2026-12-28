@@ -476,6 +476,15 @@
       <h3 id="ajT4">Datos</h3>
       <p class="ayuda">Tareas, notas, memoria y respaldos viven en <code id="rutaDatos"></code></p>
     </section>
+
+    <section aria-labelledby="ajMcpTitulo">
+      <h3 id="ajMcpTitulo">Servidores MCP (herramientas externas)</h3>
+      <p class="ayuda">Programas locales declarados en <code>data/mcp_servidores.json</code> que exponen herramientas con el estándar MCP. Se ejecutan en este equipo, sin shell; cada llamada pide confirmación y queda en la bitácora. Solo el perfil Desarrollo los ve; funcionan también en modo Sin internet (no abren red).</p>
+      <ul id="mcpServidores" class="diagnostico-lista"></ul>
+      <p class="ayuda" id="mcpAvisos" role="status" aria-live="polite"></p>
+      <div class="acciones"><p class="aj-carga" id="mcpEstado" role="status" aria-live="polite"></p><span class="espacio"></span>
+        <button class="btn linea" type="button" id="btnMcpRecargar">Recargar y conectar</button></div>
+    </section>
   </div>
 </dialog>
 

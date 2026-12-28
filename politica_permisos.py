@@ -45,6 +45,10 @@ def validar(nombre, args, *, perfil, sin_internet, catalogo, confirmables, cambi
     mutacion = nombre in confirmables or nombre in cambian_tareas or nombre == 'guardar_nota'
     if nombre in ESPECS:
         mutacion = requiere_confirmacion(nombre, args, confirmables)
+    if nombre.startswith('mcp_'):
+        if perfil != 'desarrollo':
+            raise ErrorHerramienta('Las herramientas MCP solo están disponibles en el perfil Desarrollo.')
+        return
     if perfil == 'lectura' and nombre == 'probar_http' and (http_mutante(args) or args.get('permitir_local')):
         raise ErrorHerramienta('Solo lectura: petición HTTP mutante o privada bloqueada.')
     if perfil == 'lectura' and (mutacion or nombre in {'ejecutar_comando', 'abrir'}):
