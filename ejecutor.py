@@ -188,6 +188,7 @@ def _crear_en_windows(args, cwd, memoria_mb, cpu_s, timeout):
     nulo = kernel32.CreateFileW("NUL", 0x80000000, 3, ctypes.byref(sa), 3, 0, None)
     if not nulo:
         raise OSError("No se pudo abrir NUL para la entrada estándar.")
+    si.banderas |= 0x100  # STARTF_USESTDHANDLES: el hijo USA nuestras tuberías
     si.entrada_std = wt.HANDLE(nulo)
     si.salida_std = wt.HANDLE(escritura_out)
     si.error_std = wt.HANDLE(escritura_err)
@@ -209,7 +210,7 @@ def _crear_en_windows(args, cwd, memoria_mb, cpu_s, timeout):
 
         memoria = memoria_mb * 1024 * 1024
         limites = LimitesExtendidos()
-        limites.basicos.banderas = (0x2000 | 0x100 | 0x200 | 0x8 | 0x40)  # KILL_ON_CLOSE | PROC_MEM | JOB_MEM | ACTIVE_PROCESS | JOB_TIME
+        limites.basicos.banderas = (0x2000 | 0x100 | 0x200 | 0x8 | 0x4)  # KILL_ON_CLOSE | PROC_MEM | JOB_MEM | ACTIVE_PROCESS | JOB_TIME
         limites.basicos.tengo_trabajo = int((cpu_s if cpu_s else max(10, timeout * 0.9)) * 10_000_000)
         limites.basicos.procesos_activos = 64
         limites.memoria_proceso = memoria
