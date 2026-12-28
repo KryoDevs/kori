@@ -185,7 +185,13 @@ con guard `sys.modules` en `__main__`). **Sprint 6: rollout Docker** (job `image
 compila en cada etiqueta, humo del contenedor con la política remota y
 verificación del token de sesión, publica `Kori-imagen-docker-vX.Y.Z.tar.gz`
 como asset y la imagen en GHCR; `compose.yaml` acepta
-`KORI_IMAGEN=ghcr.io/kryodevs/kori:vX.Y.Z` para arrancar sin compilar).
+`KORI_IMAGEN=ghcr.io/kryodevs/kori:vX.Y.Z` para arrancar sin compilar). **Sprint 7 · M4
+completo**: diseño y PoC del cliente MCP stdio (`mcp_cliente.py` sin
+dependencias, timeout por petición que mata al hijo colgado) + integración al
+catálogo (`mcp_runtime.py`, `data/mcp_servidores.json` validado sin bloquear el
+arranque, herramientas `mcp_<servidor>_<herramienta>` siempre confirmables,
+solo perfil Desarrollo, respuestas truncadas como datos, ficha con servidor y
+comando, `/api/mcp` y sección en Ajustes).
 Además el **actualizador consultó
 en vivo**: el panel pide a GitHub Releases solo cuando la caché está vacía
 o vencida (>6 h), con guarda de 60 s y frescura visible

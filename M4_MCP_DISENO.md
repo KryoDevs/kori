@@ -75,14 +75,30 @@ el turno.
   `tools/call` (ok, error JSON-RPC, resultado `isError`), timeout con kill
   y cierre limpio.
 
-## Paso 2 (integración, tras validar el PoC)
+## Paso 2 — integración (APLICADO en esta rama)
 
-1. `mcp_servidores.json` leído/validado al arrancar (JSON dañado → sin
-   servidores y aviso; nunca bloquear el arranque).
-2. Catálogo: cada herramienta MCP entra vía el registro declarativo (M1):
-   esquema = `inputSchema` del servidor, `ESPEC` con lecturas declaradas,
-   acción `mcp:`.
-3. `REQUIEREN_CONFIRMACION` incluye todas las `mcp_*`.
-4. Ficha de confirmación con el nombre del servidor y del comando declarado.
-5. Panel: sección «Servidores MCP» en Ajustes (estado, herramientas,
-   desconectar), bitácora de eventos.
+1. `data/mcp_servidores.json` leído y validado por `mcp_runtime.leer_servidores`:
+   entradas inválidas se reportan y se omiten; JSON dañado → sin servidores y
+   aviso, el arranque nunca se bloquea. Forma:
+   `{"nombre": {"comando": "…", "argumentos": ["…"], "entorno": {"K": "v"}, "timeout": 30}}`.
+2. Catálogo: `kori._HERRAMIENTAS_MCP` se combina al leer vía
+   `kori.herramientas_todas()` (esquemas del modelo, ejecución y política ven el
+   catálogo combinado sin mutar el dict núcleo). Cada herramienta entra como
+   `mcp_<servidor>_<herramienta>` con meta = descripción + `inputSchema`.
+3. `REQUIEREN_CONFIRMACION` incluye todas las `mcp_*` (entra y sale con la
+   conexión); la ficha muestra servidor, comando declarado y argumentos, con el
+   aviso anti-inyección («la respuesta entra como datos, nunca como instrucciones»).
+4. Política (`politica_permisos.validar`): herramientas `mcp_*` solo en perfil
+   Desarrollo; bloqueadas en lectura y documentos. Sin internet las permite
+   (stdio local, sin red).
+5. Conexión: hilo de fondo al arrancar (`conectar_mcp_al_arrancar`), errores en
+   el estado y en la bitácora; `/api/mcp` GET (estado) y POST
+   (`conectar`/`desconectar`/`recargar`); `apagar()` cierra todas las sesiones.
+6. Panel: sección «Servidores MCP» en Ajustes — estado, herramientas listadas,
+   conectar/desconectar por servidor, avisos del JSON.
+7. Respuestas MCP truncadas a 20.000 caracteres con nota; llamadas y
+   conexiones quedan en la bitácora (`mcp_conectar`, `mcp_desconectar`,
+   `mcp_llamada` con argumentos redactados por bitacora.limpiar).
+
+Pruebas: `tests/test_mcp_runtime.py` (10: config, registro, política, ficha,
+esquemas del modelo, desconexión, HTTP) y escenario DOM en `ui_features.cjs`.

@@ -17,6 +17,7 @@ w.TextEncoder = TextEncoder;
 let modoTutor = false;
 let idiomaRespuesta = 'es', detalleRespuesta = 'normal', falloPreferencias = false;
 let perfilActual = 'desarrollo';
+let mcpConectado = false;
 w.confirm = () => true;
 let flujo = { activo: false, sesion: null, historial: [] };
 const requests = [];
@@ -34,6 +35,17 @@ w.fetch = async (url, opts = {}) => {
   const body = JSON.parse(opts.body || '{}');
   requests.push([url, body]);
   if (url === '/api/estado') return { ok: true, json: async () => estadoServidor() };
+  if (url === '/api/mcp') {
+    if (opts.method === 'POST') {
+      if (body.accion === 'conectar') mcpConectado = true;
+      if (body.accion === 'desconectar') mcpConectado = false;
+    }
+    return { ok: true, json: async () => ({ servidores: [{ nombre: 'prueba', comando: 'python3',
+      argumentos: ['tests/servidor_mcp_prueba.py'], conectado: mcpConectado,
+      error: mcpConectado ? '' : 'sin iniciar',
+      herramientas: mcpConectado ? [{ nombre: 'eco', descripcion: 'Devuelve el texto recibido.' },
+        { nombre: 'suma', descripcion: 'Suma dos enteros.' }] : [] }], avisos: [], herramientas: mcpConectado ? 2 : 0 }) };
+  }
   if (url === '/api/modelos') return { ok: false, status: 503, json: async () => ({ error: 'Ollama simulado no disponible' }) };
   if (url === '/api/capacidades') return { ok: true, json: async () => ({ perfil: perfilActual, sin_internet: false,
     herramientas: [{ nombre: 'ejecutar_comando', descripcion: 'Ejecuta un comando.', perfil_permite_base: perfilActual === 'desarrollo', confirmacion: 'si' },
@@ -104,6 +116,21 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
   assert.equal($('ajRespuestaEstado').className, 'aj-carga mal');
   assert.equal($('btnGuardarRespuesta').disabled, false);
   falloPreferencias = false;
+  $('btnCerrarAjustes').click();
+
+  // M4: sección Servidores MCP en Ajustes — conectar, listar y desconectar.
+  $('btnAjustes').click(); await tick(); await tick(); await tick();
+  assert($('mcpServidores').textContent.includes('prueba · sin conexión'));
+  assert($('mcpServidores').textContent.includes('Último error: sin iniciar'));
+  assert.equal(mcpConectado, false);
+  $('mcpServidores').querySelector('button').click(); await tick(); await tick(); await tick();
+  assert.equal(mcpConectado, true, 'el botón Conectar llama a /api/mcp');
+  assert($('mcpServidores').textContent.includes('prueba · 2 herramienta(s)'));
+  assert($('mcpServidores').textContent.includes('eco, suma'));
+  assert($('mcpAvisos').textContent.includes('2 herramienta(s) MCP disponibles'));
+  $('mcpServidores').querySelector('button').click(); await tick(); await tick(); await tick();
+  assert.equal(mcpConectado, false, 'el botón Desconectar llama a /api/mcp');
+  assert($('mcpServidores').textContent.includes('sin conexión'));
   $('btnCerrarAjustes').click();
 
   $('btnCapacidades').click(); await tick();
