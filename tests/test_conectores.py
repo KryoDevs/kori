@@ -1,5 +1,7 @@
 """Pruebas del conector Spotify con transporte simulado (sin red)."""
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -15,10 +17,40 @@ class PruebasConectores(unittest.TestCase):
         self.datos = patch.object(kori, 'DATA', self.dir / 'data')
         self.datos.start()
         kori.preparar_datos()
+        # Hermeticidad: ninguna prueba lee ni escribe el keyring del sistema.
+        # En Windows el Administrador de credenciales persiste entre corridas y
+        # contaminó la CI (los tokens de una pasada se veían en la siguiente).
+        self.falso_keyring = types.SimpleNamespace(
+            get_password=lambda servicio, campo: None,
+            set_password=lambda servicio, campo, valor: None,
+            delete_password=lambda servicio, campo: None)
+        self._keyring_previo = sys.modules.get('keyring')
+        sys.modules['keyring'] = self.falso_keyring
+        self.claves = [patch.object(conectores, '_clave_segura', self._clave_segura_archivo),
+                       patch.object(conectores, '_clave_guardar', self._clave_guardar_archivo)]
+        for parche in self.claves:
+            parche.start()
 
     def tearDown(self):
+        for parche in reversed(self.claves):
+            parche.stop()
+        if self._keyring_previo is None:
+            sys.modules.pop('keyring', None)
+        else:
+            sys.modules['keyring'] = self._keyring_previo
         self.datos.stop()
         self.tmp.cleanup()
+
+    @staticmethod
+    def _clave_segura_archivo(datos, campo):
+        return str(conectores._leer(datos).get(campo) or "")
+
+    @staticmethod
+    def _clave_guardar_archivo(datos, campo, valor):
+        estructura = conectores._leer(datos)
+        estructura[campo] = valor
+        conectores._guardar(datos, estructura)
+        return False
 
     def test_cliente_id_validacion(self):
         with self.assertRaises(conectores.ErrorConector):
@@ -28,6 +60,15 @@ class PruebasConectores(unittest.TestCase):
         est = conectores.estado(kori.DATA)
         self.assertFalse(est['conectado'])
         self.assertTrue(est['cliente_id_registrado'])
+
+    def test_hermetico_sin_keyring_del_sistema(self):
+        """Regresión de CI: aunque el keyring del sistema tenga tokens viejos de otra
+        corrida, las pruebas solo ven su almacén de archivos aislado."""
+        self.falso_keyring.get_password = lambda servicio, campo: 'token-viejo'
+        conectores.guardar_cliente(kori.DATA, 'Abcdefgh12345678')
+        est = conectores.estado(kori.DATA)
+        self.assertFalse(est['conectado'])
+        self.assertFalse(est['sesion_valida'])
 
     def test_iniciar_sin_cliente_falla(self):
         with self.assertRaises(conectores.ErrorConector):

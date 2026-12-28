@@ -26,7 +26,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-import seguridad
+import almacen
 
 AUTORIZAR = "https://accounts.spotify.com/authorize"
 TOKEN = "https://accounts.spotify.com/api/token"
@@ -60,15 +60,12 @@ def _ruta(datos):
 
 
 def _leer(datos):
-    try:
-        valor = json.loads(_ruta(datos).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    valor = almacen.leer_json(_ruta(datos), {})
     return valor if isinstance(valor, dict) else {}
 
 
 def _guardar(datos, estructura):
-    seguridad.atomico(_ruta(datos), json.dumps(estructura, ensure_ascii=False, indent=2).encode("utf-8"))
+    almacen.guardar_json(_ruta(datos), estructura)
     return estructura
 
 
@@ -218,6 +215,12 @@ def _pagina_respuesta(sock, texto, codigo):
                  f"Content-Length: {len(cuerpo)}\r\nConnection: close\r\n\r\n".encode("ascii") + cuerpo)
 
 
+def _bind_host():
+    """Host de escucha del retorno de Spotify. 127.0.0.1 en uso normal; con
+    KORI_SPOTIFY_BIND=0.0.0.0 el proxy de Docker puede entregar el callback."""
+    return (os.environ.get("KORI_SPOTIFY_BIND") or "127.0.0.1").strip() or "127.0.0.1"
+
+
 def escuchar_respuesta(datos, segundos=180, url_autorizacion=None, abrir_navegador=None):
     """Flujo rápido de conexión: espera la redirección de Spotify en 127.0.0.1:8788 y canjea.
 
@@ -239,7 +242,7 @@ def escuchar_respuesta(datos, segundos=180, url_autorizacion=None, abrir_navegad
                 servidor.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         else:
             servidor.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        servidor.bind(("127.0.0.1", REDIRECCION_PUERTO))
+        servidor.bind((_bind_host(), REDIRECCION_PUERTO))
         servidor.listen(3)
         servidor.settimeout(segundos)
     except OSError as e:
@@ -473,3 +476,53 @@ def spotify_accion(datos, args):
         _reproducir(datos, "POST", "/me/player/queue?" + urllib.parse.urlencode({"uri": uri}))
         return "Pista agregada a la cola."
     raise ErrorConector(f"Acción de Spotify desconocida: {accion}.")
+
+
+# --------------------------------------------------------------- especificación
+# Fuente única de la herramienta: catálogo, política y etiquetas derivan de aquí (M1).
+ESPEC = {
+    "descripcion": (
+        "Conector de Spotify: 'estado', 'actual', 'cola' y 'buscar' son lecturas; 'play' (con uri opcional de "
+        "spotify:), 'pausa', 'siguiente', 'anterior' y 'encolar' controlan la reproducción y piden aprobación. "
+        "Para conectar: 'cliente' registra el Client ID, 'conectar' devuelve la URL de autorización y "
+        "'canjear' recibe la URL de retorno copiada del navegador. Si no está conectado, explica esos pasos "
+        "en vez de reintentar."
+    ),
+    "esquema": {
+        "type": "object",
+        "properties": {
+            "accion": {"type": "string", "enum": ["estado", "cliente", "conectar", "canjear", "desconectar",
+                                                  "actual", "cola", "buscar", "play", "pausa", "siguiente",
+                                                  "anterior", "encolar"]},
+            "cliente_id": {"type": "string"},
+            "url": {"type": "string"},
+            "consulta": {"type": "string"},
+            "uri": {"type": "string"},
+        },
+        "required": ["accion"],
+    },
+    "lecturas": frozenset({"estado", "actual", "cola", "buscar"}),
+    "sin_internet": True,   # todo el conector queda bloqueado en modo Sin internet
+    "titulos": {
+        "play": "Kori quiere controlar la reproducción de Spotify",
+        "pausa": "Kori quiere pausar la reproducción de Spotify",
+        "siguiente": "Kori quiere pasar a la siguiente canción de Spotify",
+        "anterior": "Kori quiere volver a la canción anterior de Spotify",
+        "encolar": "Kori quiere encolar una canción en Spotify",
+        "cliente": "Kori quiere registrar el Client ID de Spotify",
+        "conectar": "Kori quiere iniciar la conexión con Spotify",
+        "canjear": "Kori quiere completar la conexión con Spotify",
+        "desconectar": "Kori quiere desconectar Spotify",
+    },
+    "verbos": {
+        "play": "Reproducir",
+        "pausa": "Pausar",
+        "siguiente": "Siguiente",
+        "anterior": "Anterior",
+        "encolar": "Encolar",
+        "cliente": "Guardar Client ID",
+        "conectar": "Conectar",
+        "canjear": "Completar conexión",
+        "desconectar": "Desconectar",
+    },
+}

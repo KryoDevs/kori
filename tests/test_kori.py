@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import socket
 import shutil
 import subprocess
 import sys
@@ -1210,6 +1211,68 @@ class TestApiActualizacion(unittest.TestCase):
 
     def setUp(self):
         kori.guardar_json("config.json", dict(kori.CONFIG_BASE))
+
+    def test_auto_aprobacion_y_resumen_de_bitacora(self):
+        # M6: la decisión depende de config + perfil + riesgos del comando.
+        kori.guardar_json("config.json", dict(kori.CONFIG_BASE))
+        self.assertFalse(kori.auto_aprobable("ejecutar_comando", {"comando": "node server.js"}))
+        cfg = dict(kori.CONFIG_BASE)
+        cfg["auto_aprobar_bajo_riesgo"] = True
+        kori.guardar_json("config.json", cfg)
+        self.assertTrue(kori.auto_aprobable("ejecutar_comando", {"comando": "node server.js"}))
+        self.assertFalse(kori.auto_aprobable("ejecutar_comando", {"comando": "rm -rf documentos"}))
+        self.assertFalse(kori.auto_aprobable("escribir_archivo", {}))
+        cfg["permisos"] = "lectura"
+        kori.guardar_json("config.json", cfg)
+        self.assertFalse(kori.auto_aprobable("ejecutar_comando", {"comando": "node server.js"}))
+        kori.guardar_json("config.json", dict(kori.CONFIG_BASE))
+
+        # M7: el resumen responde por HTTP con las claves esperadas.
+        srv = self._servidor()
+        self.puerto = srv.server_address[1]
+        try:
+            with self._consulta(ruta="/api/bitacora/resumen") as resp:
+                datos = json.loads(resp.read().decode("utf-8"))
+            for clave in ("total", "archivos", "danados", "por_accion", "rechazos", "errores",
+                          "auto_aprobadas", "primera", "ultima"):
+                self.assertIn(clave, datos)
+            # La opción llega por /api/estado y /api/config la guarda (bool estricto).
+            with self._consulta(ruta="/api/estado") as resp:
+                estado_inicial = json.loads(resp.read().decode("utf-8"))
+            self.assertFalse(estado_inicial["auto_aprobar_bajo_riesgo"])
+            self._consulta({"auto_aprobar_bajo_riesgo": True}, ruta="/api/config").read()
+            with self._consulta(ruta="/api/estado") as resp:
+                self.assertTrue(json.loads(resp.read().decode("utf-8"))["auto_aprobar_bajo_riesgo"])
+            self._consulta({"auto_aprobar_bajo_riesgo": "si"}, ruta="/api/config").read()
+            with self._consulta(ruta="/api/estado") as resp:
+                self.assertTrue(json.loads(resp.read().decode("utf-8"))["auto_aprobar_bajo_riesgo"],
+                                "un valor no booleano no debe cambiar la opción")
+        finally:
+            srv.server_close()
+
+    def test_token_no_ascii_responde_403_no_cae(self):
+        """E-003: una cabecera no-ASCII (cliente de socket crudo) debe recibir 403
+        limpio, no tumbar la conexión con TypeError en compare_digest."""
+        srv = self._servidor()
+        self.puerto = srv.server_address[1]
+        try:
+            with socket.create_connection(("127.0.0.1", self.puerto), 5) as crudo:
+                crudo.sendall(b"GET /api/estado HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                              b"X-Kori-Token: tok\xcb\xben-japan\r\nConnection: close\r\n\r\n")
+                respuesta = b""
+                while True:
+                    bloque = crudo.recv(4096)
+                    if not bloque:
+                        break
+                    respuesta += bloque
+            linea_estado = respuesta.split(b"\r\n", 1)[0]
+            self.assertIn(b" 403", linea_estado,
+                          f"se esperaba 403 y llegó: {respuesta[:80]!r}")
+            # El servidor sigue vivo y el token real sigue funcionando:
+            with self._consulta() as resp:
+                self.assertEqual(resp.status, 200)
+        finally:
+            srv.server_close()
 
     def _servidor(self):
         srv = ThreadingHTTPServer(("127.0.0.1", 0), kori.Manejador)

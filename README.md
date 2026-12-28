@@ -101,6 +101,7 @@ OCR, PDF de salida y corrección gramatical requieren programas locales adiciona
 - [Guía del taller, seguridad y adaptadores](GUIA_TALLER.md)
 - [Uso general y Windows](LEEME.md)
 - [Kori Agente en la terminal, espacios de trabajo y Spotify](AGENTE_CLI.md)
+- [Autoalojamiento con Docker](DOCKER.md)
 - [Auditoría inicial histórica](AUDITORIA_Y_PLAN.md)
 
 ## Comprobar
@@ -111,3 +112,9 @@ python evaluar_modelo.py --validar
 ```
 
 Consulta la guía para análisis estático, cobertura, pruebas generativas y navegador. Los datos personales se guardan en `data/`, excluido de Git. Por defecto el servidor escucha solo en loopback; no lo expongas directamente a internet.
+
+## Licencia
+
+Kori se distribuye bajo la [Licencia Apache-2.0](LICENSE) (Copyright 2026 KryoDevs): puedes usarlo, modificarlo y redistribuirlo, también comercialmente, conservando el aviso de licencia.
+
+El **cerebro por defecto** (`qwen3:4b-instruct`) y todos los modelos recomendados de la familia Qwen (Qwen3 y Qwen2.5-Coder) se publican por Alibaba bajo **Apache-2.0**. Excepciones del catálogo: `llama3.2:3b` usa la **Meta Llama 3.2 Community License**, que no es Apache y tiene restricciones de marca y de uso a gran escala (está marcado así en Ajustes). Los cerebros en la nube (Anthropic Claude) se usan bajo los términos comerciales de la API de Anthropic. Cada modelo tiene su propia licencia: revísala antes de redistribuir un modelo concreto.

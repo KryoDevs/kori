@@ -442,6 +442,10 @@ function tarjetaConfirmar(ev) {
     recordar: 'Kori quiere guardar esto en su memoria permanente',
     claude_code_action: `Claude Code solicita permiso para ${d.herramienta || a.tool_name || 'una herramienta'}`,
   };
+  // M1: los títulos y verbos de las herramientas con especificación llegan del
+  // servidor (/api/estado → etiquetas_herramientas) y van por acción.
+  const din = (estado.etiquetas || {})[ev.nombre] || {};
+  const titulo = titulos[ev.nombre] || din.titulos?.[a.accion] || 'Confirmación de Kori';
   const verbo = {
     ejecutar_comando: 'Ejecutar comando',
     estado_git: 'Consultar Git',
@@ -454,7 +458,7 @@ function tarjetaConfirmar(ev) {
     abrir: 'Abrir',
     recordar: 'Guardar en memoria',
     claude_code_action: 'Permitir una vez',
-  }[ev.nombre] || 'Aprobar';
+  }[ev.nombre] || din.verbos?.[a.accion] || 'Aprobar';
   let que = '';
   let nodoVista = null;
   if (ev.nombre === 'taller_informes') {
@@ -509,8 +513,9 @@ function tarjetaConfirmar(ev) {
     } catch (e) { $('notaPie').textContent = `No se pudo enviar la aprobación: ${e.message}`; }
     tarjeta.remove();
   };
-  const tarjeta = el('div', { class: 'confirma', role: 'group', 'aria-label': titulos[ev.nombre] },
-    el('h4', { text: titulos[ev.nombre] }),
+  const btnRechazar = el('button', { class: 'btn linea', type: 'button', text: 'Rechazar', onclick: () => responder(false) });
+  const tarjeta = el('div', { class: 'confirma', role: 'group', 'aria-label': titulo },
+    el('h4', { text: titulo }),
     que ? el('p', { class: 'que', text: que }) : null,
     d.aviso ? el('p', { class: 'riesgo', text: d.aviso }) : null,
     d.rotos?.length ? el('p', { class: 'riesgo', text: `Enlaza a archivos que no existen en el proyecto: ${d.rotos.join(', ')}. Probablemente Kori inventó esas rutas.` }) : null,
@@ -518,7 +523,11 @@ function tarjetaConfirmar(ev) {
     d.riesgoso ? el('p', { class: 'riesgo', text: `Ojo: este comando ${(d.riesgos?.length ? d.riesgos : ['puede hacer cambios importantes']).join(', ')}. Léelo completo antes de aprobar.` }) : null,
     el('div', { class: 'botones' },
       el('button', { class: 'btn primario', type: 'button', text: verbo, onclick: () => responder(true) }),
-      el('button', { class: 'btn linea', type: 'button', text: 'Rechazar', onclick: () => responder(false) })));
+      btnRechazar));
+  // El foco inicial es Rechazar: un Enter accidental nunca debe aprobar una mutación.
+  const focoRechazar = () => { try { btnRechazar.focus(); } catch { /* aún no montada */ } };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focoRechazar);
+  else setTimeout(focoRechazar, 0);
   return tarjeta;
 }
 
@@ -1903,6 +1912,7 @@ async function refrescarEstado() {
   try {
     estado.info = await api('/api/estado');
     estado.flujo = estado.info.flujo;
+    estado.etiquetas = estado.info.etiquetas_herramientas || {};
     actualizarPermisosArchivos();
     $('btnMic').disabled = !!estado.info.sin_internet;
     $('btnVoz').disabled = false;
@@ -2758,6 +2768,7 @@ async function cargarCapacidades() {
   const perfil = ['lectura', 'documentos', 'desarrollo'].includes(datos.perfil) ? datos.perfil : '';
   perfilCapActual = perfil;
   if (perfil) $('capPerfil').value = perfil;
+  $('capAutoBajoRiesgo').checked = !!estado.info?.auto_aprobar_bajo_riesgo;
   $('capEstado').textContent = perfil
     ? `Perfil actual: ${perfil}. Modo sin internet: ${datos.sin_internet ? 'activado' : 'desactivado'}.`
     : 'El perfil configurado no es válido: las herramientas quedan bloqueadas hasta elegir uno válido.';
@@ -2779,11 +2790,15 @@ $('btnCerrarCapacidades').addEventListener('click', () => $('dlgCapacidades').cl
 $('btnGuardarCapPerfil').addEventListener('click', async () => {
   const boton = $('btnGuardarCapPerfil');
   const nuevo = $('capPerfil').value;
-  if (nuevo === perfilCapActual) { $('capEstado').textContent = 'Ese perfil ya está activo.'; return; }
-  if (!window.confirm(`¿Cambiar el perfil de herramientas a ${nuevo}? El perfil no aísla procesos externos ni sustituye la revisión de acciones.`)) return;
+  const auto = $('capAutoBajoRiesgo').checked;
+  if (nuevo === perfilCapActual && auto === !!estado.info?.auto_aprobar_bajo_riesgo) {
+    $('capEstado').textContent = 'Nada que guardar: el perfil y la auto-aprobación ya están así.';
+    return;
+  }
+  if (!window.confirm(`¿Guardar cambios de permisos? Perfil: ${nuevo}. Auto-aprobar riesgo bajo: ${auto ? 'sí' : 'no'}. El perfil no aísla procesos externos ni sustituye la revisión de acciones.`)) return;
   boton.disabled = true;
   try {
-    await api('/api/config', { permisos: nuevo });
+    await api('/api/config', { permisos: nuevo, auto_aprobar_bajo_riesgo: auto });
     await cargarCapacidades();
     await refrescarEstado();
   } catch (e) { $('capEstado').textContent = `No se pudo cambiar o consultar el perfil: ${e.message}. Vuelve a abrir este panel para actualizar.`; }

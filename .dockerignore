@@ -1,0 +1,25 @@
+# Nada de esto va en la imagen: código y productos, no entorno ni datos.
+.git
+.github
+.gitignore
+data
+dist
+build
+node_modules
+.venv
+.venv-desktop
+.arena
+.cache
+__pycache__
+**/__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+htmlcov
+tests
+playwright.config.js
+*.md
+!README.md
+!LEEME.md
