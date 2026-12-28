@@ -117,7 +117,9 @@ en la plataforma, no se finge**. Dos comportamientos, elegidos por llamada:
    pasó de «no son un sandbox» a «aprobación y sandbox son controles
    distintos».
 3. **Fase Windows avanzada** — token restringido y ACLs (con VM de pruebas);
-   posible filtro de red en fase futura.
+   posible filtro de red en fase futura. **Documento de diseño listo**:
+   `M5_FASE_WINDOWS_DISENO.md` (mecanismo A elegido, B y C descartados con
+   razones, matriz de VM y criterios de aceptación).
 
 ## Riesgos conocidos
 

@@ -203,7 +203,10 @@ honesta (estricto niega; no estricto avisa). **Paso 2 (integrado)**:
 git-mutación con proyecto → workspace; el resto → recursos), línea
 «Aislamiento» honesta en cada respuesta, timeout que mata el árbol
 completo, evento `sandbox_aplicado` en bitácora y tarjeta del nivel
-disponible en «Permisos y herramientas».
+disponible en «Permisos y herramientas». La fase Windows avanzada
+(token restringido) tiene documento de diseño propio
+(`M5_FASE_WINDOWS_DISENO.md`) y queda a la espera de VM de pruebas —
+sin código a ciegas.
 Además el **actualizador consultó
 en vivo**: el panel pide a GitHub Releases solo cuando la caché está vacía
 o vencida (>6 h), con guarda de 60 s y frescura visible
