@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   instalador:
@@ -43,3 +44,43 @@ jobs:
           Compress-Archive -Path "dist\Kori.exe","dist\kori-mcp.exe","dist\instalar_kori.ps1","dist\desinstalar_kori.ps1" -DestinationPath "dist\Kori-portable-$tag.zip" -Force
           gh release upload "$tag" "dist\Kori-portable-$tag.zip" --clobber
           Write-Host "Publicado: Kori-portable-$tag.zip"
+
+  imagen:
+    name: Publicar imagen de Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar la imagen
+        run: docker build -t kryodevs/kori:${GITHUB_REF_NAME} -t kryodevs/kori:latest .
+      - name: Humo del contenedor (política remota + web servida)
+        run: |
+          docker run -d --name kori-humo -p 8765:8765 \
+            -e KORI_HOST=0.0.0.0 -e KORI_PERMITIR_REMOTO=1 \
+            -e KORI_CLAVE_REMOTA=clave-de-humo-1234567890 \
+            -e KORI_SIN_ACTUALIZACIONES=1 \
+            kryodevs/kori:${GITHUB_REF_NAME}
+          for i in $(seq 1 30); do
+            if curl -fsS -u kori:clave-de-humo-1234567890 http://127.0.0.1:8765/ | grep -q "kori-token"; then
+              echo "El contenedor sirve la interfaz con su token de sesión."; break
+            fi
+            sleep 1
+          done
+          curl -fsS -u kori:clave-de-humo-1234567890 http://127.0.0.1:8765/ | grep -q "kori-token"
+          docker rm -f kori-humo
+      - name: Empaquetar la imagen como asset de la release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist
+          docker save kryodevs/kori:${GITHUB_REF_NAME} | gzip > "dist/Kori-imagen-docker-${GITHUB_REF_NAME}.tar.gz"
+          gh release upload "${GITHUB_REF_NAME}" "dist/Kori-imagen-docker-${GITHUB_REF_NAME}.tar.gz" --clobber
+          echo "Publicado: Kori-imagen-docker-${GITHUB_REF_NAME}.tar.gz"
+      - name: Publicar en GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag kryodevs/kori:${GITHUB_REF_NAME} ghcr.io/kryodevs/kori:${GITHUB_REF_NAME}
+          docker tag kryodevs/kori:${GITHUB_REF_NAME} ghcr.io/kryodevs/kori:latest
+          docker push ghcr.io/kryodevs/kori:${GITHUB_REF_NAME}
+          docker push ghcr.io/kryodevs/kori:latest

@@ -35,6 +35,24 @@ class PruebasDocker(unittest.TestCase):
         self.assertIn('"8788:8788"', self.compose)
         self.assertIn("host.docker.internal:host-gateway", self.compose)
 
+    def test_compose_imagen_parametrizable(self):
+        # Sprint 6: por defecto compila local; la publicada llega por KORI_IMAGEN.
+        self.assertIn("${KORI_IMAGEN:-kryodevs/kori:local}", self.compose)
+
+    def test_release_publica_la_imagen_como_asset_y_en_ghcr(self):
+        release = (RAIZ / ".github" / "workflows" / "release.yml").read_text("utf-8")
+        self.assertIn("imagen:", release, "falta el job que publica la imagen")
+        self.assertIn("packages: write", release, "GHCR exige permiso de paquetes")
+        # Humo con la política del proyecto: bind remoto exige clave (Basic) y
+        # el actualizador de archivos apagado dentro del contenedor.
+        self.assertIn("KORI_PERMITIR_REMOTO=1", release)
+        self.assertIn("KORI_SIN_ACTUALIZACIONES=1", release)
+        self.assertIn('grep -q "kori-token"', release, "el humo debe verificar la web servida")
+        self.assertIn("docker save", release)
+        self.assertIn("Kori-imagen-docker-", release, "asset tar.gz de la imagen")
+        self.assertIn("ghcr.io/kryodevs/kori", release)
+        self.assertIn("docker push", release)
+
     def test_dockerignore_excluye_estado_y_entorno(self):
         excluidos = (RAIZ / ".dockerignore").read_text("utf-8").splitlines()
         for critico in (".git", "data", "node_modules", "dist", "build", ".venv-desktop"):
