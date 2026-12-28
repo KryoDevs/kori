@@ -44,7 +44,8 @@ from errores import ErrorHerramienta
 from texto import sin_tildes as _sin_tildes
 from version import VERSION  # noqa: F401 - reexporta
 from catalogo_herramientas import crear_catalogo
-from riesgos_comandos import RIESGOS, riesgos_de  # noqa: F401 - compatibilidad
+import ejecutor
+from riesgos_comandos import RIESGOS, riesgos_de, nivel_sugerido  # noqa: F401 - RIESGOS por compatibilidad
 from redes import (
     _RE_DESTINO, _PUERTOS, _ejecutar_fijo, _equipos_red, _hosts_utiles,  # noqa: F401 - compatibilidad
     _iface_router, _interfaz, _kv_params, _num_p, _puertos_switch, _requisitos,  # noqa: F401 - compatibilidad
@@ -2802,6 +2803,14 @@ def h_utilidades_dev(a):
     raise ErrorHerramienta("operacion debe ser: matematica, base, hash, base64, jwt, regex o timestamp.")
 
 
+_FRASE_AISLAMIENTO = {
+    "recursos": "árbol de procesos contenido con límites de memoria, CPU y procesos (sin garantía sobre archivos)",
+    "solo_lectura": "escritura bloqueada por el kernel; solo lectura en todo el disco (la red no está filtrada)",
+    "workspace": "escritura permitida solo dentro del proyecto activo; el resto del disco es de solo lectura",
+    "sin_aislamiento": "sin aislamiento (nivel pedido explícitamente)",
+}
+
+
 def h_ejecutar_comando(a):
     comando = (a.get("comando") or "").strip()
     if not comando:
@@ -2815,24 +2824,36 @@ def h_ejecutar_comando(a):
                 "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + comando]
     else:
         args = ["bash", "-lc", comando]
+    riesgos = riesgos_de(comando)
+    nivel = nivel_sugerido(comando, proyecto=carpeta)
+    r = ejecutor.ejecutar(args, cwd=carpeta, timeout=120, nivel=nivel, escritura=carpeta,
+                          memoria_mb=2048, estricto=False)
     try:
-        r = subprocess.run(args, cwd=carpeta, capture_output=True, timeout=120,
-                           stdin=subprocess.DEVNULL)
-    except subprocess.TimeoutExpired:
-        raise ErrorHerramienta("El comando superó los 120 segundos. Se intentó detener el intérprete principal; "
-                               "sus procesos hijos podrían seguir ejecutándose.")
-    except OSError as e:
-        raise ErrorHerramienta(f"No se pudo ejecutar: {e}")
-    salida = r.stdout.decode("utf-8", errors="replace").strip()
-    error = r.stderr.decode("utf-8", errors="replace").strip()
-    partes = [f"Codigo de salida: {r.returncode}"]
+        auditar("sandbox_aplicado", {"nivel_solicitado": r["nivel_solicitado"],
+                                     "nivel_aplicado": r["nivel_aplicado"],
+                                     "detuvo_arbol": r["detuvo_arbol"], "riesgos": riesgos})
+    except Exception:
+        pass  # la bitácora nunca debe impedir devolver la salida del comando
+    if r["fallo"]:
+        raise ErrorHerramienta(r["fallo"])
+    salida = r["salida"].strip()
+    error = r["error"].strip()
+    degradado = r["nivel_aplicado"] != r["nivel_solicitado"]
+    partes = [f"Codigo de salida: {r['codigo']}",
+              "Aislamiento: " + r["nivel_aplicado"] + f" ({_FRASE_AISLAMIENTO[r['nivel_aplicado']]})"
+              + (f" [se pidió {r['nivel_solicitado']}: no garantizable aquí]" if degradado else "")]
+    for aviso in r["avisos"][:4]:
+        partes.append("Aviso del sandbox: " + aviso)
     if salida:
         partes.append("Salida:\n" + salida[-6000:])
     if error:
         partes.append("Errores:\n" + error[-3000:])
     if not salida and not error:
         partes.append("(sin salida)")
-    if r.returncode != 0:
+    if r["detuvo_arbol"]:
+        raise ErrorHerramienta("El comando superó los 120 segundos y la jaula detuvo TODO el árbol "
+                               "de procesos (sin huérfanos).\n" + "\n".join(partes))
+    if r["codigo"] != 0:
         raise ErrorHerramienta("el comando termino con error.\n" + "\n".join(partes))
     return "\n".join(partes)
 
@@ -2842,12 +2863,12 @@ def _ps_fijo(comando):
     args = (["powershell", "-NoProfile", "-NonInteractive", "-Command",
              "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + comando] if ES_WINDOWS
             else ["bash", "-lc", comando])
-    try:
-        r = subprocess.run(args, capture_output=True, timeout=40, stdin=subprocess.DEVNULL)
-    except (subprocess.TimeoutExpired, OSError) as e:
-        return f"(no se pudo consultar: {type(e).__name__})"
-    return (r.stdout.decode("utf-8", errors="replace").strip() or
-            r.stderr.decode("utf-8", errors="replace").strip() or "(sin datos)")[:2500]
+    r = ejecutor.ejecutar(args, timeout=40, nivel="solo_lectura", memoria_mb=1024, estricto=False)
+    if r["fallo"]:
+        return "(no se pudo consultar: el sandbox no está disponible)"
+    if r["detuvo_arbol"]:
+        return "(no se pudo consultar: el diagnóstico superó el tiempo de la jaula)"
+    return (r["salida"].strip() or r["error"].strip() or "(sin datos)")[:2500]
 
 
 def _discos():
@@ -3241,7 +3262,7 @@ def detalle_confirmacion(nombre, args):
             d["aviso"] = ("Git puede ejecutar filtros u otros programas configurados por el repositorio con tus permisos, "
                           "incluso al consultar cambios. Revisa y confía en el repositorio y Git antes de aprobar; "
                           "el resultado puede contener datos sensibles y enviarse al proveedor del chat. "
-                          "No hay sandbox ni garantía de detener procesos hijos.")
+                          "El proceso corre en la jaula del sandbox (árbol contenido al timeout o al apagar).")
         elif nombre.startswith("mcp_"):
             info = _MCP_INFO.get(nombre) or {}
             d["servidor"] = info.get("servidor", "")
@@ -3252,8 +3273,10 @@ def detalle_confirmacion(nombre, args):
         elif nombre == "ejecutar_comando":
             d["riesgos"] = riesgos_de(args.get("comando"))
             d["riesgoso"] = bool(d["riesgos"])
-            d["aviso"] = ("El comando se ejecuta con tus permisos, sin sandbox. Detener el chat no garantiza "
-                          "parar un comando ya iniciado; sus procesos hijos podrían continuar incluso tras el límite de tiempo.")
+            d["aviso"] = ("El comando corre en la jaula del sandbox: árbol de procesos contenido con techo de "
+                          "memoria y CPU; al límite de tiempo o al apagar Kori se detiene TODO el árbol (sin "
+                          "huérfanos). Detener el chat no garantiza parar un comando ya iniciado. La jaula no "
+                          "filtra la red y en Windows no garantiza la escritura; aprobar sigue siendo necesario.")
             if (args.get("proyecto") or "").strip() or proyecto_fijado():
                 raiz = _raiz_proyecto(args)
                 if raiz:

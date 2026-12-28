@@ -701,7 +701,7 @@
   <div class="aj-cuerpo">
     <section>
       <h3>Perfil de herramientas</h3>
-      <p class="ayuda">Solo lectura bloquea modificaciones de herramientas; Documentos permite gestionar documentos sin comandos; Desarrollo habilita comandos sujetos a aprobación. La consulta Git requiere Desarrollo y aprobación; está bloqueada en modo sin internet y durante un flujo seguro. Estos perfiles no son un sandbox: los programas y comandos que apruebes usan los permisos de tu usuario.</p>
+      <p class="ayuda">Solo lectura bloquea modificaciones de herramientas; Documentos permite gestionar documentos sin comandos; Desarrollo habilita comandos sujetos a aprobación. La consulta Git requiere Desarrollo y aprobación; está bloqueada en modo sin internet y durante un flujo seguro. Los perfiles deciden qué se aprueba; el sandbox (ver «Aislamiento de comandos») limita lo que un comando aprobado puede hacer. Aprobación y sandbox son controles distintos.</p>
       <label for="capPerfil">Perfil activo</label>
       <select id="capPerfil"><option value="lectura">Solo lectura</option><option value="documentos">Documentos</option><option value="desarrollo">Desarrollo</option></select>
       <label class="check"><input type="checkbox" id="capAutoBajoRiesgo"> Auto-aprobar comandos de riesgo bajo (solo perfil Desarrollo)</label>
@@ -713,6 +713,11 @@
       <h3>Inventario orientativo</h3>
       <p class="ayuda">El inventario describe las solicitudes de herramientas del chat, no todos los controles de la aplicación. El estado utiliza argumentos básicos: el proyecto, el flujo, los argumentos y otras restricciones pueden bloquear una acción. Una aprobación del plan no autoriza cambios individuales. Algunas confirmaciones dependen de la operación.</p>
       <ul class="diagnostico-lista" id="capLista"></ul>
+    </section>
+    <section>
+      <h3>Aislamiento de comandos (sandbox)</h3>
+      <p class="ayuda">Cada comando que Kori ejecuta corre en una jaula: el árbol de procesos muere entero al timeout o al apagar, con techo de memoria, CPU y número de procesos. Cuando el sistema lo permite, la escritura se bloquea por el kernel. Lo que la jaula NO garantiza se declara abajo, nunca se oculta.</p>
+      <ul class="diagnostico-lista" id="capSandbox"></ul>
     </section>
   </div>
 </dialog>

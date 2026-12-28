@@ -3022,6 +3022,12 @@ async function cargarCapacidades() {
       el('div', {}, el('strong', { text: h.nombre }), el('span', { text: `${permiso} · ${confirmacion}` }),
         el('span', { text: h.descripcion || '' })));
   }));
+  const sandbox = datos.sandbox || {};
+  $('capSandbox').replaceChildren(el('li', { class: `diagnostico-item ${sandbox.nivel_maximo === 'recursos' ? 'aviso' : 'ok'}` },
+    el('span', { class: 'diag-icono', 'aria-hidden': 'true', text: sandbox.nivel_maximo === 'recursos' ? '·' : '✓' }),
+    el('div', {},
+      el('strong', { text: `Nivel disponible en este equipo: ${sandbox.nivel_maximo || 'recursos'}` }),
+      el('span', { text: sandbox.nota || 'Sin aislamiento garantizado.' }))));
   $('btnGuardarCapPerfil').disabled = false;
 }
 $('btnCapacidades').addEventListener('click', async () => {

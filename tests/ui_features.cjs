@@ -66,7 +66,10 @@ w.fetch = async (url, opts = {}) => {
   if (url === '/api/modelos') return { ok: false, status: 503, json: async () => ({ error: 'Ollama simulado no disponible' }) };
   if (url === '/api/capacidades') return { ok: true, json: async () => ({ perfil: perfilActual, sin_internet: false,
     herramientas: [{ nombre: 'ejecutar_comando', descripcion: 'Ejecuta un comando.', perfil_permite_base: perfilActual === 'desarrollo', confirmacion: 'si' },
-      { nombre: 'probar_http', descripcion: 'Consulta HTTP.', perfil_permite_base: true, confirmacion: 'depende' }] }) };
+      { nombre: 'probar_http', descripcion: 'Consulta HTTP.', perfil_permite_base: true, confirmacion: 'depende' }],
+    sandbox: { plataforma: 'linux', landlock_abi: 2, nivel_maximo: 'solo_lectura',
+      nota: 'Landlock bloquea escritura por kernel (Linux 5.13+); en Windows el Job Object '
+        + 'contiene recursos y árbol pero no garantiza solo lectura.' } }) };
   if (url === '/api/proyectos') return { ok: true, json: async () => [proyecto] };
   if (url === '/api/tareas') return { ok: true, json: async () => [] };
   if (url.startsWith('/api/conversaciones') && !opts.body) return { ok: true, json: async () => ({
@@ -183,6 +186,10 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
   assert($('dlgCapacidades').hasAttribute('open'));
   assert($('capLista').textContent.includes('ejecutar_comando'));
   assert($('capLista').textContent.includes('aprobación según la acción'));
+  assert($('capSandbox').textContent.includes('Nivel disponible en este equipo: solo_lectura'),
+    'la tarjeta del sandbox declara el nivel real de la plataforma');
+  assert($('capSandbox').textContent.includes('Job Object'),
+    'la tarjeta explica la honestidad por plataforma');
   $('capPerfil').value = 'lectura';
   $('btnGuardarCapPerfil').click(); await tick(); await tick();
   assert.equal(perfilActual, 'lectura');
