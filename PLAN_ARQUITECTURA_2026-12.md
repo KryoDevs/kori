@@ -164,15 +164,20 @@ vías nativas:
 **Estado de ejecución (28-dic-2026):** Sprint 1 (E-001 foco en Rechazar,
 E-002 rotación de bitácora con empalme verificable, E-003 token no-ASCII →
 403 limpio, E-004 fsync), M2 (`almacen.py` + migración de `kori`,
-`espacio.py`, `conectores.py`, `actualizaciones.py`) y **M1 con los tres
-pilotos** (`espacio_trabajo`, `spotify_control`, `taller_informes`): cada
-módulo exporta `ESPEC` (descripción, esquema, lecturas, títulos y verbos) y
-catálogo, política e interfaz derivan de ahí — añadir una herramienta con
-ESPEC ya no toca `catalogo_herramientas`, `politica_permisos` ni `app.js`.
-Las etiquetas viajan por `/api/estado` (`etiquetas_herramientas`). Divergencia
-histórica documentada en la prueba: `'descargar'` está en lecturas del taller
-pero no en su enum (el esquema la rechaza antes). `historial_chat.py`
-conserva su semántica propia de respaldo (se evalúa migrarlo en M3).
+`espacio.py`, `conectores.py`, `actualizaciones.py`), **M1 con los tres
+pilotos** (`espacio_trabajo`, `spotify_control`, `taller_informes`: cada
+módulo exporta `ESPEC` y catálogo, política e interfaz derivan de ahí) y
+**Sprint 5: M6 + M7** (M6 `auto_aprobar_bajo_riesgo`: decisión en
+`kori.auto_aprobable` — solo comandos sin riesgos reconocidos y perfil
+Desarrollo, con aviso en el chat, toggle en Permisos y entrada
+`auto_aprobada` en bitácora; M7 `bitacora.resumen()`: agrega activa +
+rotaciones con rechazos/errores/auto-aprobaciones, expuesto en
+`GET /api/bitacora/resumen` y `python kori.py --bitacora-resumen`;
+pendiente la tarjeta en Diagnóstico, el endpoint ya existe).
+Divergencia histórica documentada en la prueba de M1: `'descargar'` está en
+lecturas del taller pero no en su enum (el esquema la rechaza antes).
+`historial_chat.py` conserva su semántica propia de respaldo (se evalúa
+migrarlo en M3).
 
 | Sprint | Contenido | Por qué ese orden |
 | --- | --- | --- |

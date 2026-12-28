@@ -2768,6 +2768,7 @@ async function cargarCapacidades() {
   const perfil = ['lectura', 'documentos', 'desarrollo'].includes(datos.perfil) ? datos.perfil : '';
   perfilCapActual = perfil;
   if (perfil) $('capPerfil').value = perfil;
+  $('capAutoBajoRiesgo').checked = !!estado.info?.auto_aprobar_bajo_riesgo;
   $('capEstado').textContent = perfil
     ? `Perfil actual: ${perfil}. Modo sin internet: ${datos.sin_internet ? 'activado' : 'desactivado'}.`
     : 'El perfil configurado no es válido: las herramientas quedan bloqueadas hasta elegir uno válido.';
@@ -2789,11 +2790,15 @@ $('btnCerrarCapacidades').addEventListener('click', () => $('dlgCapacidades').cl
 $('btnGuardarCapPerfil').addEventListener('click', async () => {
   const boton = $('btnGuardarCapPerfil');
   const nuevo = $('capPerfil').value;
-  if (nuevo === perfilCapActual) { $('capEstado').textContent = 'Ese perfil ya está activo.'; return; }
-  if (!window.confirm(`¿Cambiar el perfil de herramientas a ${nuevo}? El perfil no aísla procesos externos ni sustituye la revisión de acciones.`)) return;
+  const auto = $('capAutoBajoRiesgo').checked;
+  if (nuevo === perfilCapActual && auto === !!estado.info?.auto_aprobar_bajo_riesgo) {
+    $('capEstado').textContent = 'Nada que guardar: el perfil y la auto-aprobación ya están así.';
+    return;
+  }
+  if (!window.confirm(`¿Guardar cambios de permisos? Perfil: ${nuevo}. Auto-aprobar riesgo bajo: ${auto ? 'sí' : 'no'}. El perfil no aísla procesos externos ni sustituye la revisión de acciones.`)) return;
   boton.disabled = true;
   try {
-    await api('/api/config', { permisos: nuevo });
+    await api('/api/config', { permisos: nuevo, auto_aprobar_bajo_riesgo: auto });
     await cargarCapacidades();
     await refrescarEstado();
   } catch (e) { $('capEstado').textContent = `No se pudo cambiar o consultar el perfil: ${e.message}. Vuelve a abrir este panel para actualizar.`; }

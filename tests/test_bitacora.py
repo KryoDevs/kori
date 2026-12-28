@@ -35,6 +35,29 @@ class TestBitacora(unittest.TestCase):
             self.assertTrue(bitacora.verificar(ruta)["valida"])
             self.assertEqual(bitacora.verificar(ruta)["eventos"], 2)
 
+    def test_resumen_agrega_activa_rotadas_rechazos_y_danados(self):
+        with tempfile.TemporaryDirectory() as temporal:
+            ruta = Path(temporal) / "bitacora.jsonl"
+            bitacora.registrar(ruta, "herramienta_solicitada", {"herramienta": "leer_archivo"})
+            bitacora.registrar(ruta, "permiso_decision", {"decision": "no"})
+            with patch.object(bitacora, "_LIMITE_BYTES", ruta.stat().st_size):
+                bitacora.registrar(ruta, "tercero", {})
+            bitacora.registrar(ruta, "error_diagnostico", {})
+            bitacora.registrar(ruta, "auto_aprobada", {})
+            bitacora.registrar(ruta, "auto_aprobada", {})
+            # Un archivo rotado dañado a mano se reporta sin romper el resumen.
+            (Path(temporal) / "bitacora-20990101T000000.jsonl").write_text("{" + "x" * 40, encoding="utf-8")
+            resumen = bitacora.resumen(ruta)
+        self.assertEqual(resumen["total"], 6)
+        self.assertEqual(resumen["rechazos"], 1)
+        self.assertEqual(resumen["errores"], 1)
+        self.assertEqual(resumen["auto_aprobadas"], 2)
+        self.assertEqual(resumen["por_accion"]["auto_aprobada"], 2)
+        self.assertTrue(resumen["archivos"][0].startswith("bitacora-"), "la rotación más vieja va primero")
+        self.assertEqual(resumen["archivos"][-1], "bitacora.jsonl", "la activa va al final")
+        self.assertIn("bitacora-20990101T000000.jsonl", resumen["danados"])
+        self.assertTrue(resumen["primera"] and resumen["ultima"])
+
     def test_cadena_verificable_y_redaccion_de_datos(self):
         with tempfile.TemporaryDirectory() as temporal:
             ruta = Path(temporal) / "bitacora.jsonl"

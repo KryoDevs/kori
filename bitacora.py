@@ -130,3 +130,59 @@ def recientes(ruta, limite=100):
         except json.JSONDecodeError:
             continue
     return salida
+
+
+def resumen(ruta):
+    """M7: agrega la bitácora activa y sus rotaciones (bitacora-<fecha>.jsonl).
+
+    No descifra redacciones ni abre los datos: cuenta acciones, rechazos
+    (permiso_decision con decisión 'no'), errores, auto-aprobaciones y el
+    intervalo cubierto. Los archivos dañados se reportan por nombre; sus
+    líneas válidas anteriores no se descartan.
+    """
+    archivo = Path(ruta)
+    carpeta = archivo.parent
+    # Orden cronológico: rotaciones (más viejas) primero, activa al final.
+    archivos = [] if not carpeta.exists() else sorted(
+        p for p in carpeta.glob(f"{archivo.stem}-*{archivo.suffix}") if p != archivo)
+    if archivo.exists():
+        archivos.append(archivo)
+    total = 0
+    por_accion = {}
+    rechazos = 0
+    errores = 0
+    auto_aprobadas = 0
+    primera = ""
+    ultima = ""
+    danados = []
+    for p in archivos:
+        if not verificar(p)["valida"]:
+            danados.append(p.name)
+        try:
+            lineas = p.read_text("utf-8").splitlines()
+        except OSError:
+            continue
+        for linea in lineas:
+            try:
+                entrada = json.loads(linea)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(entrada, dict):
+                continue
+            total += 1
+            accion = str(entrada.get("accion") or "")
+            por_accion[accion] = por_accion.get(accion, 0) + 1
+            if accion == "permiso_decision" and (entrada.get("detalles") or {}).get("decision") == "no":
+                rechazos += 1
+            if accion.startswith("error"):
+                errores += 1
+            if accion == "auto_aprobada":
+                auto_aprobadas += 1
+            utc = str(entrada.get("utc") or "")
+            if utc:
+                primera = primera or utc
+                ultima = utc
+    return {"total": total, "archivos": [p.name for p in archivos], "danados": danados,
+            "por_accion": dict(sorted(por_accion.items(), key=lambda kv: -kv[1])),
+            "rechazos": rechazos, "errores": errores, "auto_aprobadas": auto_aprobadas,
+            "primera": primera, "ultima": ultima}

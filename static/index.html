@@ -681,6 +681,8 @@
       <p class="ayuda">Solo lectura bloquea modificaciones de herramientas; Documentos permite gestionar documentos sin comandos; Desarrollo habilita comandos sujetos a aprobación. La consulta Git requiere Desarrollo y aprobación; está bloqueada en modo sin internet y durante un flujo seguro. Estos perfiles no son un sandbox: los programas y comandos que apruebes usan los permisos de tu usuario.</p>
       <label for="capPerfil">Perfil activo</label>
       <select id="capPerfil"><option value="lectura">Solo lectura</option><option value="documentos">Documentos</option><option value="desarrollo">Desarrollo</option></select>
+      <label class="check"><input type="checkbox" id="capAutoBajoRiesgo"> Auto-aprobar comandos de riesgo bajo (solo perfil Desarrollo)</label>
+      <p class="ayuda">Ejecuta sin ficha solo los comandos sin riesgos reconocidos (rm, del, sudo, redirecciones y demás siguen pidiendo aprobación). Cada auto-aprobación queda en la bitácora verificable y se anuncia en el chat. Apágalo si prefieres aprobar todo.</p>
       <button class="btn linea" id="btnGuardarCapPerfil" type="button" disabled>Cambiar perfil</button>
       <p class="ayuda" role="status" id="capEstado" aria-live="polite">Abre el panel para consultar la configuración.</p>
     </section>

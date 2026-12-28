@@ -310,6 +310,7 @@ CONFIG_BASE = {
     "permisos": "desarrollo",  # lectura | documentos | desarrollo
     "preguntar_modelo": True,
     "verificar_actualizacion": True,   # aviso de versión nueva contra GitHub Releases; no instala nada
+    "auto_aprobar_bajo_riesgo": False,  # M6: solo comandos sin riesgos reconocidos, perfil Desarrollo; queda en bitácora
     "modo_tutor": False,
     "idioma_respuesta": "es",
     "detalle_respuesta": "normal",
@@ -3258,6 +3259,16 @@ def necesita_confirmacion(nombre, args):
     return politica_permisos.requiere_confirmacion(nombre, args, REQUIEREN_CONFIRMACION)
 
 
+def auto_aprobable(nombre, args):
+    """M6: decisión de auto-aprobación. Solo comandos sin riesgos reconocidos
+    (riesgos_comandos vacío), con la opción activa y en perfil Desarrollo.
+    Las fichas de riesgo y la bitácora siguen siendo el registro de verdad."""
+    cfg = config()
+    return (bool(cfg.get("auto_aprobar_bajo_riesgo")) and cfg.get("permisos") == "desarrollo"
+            and nombre == "ejecutar_comando" and isinstance(args, dict)
+            and not riesgos_de(str(args.get("comando") or "")))
+
+
 def detalle_confirmacion(nombre, args):
     """Informacion extra para la tarjeta de confirmacion."""
     d = {}
@@ -5679,6 +5690,13 @@ class Conversacion:
                             validar_argumentos(c["args"], HERRAMIENTAS[c["name"]][1]["esquema"])
                         validar_flujo_herramienta(c["name"], c["args"])
                         validar_permisos(c["name"], c["args"])
+                        # M6: auto-aprobación de comandos de riesgo bajo (siempre auditable).
+                        if necesita and auto_aprobable(c["name"], c["args"]):
+                            necesita = False
+                            auditar("auto_aprobada", {"cerebro": cerebro, "id": c["id"],
+                                                      "herramienta": c["name"], "comando": c["args"].get("comando")})
+                            emitir({"t": "aviso", "v": "Comando aprobado automáticamente por riesgo bajo "
+                                                       "(«Aprobar comandos de riesgo bajo» activo en Permisos)."})
                         sello = sello_aprobacion(c["name"], c["args"]) if necesita else None
                         auditar("herramienta_solicitada", {"cerebro": cerebro, "id": c["id"],
                                                             "herramienta": c["name"], "requiere_aprobacion": necesita,
@@ -6041,6 +6059,7 @@ class Manejador(BaseHTTPRequestHandler):
                 "version": VERSION,
                 "sin_internet": cfg.get("sin_internet", False), "permisos": cfg.get("permisos", "desarrollo"),
                 "modo_tutor": bool(cfg.get("modo_tutor", False)),
+                "auto_aprobar_bajo_riesgo": bool(cfg.get("auto_aprobar_bajo_riesgo", False)),
                 "idioma_respuesta": preferencias_respuesta(cfg)[0],
                 "detalle_respuesta": preferencias_respuesta(cfg)[1], "flujo": estado_flujo(),
                 "cowork": {"activo": bool(_COWORK_ACTIVO.get("id") or _COWORK_INICIANDO.is_set()),
@@ -6091,6 +6110,8 @@ class Manejador(BaseHTTPRequestHandler):
                              "limites": "Evaluación orientativa con argumentos básicos. El proyecto, el flujo, los argumentos y otras políticas pueden bloquear una acción. No es un aislamiento del sistema operativo."})
         elif ruta == "/api/sistema/resumen":
             self._json(200, diagnostico_sistema.resumen(ram_bytes))
+        elif ruta == "/api/bitacora/resumen":
+            self._json(200, bitacora.resumen(ruta_bitacora()))
         elif ruta == "/api/actualizacion":
             cfg = config()
             apagado = bool(cfg.get("sin_internet")) or not cfg.get("verificar_actualizacion", True)
@@ -6634,6 +6655,8 @@ class Manejador(BaseHTTPRequestHandler):
             nuevo["preguntar_modelo"] = d["preguntar_modelo"]
         if isinstance(d.get("verificar_actualizacion"), bool):
             nuevo["verificar_actualizacion"] = d["verificar_actualizacion"]
+        if isinstance(d.get("auto_aprobar_bajo_riesgo"), bool):
+            nuevo["auto_aprobar_bajo_riesgo"] = d["auto_aprobar_bajo_riesgo"]
         if isinstance(d.get("buscar_web"), bool):
             nuevo["nube"]["buscar_web"] = d["buscar_web"]
         if d.get("modo_experto") in ("combinado", "seleccion"):
@@ -6653,7 +6676,7 @@ class Manejador(BaseHTTPRequestHandler):
             nuevo["proyecto_activo"] = ref_p
         if nuevo.get("sin_internet"):
             nuevo["cerebro"] = "local"
-        campos_cambiados = [k for k in ("cerebro", "permisos", "sin_internet", "modo_tutor", "idioma_respuesta", "detalle_respuesta", "modo_experto", "areas_experto", "proyecto_activo", "preguntar_modelo", "verificar_actualizacion")
+        campos_cambiados = [k for k in ("cerebro", "permisos", "sin_internet", "modo_tutor", "idioma_respuesta", "detalle_respuesta", "modo_experto", "areas_experto", "proyecto_activo", "preguntar_modelo", "verificar_actualizacion", "auto_aprobar_bajo_riesgo")
                             if actual.get(k) != nuevo.get(k)]
         if isinstance(d.get("api_key"), str):
             campos_cambiados.append("api_key_actualizada")
@@ -7128,6 +7151,9 @@ def main():
     preparar_log()
     if "--modelo" in sys.argv:      # lo usa iniciar_kori.bat
         print(config()["local"]["modelo"])
+        return
+    if "--bitacora-resumen" in sys.argv:   # M7: observabilidad desde la bitácora
+        print(json.dumps(bitacora.resumen(ruta_bitacora()), ensure_ascii=False, indent=2))
         return
     CONV = Conversacion()
     puerto = int(os.environ.get("KORI_PUERTO") or config().get("puerto") or 8765)
