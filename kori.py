@@ -31,6 +31,8 @@ import almacen
 from configuracion import (CONFIG_BASE, DETALLES_RESPUESTA, IDIOMAS_RESPUESTA,  # noqa: F401 - reexporta
                            mezclar, preferencias_respuesta)
 import promptr
+import registro_runtime
+from registro_runtime import validar_argumentos  # noqa: F401 - reexporta
 from errores import ErrorHerramienta
 from texto import sin_tildes as _sin_tildes
 from version import VERSION
@@ -316,11 +318,8 @@ HERRAMIENTAS_WEB_TURNO = []
 
 
 def auditar(accion, detalles=None):
-    """Registra un evento verificable. Los textos sensibles se reducen a longitud y hash."""
-    try:
-        return bitacora.registrar(ruta_bitacora(), accion, detalles or {})
-    except OSError as e:
-        raise ErrorHerramienta(f"La bitácora local no está disponible o no es válida; acción bloqueada: {e}") from e
+    """Registra un evento verificable (la lógica vive en registro_runtime)."""
+    return registro_runtime.auditar(ruta_bitacora(), accion, detalles)
 
 
 def leer_json(nombre, defecto):
@@ -3210,7 +3209,7 @@ HERRAMIENTAS, SE_MUESTRAN, NOTA_MOSTRADO, REQUIEREN_CONFIRMACION, CAMBIAN_TAREAS
 }, ES_WINDOWS)
 
 def necesita_confirmacion(nombre, args):
-    return politica_permisos.requiere_confirmacion(nombre, args, REQUIEREN_CONFIRMACION)
+    return registro_runtime.necesita_confirmacion(nombre, args, REQUIEREN_CONFIRMACION)
 
 
 def auto_aprobable(nombre, args):
@@ -3403,50 +3402,13 @@ def sello_aprobacion(nombre, args):
     return hashlib.sha256(json.dumps([nombre, args, contenido], sort_keys=True).encode()).hexdigest()
 
 
-def validar_argumentos(valor, esquema, ruta="argumentos"):
-    tipos = {"string": str, "object": dict, "array": list, "boolean": bool, "integer": int, "number": (int, float)}
-    tipo = esquema.get("type")
-    if tipo in tipos and (not isinstance(valor, tipos[tipo]) or tipo in {"integer", "number"} and isinstance(valor, bool)):
-        raise ErrorHerramienta(f"{ruta}: tipo esperado {tipo}.")
-    if isinstance(valor, str):
-        if len(valor) < int(esquema.get("minLength", 0)):
-            raise ErrorHerramienta(f"{ruta}: texto demasiado corto.")
-        if len(valor) > int(esquema.get("maxLength", 2_000_000)):
-            raise ErrorHerramienta(f"{ruta}: texto supera el máximo de caracteres permitido.")
-    if "enum" in esquema and valor not in esquema["enum"]:
-        raise ErrorHerramienta(f"{ruta}: valor no permitido.")
-    if isinstance(valor, dict):
-        for requerido in esquema.get("required", []):
-            if requerido not in valor:
-                raise ErrorHerramienta(f"{ruta}: falta {requerido}.")
-        for k, v in valor.items():
-            sub = esquema.get("properties", {}).get(k, esquema.get("additionalProperties", {}))
-            if isinstance(sub, dict):
-                validar_argumentos(v, sub, f"{ruta}.{k}")
-    elif isinstance(valor, list):
-        if len(valor) > 1000:
-            raise ErrorHerramienta(f"{ruta}: demasiados elementos.")
-        for i, v in enumerate(valor):
-            validar_argumentos(v, esquema.get("items", {}), f"{ruta}[{i}]")
-
-
 def ejecutar_herramienta(nombre, args):
-    if nombre not in HERRAMIENTAS:
-        return False, f"La herramienta '{nombre}' no existe. Disponibles: {', '.join(HERRAMIENTAS)}"
-    if not isinstance(args, dict):
-        return False, "Los argumentos deben ser un objeto JSON."
-    try:
-        SALUD_IA["herramientas"] += 1
-        validar_argumentos(args, HERRAMIENTAS[nombre][1]["esquema"])
-        validar_flujo_herramienta(nombre, args)
-        validar_permisos(nombre, args)
-        return True, HERRAMIENTAS[nombre][0](args)
-    except ErrorHerramienta as e:
-        SALUD_IA["errores_herramientas"] += 1
-        return False, f"Error: {e}"
-    except Exception as e:  # una herramienta nunca debe botar el servidor
-        SALUD_IA["errores_herramientas"] += 1
-        return False, f"Error inesperado en {nombre} ({type(e).__name__}). No se muestran detalles que podrían contener datos sensibles."
+    """Wrapper (M3 paso 3): la lógica vive en registro_runtime; las guardas con
+    estado (flujo y permisos) se resuelven en tiempo de llamada para que los
+    patches de tests sigan funcionando."""
+    return registro_runtime.ejecutar_herramienta(
+        HERRAMIENTAS, SALUD_IA, nombre, args,
+        validar_flujo=validar_flujo_herramienta, validar_permisos=validar_permisos)
 
 
 # --------------------------------------------------------------------------
