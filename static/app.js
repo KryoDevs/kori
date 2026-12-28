@@ -442,6 +442,10 @@ function tarjetaConfirmar(ev) {
     recordar: 'Kori quiere guardar esto en su memoria permanente',
     claude_code_action: `Claude Code solicita permiso para ${d.herramienta || a.tool_name || 'una herramienta'}`,
   };
+  // M1: los títulos y verbos de las herramientas con especificación llegan del
+  // servidor (/api/estado → etiquetas_herramientas) y van por acción.
+  const din = (estado.etiquetas || {})[ev.nombre] || {};
+  const titulo = titulos[ev.nombre] || din.titulos?.[a.accion] || 'Confirmación de Kori';
   const verbo = {
     ejecutar_comando: 'Ejecutar comando',
     estado_git: 'Consultar Git',
@@ -454,7 +458,7 @@ function tarjetaConfirmar(ev) {
     abrir: 'Abrir',
     recordar: 'Guardar en memoria',
     claude_code_action: 'Permitir una vez',
-  }[ev.nombre] || 'Aprobar';
+  }[ev.nombre] || din.verbos?.[a.accion] || 'Aprobar';
   let que = '';
   let nodoVista = null;
   if (ev.nombre === 'taller_informes') {
@@ -510,8 +514,8 @@ function tarjetaConfirmar(ev) {
     tarjeta.remove();
   };
   const btnRechazar = el('button', { class: 'btn linea', type: 'button', text: 'Rechazar', onclick: () => responder(false) });
-  const tarjeta = el('div', { class: 'confirma', role: 'group', 'aria-label': titulos[ev.nombre] },
-    el('h4', { text: titulos[ev.nombre] }),
+  const tarjeta = el('div', { class: 'confirma', role: 'group', 'aria-label': titulo },
+    el('h4', { text: titulo }),
     que ? el('p', { class: 'que', text: que }) : null,
     d.aviso ? el('p', { class: 'riesgo', text: d.aviso }) : null,
     d.rotos?.length ? el('p', { class: 'riesgo', text: `Enlaza a archivos que no existen en el proyecto: ${d.rotos.join(', ')}. Probablemente Kori inventó esas rutas.` }) : null,
@@ -1908,6 +1912,7 @@ async function refrescarEstado() {
   try {
     estado.info = await api('/api/estado');
     estado.flujo = estado.info.flujo;
+    estado.etiquetas = estado.info.etiquetas_herramientas || {};
     actualizarPermisosArchivos();
     $('btnMic').disabled = !!estado.info.sin_internet;
     $('btnVoz').disabled = false;

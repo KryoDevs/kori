@@ -163,10 +163,16 @@ vías nativas:
 
 **Estado de ejecución (28-dic-2026):** Sprint 1 (E-001 foco en Rechazar,
 E-002 rotación de bitácora con empalme verificable, E-003 token no-ASCII →
-403 limpio, E-004 fsync) y M2 (`almacen.py` + migración de `kori`,
-`espacio.py`, `conectores.py`, `actualizaciones.py`) **implementados**.
-`historial_chat.py` conserva su semántica propia de respaldo (se evalúa
-migrarlo en M3).
+403 limpio, E-004 fsync), M2 (`almacen.py` + migración de `kori`,
+`espacio.py`, `conectores.py`, `actualizaciones.py`) y **M1 con los tres
+pilotos** (`espacio_trabajo`, `spotify_control`, `taller_informes`): cada
+módulo exporta `ESPEC` (descripción, esquema, lecturas, títulos y verbos) y
+catálogo, política e interfaz derivan de ahí — añadir una herramienta con
+ESPEC ya no toca `catalogo_herramientas`, `politica_permisos` ni `app.js`.
+Las etiquetas viajan por `/api/estado` (`etiquetas_herramientas`). Divergencia
+histórica documentada en la prueba: `'descargar'` está en lecturas del taller
+pero no en su enum (el esquema la rechaza antes). `historial_chat.py`
+conserva su semántica propia de respaldo (se evalúa migrarlo en M3).
 
 | Sprint | Contenido | Por qué ese orden |
 | --- | --- | --- |

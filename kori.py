@@ -6066,6 +6066,8 @@ class Manejador(BaseHTTPRequestHandler):
                             "catalogo": [{k: e[k] for k in ("id", "nombre", "corto", "desc", "sugerencias", "skills")}
                                          for e in ESPECIALIDADES]},
                 "proyecto_activo": fijo["id"] if fijo else "",
+                "etiquetas_herramientas": {n: {"titulos": m.get("titulos") or {}, "verbos": m.get("verbos") or {}}
+                                           for n, (_, m) in HERRAMIENTAS.items() if isinstance(m, dict) and m.get("titulos")},
                 "total_herramientas": len(HERRAMIENTAS)})
         elif ruta == "/api/capacidades":
             cfg = config()

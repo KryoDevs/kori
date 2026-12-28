@@ -1,12 +1,23 @@
-"""Política común de herramientas. No sustituye las restricciones de rutas ni UAC."""
+"""Política común de herramientas. No sustituye las restricciones de rutas ni UAC.
+
+M1: las herramientas con especificación (ESPEC en su módulo de dominio) declaran
+aquí sus lecturas y su comportamiento en modo Sin internet; el resto mantiene
+las reglas históricas. Añadir una herramienta con ESPEC no toca este archivo.
+"""
 from errores import ErrorHerramienta
 
+import conectores
+import espacio
+import taller
+
 PERFILES = frozenset({'lectura', 'documentos', 'desarrollo'})
-TALLER_LECTURA = frozenset({'listar', 'abrir', 'buscar', 'fuente', 'contenido', 'comparar', 'salud', 'gramatica', 'descargar'})
-ESPACIO_LECTURA = frozenset({'listar', 'contexto'})
-SPOTIFY_LECTURA = frozenset({'estado', 'actual', 'cola', 'buscar'})
+ESPECS = {"espacio_trabajo": espacio.ESPEC, "spotify_control": conectores.ESPEC,
+          "taller_informes": taller.ESPEC}
+
+# Herramientas sin especificación que requieren red; las de ESPEC derivan de
+# su campo sin_internet. El conjunto público queda igual que antes.
 ACCIONES_SIN_INTERNET = frozenset({'probar_http', 'ejecutar_comando', 'abrir', 'probar_conexion', 'diagnosticar_red',
-                                   'estado_git', 'spotify_control'})
+                                   'estado_git'}) | {n for n, e in ESPECS.items() if e.get("sin_internet")}
 
 
 def http_mutante(args):
@@ -16,12 +27,8 @@ def http_mutante(args):
 
 def requiere_confirmacion(nombre, args, confirmables):
     args = args or {}
-    if nombre == 'taller_informes':
-        return args.get('accion') not in TALLER_LECTURA
-    if nombre == 'espacio_trabajo':
-        return args.get('accion') not in ESPACIO_LECTURA
-    if nombre == 'spotify_control':
-        return args.get('accion') not in SPOTIFY_LECTURA
+    if nombre in ESPECS:
+        return args.get('accion') not in ESPECS[nombre].get('lecturas') or frozenset()
     if nombre == 'probar_http' and (args.get('permitir_local') or http_mutante(args)):
         return True
     return nombre in confirmables
@@ -36,9 +43,7 @@ def validar(nombre, args, *, perfil, sin_internet, catalogo, confirmables, cambi
     if not isinstance(args, dict):
         raise ErrorHerramienta('Los argumentos de la herramienta deben ser un objeto.')
     mutacion = nombre in confirmables or nombre in cambian_tareas or nombre == 'guardar_nota'
-    if nombre == 'taller_informes':
-        mutacion = requiere_confirmacion(nombre, args, confirmables)
-    if nombre == 'espacio_trabajo' or nombre == 'spotify_control':
+    if nombre in ESPECS:
         mutacion = requiere_confirmacion(nombre, args, confirmables)
     if perfil == 'lectura' and nombre == 'probar_http' and (http_mutante(args) or args.get('permitir_local')):
         raise ErrorHerramienta('Solo lectura: petición HTTP mutante o privada bloqueada.')
