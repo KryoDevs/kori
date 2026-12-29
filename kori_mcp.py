@@ -117,6 +117,12 @@ def responder(mensaje):
 
 
 def main():
+    # Protocolo en UTF-8 SIEMPRE, sin importar la codificación local del SO.
+    for corriente in (sys.stdin, sys.stdout):
+        try:
+            corriente.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError):
+            pass
     kori.preparar_datos()
     for linea in sys.stdin:
         try:
@@ -125,7 +131,7 @@ def main():
             continue
         respuesta = responder(mensaje)
         if respuesta is not None:
-            sys.stdout.write(json.dumps(respuesta, ensure_ascii=False) + "\n")
+            sys.stdout.write(json.dumps(respuesta, ensure_ascii=True) + "\n")
             sys.stdout.flush()
 
 

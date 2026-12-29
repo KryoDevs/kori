@@ -43,7 +43,8 @@ class ClienteMCP:
         try:
             self._proceso = subprocess.Popen(
                 [comando, *argumentos], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, env=self._ambiente(entorno), cwd=cwd, shell=False)
+                stderr=subprocess.PIPE, env=self._ambiente(entorno), cwd=cwd, shell=False,
+                encoding="utf-8", errors="replace")
         except OSError as e:
             raise ErrorMCP(f"No se pudo iniciar el servidor MCP '{comando}': {e}") from e
         self._hilo_lectura = threading.Thread(target=self._leer, daemon=True)
@@ -69,7 +70,7 @@ class ClienteMCP:
                 if not linea:
                     continue
                 try:
-                    mensaje = json.loads(linea.decode("utf-8"))
+                    mensaje = json.loads(linea)  # el pipe ya entrega texto UTF-8
                 except (ValueError, UnicodeError):
                     continue  # línea no-JSON: se descarta (el stderr guarda el contexto)
                 if isinstance(mensaje, dict) and "id" in mensaje:
@@ -96,7 +97,7 @@ class ClienteMCP:
                                 "params": params or {}}, ensure_ascii=False,
                                separators=(",", ":")) + "\n"
             try:
-                self._proceso.stdin.write(linea.encode("utf-8"))
+                self._proceso.stdin.write(linea)  # stdin ya es texto UTF-8
                 self._proceso.stdin.flush()
             except OSError as e:
                 raise ErrorMCP(f"El servidor MCP no acepta mensajes: {e}") from e
@@ -149,7 +150,7 @@ class ClienteMCP:
             linea = json.dumps({"jsonrpc": "2.0", "method": metodo, "params": params or {}},
                                ensure_ascii=False, separators=(",", ":")) + "\n"
             try:
-                self._proceso.stdin.write(linea.encode("utf-8"))
+                self._proceso.stdin.write(linea)  # stdin ya es texto UTF-8
                 self._proceso.stdin.flush()
             except OSError:
                 pass
