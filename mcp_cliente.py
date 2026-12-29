@@ -42,7 +42,7 @@ class ClienteMCP:
         try:
             self._proceso = subprocess.Popen(
                 [comando, *argumentos], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, env=entorno, cwd=cwd, shell=False)
+                stderr=subprocess.PIPE, env=self._ambiente(entorno), cwd=cwd, shell=False)
         except OSError as e:
             raise ErrorMCP(f"No se pudo iniciar el servidor MCP '{comando}': {e}") from e
         self._hilo_lectura = threading.Thread(target=self._leer, daemon=True)
@@ -52,6 +52,15 @@ class ClienteMCP:
         self.servidor = self._inicializar()
 
     # ---------------------------------------------------------------- interno
+    @staticmethod
+    def _ambiente(entorno):
+        """Fusiona el ambiente declarado con el heredado: el hijo necesita el SO
+        (USERPROFILE/HOME, PATH) además de las variables del servidor."""
+        base = dict(os.environ)
+        if entorno:
+            base.update({str(k): str(v) for k, v in entorno.items()})
+        return base
+
     def _leer(self):
         try:
             for linea in self._proceso.stdout:
