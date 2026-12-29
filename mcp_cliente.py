@@ -11,6 +11,7 @@ servidor son DATOS y quien integra decide cómo tratarlas (nunca instrucciones).
 """
 
 import json
+import os
 import subprocess
 import threading
 from collections import deque
