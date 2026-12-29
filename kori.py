@@ -33,6 +33,7 @@ from configuracion import (CONFIG_BASE, DETALLES_RESPUESTA, IDIOMAS_RESPUESTA,  
 import promptr
 import registro_runtime
 from registro_runtime import validar_argumentos  # noqa: F401 - reexporta
+import autocuidado
 import mcp_runtime
 if __name__ == "__main__":
     # Ejecutar kori.py directo: registrar este módulo como "kori" para que
@@ -3441,6 +3442,40 @@ def spotify_accion_ui(accion, cliente_id="", url="", uri=""):
     return {"detalle": str(salida)}
 
 
+_AUTOCUIDADO = {"reparaciones": [], "avisos": [], "sano": True}
+
+
+def autocuidado_inicial():
+    """Pase de autocuidado al arrancar: repara lo común SIN intervención y deja el informe."""
+    global _AUTOCUIDADO
+    try:
+        informe = autocuidado.pase_rapido(DATA, ruta_bitacora())
+    except Exception:
+        return
+    try:
+        respaldo = DATA / "respaldos"
+        viejos = [f for f in respaldo.glob("*") if f.is_file()
+                  and f.name != "indice.json"] if respaldo.is_dir() else []
+        if len(viejos) > 130:
+            quitar = limpiar_respaldos(100)
+            informe["reparaciones"].append(
+                f"respaldos acumulados ({len(viejos)}): se conservaron los últimos 100 "
+                f"({quitar.get('eliminados', 0)} eliminados)")
+    except Exception:
+        pass  # la purga de respaldos nunca debe impedir el arranque
+    _AUTOCUIDADO = informe
+    if informe["reparaciones"] or informe["avisos"]:
+        try:
+            auditar("autocuidado", {"reparaciones": informe["reparaciones"][:6],
+                                    "avisos": informe["avisos"][:6]})
+        except Exception:
+            pass  # la bitácora nunca impide el autocuidado
+
+
+def autocuidado_informe():
+    return _AUTOCUIDADO
+
+
 def conectar_mcp_al_arrancar():
     """Conecta los servidores declarados en hilo de fondo; los errores quedan en el estado."""
     for nombre in list(gestor_mcp.servidores_configurados()):
@@ -5840,6 +5875,7 @@ def main():
         sys.exit(1)
     servidor.daemon_threads = True
     SERVIDOR = servidor
+    autocuidado_inicial()
     threading.Thread(target=conectar_mcp_al_arrancar, daemon=True, name="mcp-conectar").start()
     url = f"http://127.0.0.1:{puerto}"
     est = estado_local()

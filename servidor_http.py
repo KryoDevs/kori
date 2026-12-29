@@ -323,6 +323,8 @@ class Manejador(BaseHTTPRequestHandler):
                              "limites": "Evaluación orientativa con argumentos básicos. El proyecto, el flujo, los argumentos y otras políticas pueden bloquear una acción. No es un aislamiento del sistema operativo."})
         elif ruta == "/api/sistema/resumen":
             self._json(200, diagnostico_sistema.resumen(kori.ram_bytes))
+        elif ruta == "/api/autocuidado":
+            self._json(200, kori.autocuidado_informe())
         elif ruta == "/api/bitacora/resumen":
             self._json(200, bitacora.resumen(kori.ruta_bitacora()))
         elif ruta == "/api/mcp":
