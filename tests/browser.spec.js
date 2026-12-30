@@ -93,18 +93,22 @@ test('mascota de escritorio muestra estados, descanso y respeta movimiento reduc
     window.pywebview = { api: {
       mascota_abrir_chat: () => window.accionesMascota.push('chat'),
       mascota_ocultar: () => window.accionesMascota.push('ocultar'),
+      mascota_actualizar_estado: (estado) => window.koriActualizarEstado(estado),
     } };
   });
   await page.setViewportSize({ width: 220, height: 260 });
   await page.goto('/mascota-escritorio.html');
-  await expect(page.locator('#mascotaEstado')).toHaveText('Aquí contigo');
-  await expect(page.locator('#mascotaImagen')).toHaveCSS('animation-name', 'none');
+  await expect(page.locator('#koriPetBurbuja')).toHaveText('Kori lista');
+  await expect(page.locator('#koriPetImagen')).toHaveCSS('animation-name', 'none');
+  await page.locator('#koriPet').click({ button: 'right' });
   await page.getByRole('button', { name: 'Descansar' }).click();
-  await expect(page.locator('#mascotaEstado')).toHaveText('Descansando');
+  await expect(page.locator('#koriPetBurbuja')).toHaveText('Descansando');
   await page.evaluate(() => window.koriActualizarEstado('pensando'));
-  await expect(page.locator('#mascotaEstado')).toHaveText('Pensando…');
-  await page.getByRole('button', { name: 'Chat', exact: true }).click();
-  await page.getByRole('button', { name: 'Ocultar', exact: true }).click();
+  await expect(page.locator('#koriPetBurbuja')).toHaveText('Pensando…');
+  await page.locator('#koriPet').click({ button: 'right' });
+  await page.getByRole('button', { name: 'Abrir el chat' }).click();
+  await page.locator('#koriPet').click({ button: 'right' });
+  await page.getByRole('button', { name: 'Ocultar mascota' }).click();
   expect(await page.evaluate(() => window.accionesMascota)).toEqual(['chat', 'ocultar']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(220);
 });

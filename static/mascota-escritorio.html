@@ -1,23 +1,21 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mascota Kori</title>
+  <meta charset="UTF-8">
+  <title>Kori</title>
   <link rel="stylesheet" href="mascota-escritorio.css">
-  <script src="mascota-escritorio.js" defer></script>
 </head>
 <body>
-  <main class="mascota" aria-label="Mascota de escritorio Kori">
-    <div class="mascota-arrastrar pywebview-drag-region" title="Arrastra para mover a Kori">
-      <img id="mascotaImagen" class="mascota-imagen pywebview-drag-region" src="img/kori.webp" alt="Kori, tu mascota de escritorio" draggable="false">
+  <main class="kori-pet" id="koriPet" data-estado="lista" tabindex="0" aria-label="Mascota Kori">
+    <img id="koriPetImagen" class="kori-pet__imagen pywebview-drag-region" draggable="false"
+         src="img/kori.webp" alt="Kori, tu mascota (clic: estado · doble clic: chat · clic derecho: menú)">
+    <p id="koriPetBurbuja" class="kori-pet__burbuja" aria-live="polite">Kori lista</p>
+    <div id="koriPetMenu" class="kori-pet__menu" hidden>
+      <button type="button" id="koriPetMenuChat">Abrir el chat</button>
+      <button type="button" id="koriPetMenuDescanso">Descansar</button>
+      <button type="button" id="koriPetMenuOcultar">Ocultar mascota</button>
     </div>
-    <p id="mascotaEstado" class="mascota-estado" aria-live="polite">Aquí contigo</p>
-    <nav class="mascota-acciones" aria-label="Acciones de la mascota">
-      <button id="mascotaChat" type="button" title="Abrir el chat de Kori">Chat</button>
-      <button id="mascotaDescanso" type="button" title="Poner a Kori a descansar">Descansar</button>
-      <button id="mascotaOcultar" type="button" title="Ocultar la mascota; se puede volver a mostrar desde Kori">Ocultar</button>
-    </nav>
   </main>
+  <script src="mascota-escritorio.js"></script>
 </body>
 </html>

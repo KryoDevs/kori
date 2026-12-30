@@ -7,6 +7,14 @@
   let ventanaMascota = null;
   let aperturaPendiente = false;
   let dormida = false;
+  let temporizadorBurbujaPip = null;
+  const mostrarBurbujaPip = (fija = false) => {
+    const burbuja = ventanaMascota?.document.getElementById('koriPipEstado');
+    if (!burbuja) return;
+    burbuja.classList.add('visible');
+    if (temporizadorBurbujaPip) clearTimeout(temporizadorBurbujaPip);
+    if (!fija) temporizadorBurbujaPip = setTimeout(() => burbuja.classList.remove('visible'), 2600);
+  };
   let estadoChat = 'lista';
   let mascotaNativa = { disponible: false, visible: false };
   const etiquetasEstado = {
@@ -19,19 +27,18 @@
   const avisar = (texto) => { if (nota) nota.textContent = texto; };
   const imagenes = () => {
     const imagen = ventanaMascota?.document.getElementById('koriPipImagen');
-    const estado = ventanaMascota?.document.getElementById('koriPipEstado');
-    const accion = ventanaMascota?.document.getElementById('koriPipDescansar');
-    const senal = ventanaMascota?.document.querySelector('.kori-pip__signal');
+    const burbuja = ventanaMascota?.document.getElementById('koriPipEstado');
     const marco = ventanaMascota?.document.querySelector('.kori-pip__frame');
-    if (!imagen || !estado || !accion) return;
+    const itemDescanso = ventanaMascota?.document.getElementById('koriPipDescansar');
+    if (!imagen || !burbuja || !marco) return;
     imagen.src = new URL(dormida ? 'img/kori-dormido.webp' : 'img/kori.webp', location.href).href;
-    imagen.alt = dormida ? 'Kori dormido' : 'Kori, mapache con polerón negro y cable de red';
+    imagen.alt = dormida ? 'Kori dormido' : 'Kori, tu mascota (clic: estado · doble clic: chat · clic derecho: menú)';
     imagen.classList.toggle('descansando', dormida);
-    estado.textContent = dormida ? 'Descansando' : (etiquetasEstado[estadoChat] || etiquetasEstado.lista);
-    if (senal) senal.dataset.estado = dormida ? 'descanso' : estadoChat;
-    if (marco) marco.dataset.estado = dormida ? 'descanso' : estadoChat;
-    accion.textContent = dormida ? 'Despertar' : 'Descansar';
-    accion.setAttribute('aria-label', dormida ? 'Despertar a Kori' : 'Poner a Kori a descansar');
+    burbuja.textContent = dormida ? 'Descansando' : (etiquetasEstado[estadoChat] || etiquetasEstado.lista);
+    burbuja.dataset.estado = dormida ? 'descanso' : estadoChat;
+    marco.dataset.estado = dormida ? 'descanso' : estadoChat;
+    if (itemDescanso) itemDescanso.textContent = dormida ? 'Despertar' : 'Descansar';
+    mostrarBurbujaPip(dormida);
   };
 
   const sincronizarBoton = () => {
@@ -56,61 +63,90 @@
     const marco = doc.createElement('main');
     marco.className = 'kori-pip';
     marco.setAttribute('aria-label', 'Mascota flotante Kori');
-    const marcoInterior = doc.createElement('section');
-    marcoInterior.className = 'kori-pip__frame';
-    const cabecera = doc.createElement('header');
-    cabecera.className = 'kori-pip__header';
-    const cabeza = doc.createElement('img');
-    cabeza.src = new URL('img/kori-cabeza.webp', location.href).href;
-    cabeza.alt = '';
-    const identidad = doc.createElement('span');
-    identidad.className = 'kori-pip__identity';
-    const nombre = doc.createElement('strong');
-    nombre.textContent = 'Kori';
-    const descripcion = doc.createElement('small');
-    descripcion.textContent = 'Tu compañera de escritorio';
-    identidad.append(nombre, descripcion);
-    const senal = doc.createElement('span');
-    senal.className = 'kori-pip__signal';
-    senal.setAttribute('aria-hidden', 'true');
-    cabecera.append(cabeza, identidad, senal);
-
+    const frame = doc.createElement('section');
+    frame.className = 'kori-pip__frame';
+    frame.dataset.estado = 'lista';
+    frame.tabIndex = 0;
     const escenario = doc.createElement('div');
     escenario.className = 'kori-pip__stage';
     const imagen = doc.createElement('img');
     imagen.className = 'kori-pip__image';
     imagen.id = 'koriPipImagen';
+    imagen.draggable = false;
     escenario.append(imagen);
-
-    const estado = doc.createElement('p');
-    estado.className = 'kori-pip__estado';
-    estado.id = 'koriPipEstado';
-    estado.setAttribute('aria-live', 'polite');
-    const acciones = doc.createElement('div');
-    acciones.className = 'kori-pip__acciones';
-    const dormir = doc.createElement('button');
-    dormir.className = 'btn primario';
-    dormir.id = 'koriPipDescansar';
-    dormir.type = 'button';
-    const abrirChat = doc.createElement('button');
-    abrirChat.className = 'btn linea';
-    abrirChat.id = 'koriPipChat';
-    abrirChat.type = 'button';
-    abrirChat.textContent = 'Abrir chat';
-    acciones.append(dormir, abrirChat);
-    marcoInterior.append(cabecera, escenario, estado, acciones);
-    marco.append(marcoInterior);
+    const burbuja = doc.createElement('p');
+    burbuja.className = 'kori-pip__estado';
+    burbuja.id = 'koriPipEstado';
+    burbuja.setAttribute('aria-live', 'polite');
+    const menu = doc.createElement('div');
+    menu.className = 'kori-pip__menu';
+    menu.id = 'koriPipMenu';
+    menu.hidden = true;
+    const itemChat = doc.createElement('button');
+    itemChat.type = 'button';
+    itemChat.textContent = 'Abrir el chat';
+    const descanso = doc.createElement('button');
+    descanso.type = 'button';
+    descanso.id = 'koriPipDescansar';
+    const ocultar = doc.createElement('button');
+    ocultar.type = 'button';
+    ocultar.textContent = 'Ocultar mascota';
+    menu.append(itemChat, descanso, ocultar);
+    frame.append(escenario, burbuja, menu);
+    marco.append(frame);
     doc.body.replaceChildren(marco);
 
-    doc.getElementById('koriPipDescansar').addEventListener('click', () => {
-      dormida = !dormida;
-      imagenes();
-    });
-    doc.getElementById('koriPipChat').addEventListener('click', () => {
+    const enfocarChat = () => {
       window.focus();
       const entrada = document.getElementById('entrada');
       if (entrada) entrada.focus();
       else avisar('Kori está dormida. Pulsa Ctrl+Alt+K para volver a abrirla.');
+    };
+    const alternarBurbuja = () => {
+      if (burbuja.classList.contains('visible')) {
+        if (temporizadorBurbujaPip) clearTimeout(temporizadorBurbujaPip);
+        burbuja.classList.remove('visible');
+      } else mostrarBurbujaPip();
+    };
+    const mostrarMenu = () => { menu.hidden = false; itemChat.focus(); };
+    const ocultarMenu = () => { menu.hidden = true; };
+
+    descanso.addEventListener('click', () => { dormida = !dormida; imagenes(); });
+    itemChat.addEventListener('click', enfocarChat);
+    ocultar.addEventListener('click', () => ventanaMascota?.close());
+    frame.addEventListener('click', (e) => { if (!menu.contains(e.target)) { ocultarMenu(); alternarBurbuja(); } });
+    frame.addEventListener('dblclick', enfocarChat);
+    frame.addEventListener('contextmenu', (e) => { e.preventDefault(); ocultarMenu(); mostrarMenu(); });
+    frame.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') alternarBurbuja();
+      if (e.key === 'm' || e.key === 'M') { menu.hidden ? mostrarMenu() : ocultarMenu(); }
+    });
+    // Arrastre del personaje dentro de la ventana (posición persistente).
+    const clave = 'kori-mascota-pip';
+    try {
+      const guardado = JSON.parse(localStorage.getItem(clave) || '{}');
+      if (guardado.x != null) imagen.style.translate = `${guardado.x}px ${guardado.y || 0}px`;
+    } catch { /* posición por defecto */ }
+    let arrastre = null;
+    frame.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || menu.contains(e.target)) return;
+      arrastre = { x: e.clientX, y: e.clientY, dx: 0, dy: 0, movio: false };
+    });
+    ventana.addEventListener('pointermove', (e) => {
+      if (!arrastre) return;
+      arrastre.dx = e.clientX - arrastre.x;
+      arrastre.dy = e.clientY - arrastre.y;
+      if (Math.abs(arrastre.dx) + Math.abs(arrastre.dy) > 6) {
+        arrastre.movio = true;
+        imagen.style.translate = `${arrastre.dx}px ${arrastre.dy}px`;
+      }
+    });
+    ventana.addEventListener('pointerup', () => {
+      if (!arrastre) return;
+      if (arrastre.movio) {
+        try { localStorage.setItem(clave, JSON.stringify({ x: arrastre.dx, y: arrastre.dy })); } catch { /* sin almacenamiento */ }
+      }
+      arrastre = null;
     });
     imagenes();
     ventana.addEventListener('pagehide', () => {
@@ -163,8 +199,8 @@
     boton.disabled = true;
     try {
       ventanaMascota = await window.documentPictureInPicture.requestWindow({
-        width: 300,
-        height: 420,
+        width: 210,
+        height: 240,
         preferInitialWindowPlacement: true,
       });
       montarVentana(ventanaMascota);

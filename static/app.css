@@ -639,32 +639,40 @@ dialog.experto{width:min(760px,calc(100vw - 24px))}
   .redactar{padding:8px 10px 10px}
 }
 
-/* Mascota en Document Picture-in-Picture */
-.kori-pip-body{overflow:hidden;background:var(--bg);user-select:none}
-.kori-pip{height:100%;padding:10px;background:radial-gradient(ellipse at 50% 0%,color-mix(in srgb,var(--copper) 8%,var(--bg)),var(--bg) 70%)}
-.kori-pip__frame{height:100%;display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:0 12px 28px rgba(30,26,24,.14)}
-.kori-pip__header{display:flex;align-items:center;gap:9px;min-height:34px}
-.kori-pip__header img{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--bg);object-fit:cover}
-.kori-pip__identity{display:grid;gap:1px;flex:1;line-height:1.15}
-.kori-pip__identity strong{font:700 17px/1.1 var(--display);letter-spacing:-.01em}
-.kori-pip__identity small{color:var(--muted);font-size:11px}
-.kori-pip__signal{width:8px;height:8px;border-radius:50%;background:var(--moss);box-shadow:0 0 0 3px color-mix(in srgb,var(--moss) 14%,transparent)}
-.kori-pip__signal[data-estado="pensando"]{background:var(--copper);box-shadow:0 0 0 3px color-mix(in srgb,var(--copper) 16%,transparent);animation:kori-pip-pulso 1.4s ease-in-out infinite}
-.kori-pip__signal[data-estado="respondiendo"]{background:var(--moss);box-shadow:0 0 0 3px color-mix(in srgb,var(--moss) 16%,transparent)}
-.kori-pip__signal[data-estado="aprobacion"]{background:var(--amber);box-shadow:0 0 0 3px color-mix(in srgb,var(--amber) 18%,transparent)}
-.kori-pip__signal[data-estado="error"]{background:var(--danger);box-shadow:0 0 0 3px color-mix(in srgb,var(--danger) 18%,transparent)}
-.kori-pip__signal[data-estado="descanso"]{background:var(--muted);box-shadow:0 0 0 3px color-mix(in srgb,var(--muted) 14%,transparent)}
-.kori-pip__frame[data-estado="aprobacion"]{border-color:color-mix(in srgb,var(--amber) 48%,var(--line))}
-.kori-pip__frame[data-estado="error"]{border-color:color-mix(in srgb,var(--danger) 48%,var(--line))}
-.kori-pip__stage{display:grid;place-items:center;flex:1;min-height:0;overflow:hidden;border:1px solid color-mix(in srgb,var(--line) 65%,transparent);border-radius:13px;background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 45%,var(--surface)),var(--bg))}
-.kori-pip__image{display:block;width:100%;height:100%;padding:3px;object-fit:contain;filter:drop-shadow(0 8px 10px rgba(30,26,24,.18));transform-origin:center bottom;animation:kori-pip-bob 4.2s ease-in-out infinite}
+/* Mascota en Document Picture-in-Picture: solo el personaje, estilo PNG.
+   Sin tarjeta ni cabecera: la burbuja y el menú aparecen al pedir. */
+.kori-pip-body{overflow:hidden;background:transparent;user-select:none}
+.kori-pip{position:relative;height:100%;background:transparent}
+.kori-pip__frame{position:relative;height:100%;display:grid;place-items:center;cursor:grab}
+.kori-pip__frame:active{cursor:grabbing}
+.kori-pip__stage{position:absolute;inset:0;display:grid;place-items:center}
+.kori-pip__image{display:block;width:92%;height:92%;object-fit:contain;pointer-events:none;
+  filter:drop-shadow(0 8px 12px rgba(30,26,24,.20));transform-origin:center bottom;animation:kori-pip-bob 4.2s ease-in-out infinite}
 .kori-pip__image.descansando{animation:none;transform:none}
-.kori-pip__estado{text-align:center;color:var(--muted);font-size:11px;line-height:1.2}
-.kori-pip__acciones{display:flex;gap:8px}
-.kori-pip__acciones .btn{flex:1;min-width:0;min-height:40px;padding:7px 9px;font-size:13px}
+.kori-pip__estado{position:absolute;top:6px;left:50%;transform:translateX(-50%);max-width:92%;
+  margin:0;padding:5px 11px;border-radius:14px;background:#26221fe8;color:#fff;font:600 12px/1.3 var(--body);
+  text-align:center;opacity:0;visibility:hidden;transition:opacity .22s ease,visibility .22s ease;pointer-events:none;z-index:2}
+.kori-pip__estado.visible{opacity:1;visibility:visible}
+.kori-pip__estado[data-estado="aprobacion"]{background:color-mix(in srgb,var(--amber) 88%,#000)}
+.kori-pip__estado[data-estado="error"]{background:color-mix(in srgb,var(--danger) 88%,#000)}
+.kori-pip__estado[data-estado="pensando"]{background:#3d2f1ce8}
+.kori-pip__menu{position:absolute;right:6px;bottom:6px;display:flex;flex-direction:column;gap:2px;padding:5px;
+  border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 10px 26px rgba(30,26,24,.20);z-index:3}
+.kori-pip__menu[hidden]{display:none}
+.kori-pip__menu button{border:0;border-radius:8px;background:transparent;color:var(--fg);
+  font:600 12px var(--body);padding:7px 10px;cursor:pointer;text-align:left}
+.kori-pip__menu button:hover,.kori-pip__menu button:focus-visible{background:var(--bg-2);outline:none}
 @keyframes kori-pip-bob{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-3px) scale(1.008)}}
-@keyframes kori-pip-pulso{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--copper) 6%,transparent)}}
-@media(prefers-reduced-motion:reduce){.kori-pip__image,.kori-pip__signal{animation:none}}
+@media(prefers-reduced-motion:reduce){.kori-pip__image{animation:none}}
+
+/* Movimiento suave del personaje; no desplaza el diseño ni impide interactuar. */
+.inicio-personaje img{transform-origin:center bottom;animation:kori-respirar 5s ease-in-out infinite}
+.kori-pip__frame[data-estado="pensando"] .kori-pip__image{animation:kori-pensar 2.2s ease-in-out infinite}
+.kori-pip__frame[data-estado="respondiendo"] .kori-pip__image{animation:kori-hablar 1.5s ease-in-out infinite}
+@keyframes kori-respirar{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-4px) scale(1.015)}}
+@keyframes kori-pensar{0%,100%{transform:rotate(0)}50%{transform:translateY(-3px) rotate(-3deg)}}
+@keyframes kori-hablar{0%,100%{transform:scale(1)}50%{transform:translateY(-3px) scale(1.025)}}
+@media(prefers-reduced-motion:reduce){.inicio-personaje img,.kori-pip__frame .kori-pip__image{animation:none}}
 
 /* Movimiento suave del personaje; no desplaza el diseño ni impide interactuar. */
 .inicio-personaje img{transform-origin:center bottom;animation:kori-respirar 5s ease-in-out infinite}
