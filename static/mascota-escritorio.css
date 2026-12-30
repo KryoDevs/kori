@@ -1,17 +1,32 @@
-*{box-sizing:border-box}
-html,body{width:100%;height:100%;margin:0;background:transparent;font-family:system-ui,"Segoe UI",sans-serif}
-.mascota{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;padding:2px 5px 8px}
-.mascota-arrastrar{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;flex:1;min-height:0;width:100%;overflow:hidden;cursor:grab}
-.mascota-arrastrar:active{cursor:grabbing}
-.mascota-imagen{display:block;width:100%;height:100%;min-height:0;object-fit:contain;user-select:none;animation:respirar 4.2s ease-in-out infinite;filter:drop-shadow(0 5px 5px #0003)}
-.mascota[data-estado="pensando"] .mascota-imagen{animation:pensar 2.2s ease-in-out infinite}
-.mascota[data-estado="respondiendo"] .mascota-imagen{animation:hablar 1.5s ease-in-out infinite}
-.mascota[data-estado="descanso"] .mascota-imagen{animation:none}
-.mascota-estado{margin:0 0 5px;padding:3px 10px;border-radius:20px;background:#26221f;color:#fff;font-size:12px;font-weight:600}
-.mascota-acciones{display:flex;gap:3px;padding:4px;border:1px solid #53483e;border-radius:14px;background:#26221f}
-.mascota-acciones button{border:0;border-radius:8px;background:transparent;color:#fff;font:600 11px system-ui,sans-serif;padding:7px;cursor:pointer}
-.mascota-acciones button:hover,.mascota-acciones button:focus-visible{background:#55483d;outline:2px solid #f08643;outline-offset:-2px}
-@keyframes respirar{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
-@keyframes pensar{0%,100%{transform:rotate(0)}50%{transform:translateY(-3px) rotate(-3deg)}}
-@keyframes hablar{0%,100%{transform:scale(1)}50%{transform:translateY(-3px) scale(1.02)}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* Ventana nativa de la mascota: solo el personaje tipo PNG + burbuja de diálogo.
+   El fondo es transparente (pywebview transparent=True); sin tarjeta ni cabecera. */
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;
+  font-family:"Segoe UI",system-ui,-apple-system,sans-serif}
+.kori-pet{position:relative;width:100%;height:100%;display:grid;place-items:center;cursor:grab;outline:none}
+.kori-pet:active{cursor:grabbing}
+.kori-pet__imagen{width:100%;height:100%;object-fit:contain;pointer-events:auto;
+  filter:drop-shadow(0 6px 10px rgba(30,26,24,.25));transform-origin:center bottom;
+  animation:kori-pet-bob 4.2s ease-in-out infinite}
+.kori-pet__imagen.dormido{animation:none;transform:none}
+.kori-pet__burbuja{position:absolute;top:4px;left:50%;transform:translateX(-50%);max-width:96%;
+  padding:6px 12px;border-radius:14px;background:rgba(38,34,31,.92);color:#fff;
+  font-size:12.5px;font-weight:600;line-height:1.3;text-align:center;
+  opacity:0;visibility:hidden;transition:opacity .22s ease,visibility .22s ease;pointer-events:none;z-index:2}
+.kori-pet__burbuja.visible{opacity:1;visibility:visible}
+.kori-pet[data-estado="aprobacion"] .kori-pet__burbuja{background:rgba(146,64,14,.93)}
+.kori-pet[data-estado="error"] .kori-pet__burbuja{background:rgba(153,27,27,.93)}
+.kori-pet[data-estado="pensando"] .kori-pet__burbuja{background:rgba(61,47,28,.93)}
+.kori-pet[data-estado="pensando"] .kori-pet__imagen{animation:kori-pet-pensar 2.2s ease-in-out infinite}
+.kori-pet[data-estado="respondiendo"] .kori-pet__imagen{animation:kori-pet-hablar 1.5s ease-in-out infinite}
+.kori-pet__menu{position:absolute;right:8px;bottom:8px;display:flex;flex-direction:column;gap:2px;
+  padding:5px;border-radius:12px;background:#fffdfacc;color:#26221f;z-index:3;
+  box-shadow:0 10px 26px rgba(30,26,24,.22)}
+.kori-pet__menu[hidden]{display:none}
+.kori-pet__menu button{border:0;border-radius:8px;background:transparent;color:#26221f;
+  font:600 12px/1 "Segoe UI",system-ui,sans-serif;padding:8px 11px;cursor:pointer;text-align:left}
+.kori-pet__menu button:hover,.kori-pet__menu button:focus-visible{background:rgba(30,26,24,.08);outline:none}
+@keyframes kori-pet-bob{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-3px) scale(1.008)}}
+@keyframes kori-pet-pensar{0%,100%{transform:rotate(0)}50%{transform:translateY(-3px) rotate(-3deg)}}
+@keyframes kori-pet-hablar{0%,100%{transform:scale(1)}50%{transform:translateY(-3px) scale(1.025)}}
+@media(prefers-reduced-motion:reduce){.kori-pet__imagen{animation:none}}

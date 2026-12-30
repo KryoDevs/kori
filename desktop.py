@@ -126,7 +126,7 @@ class MascotaKori:
         self.descanso_manual = False
         self.animacion_pausada = False
         self._fase_animacion = time.monotonic()
-        self._posicion_pet_base = 0.35
+        self._posicion_pet_base = 0.5
         self._temporizador_pet = None
         self._usa_clave_transparencia = True
         preferencias = kori.leer_json("mascota_escritorio.json", {})
@@ -163,46 +163,24 @@ class MascotaKori:
             y = int(posicion.get("y", 180))
         except (AttributeError, TypeError, ValueError):
             x, y = 80, 180
-        x = max(0, min(x, max(0, self.pet.winfo_screenwidth() - 192)))
-        y = max(0, min(y, max(0, self.pet.winfo_screenheight() - 248)))
-        self.pet.geometry(f"192x248+{x}+{y}")
+        x = max(0, min(x, max(0, self.pet.winfo_screenwidth() - 224)))
+        y = max(0, min(y, max(0, self.pet.winfo_screenheight() - 224)))
+        self.pet.geometry(f"224x224+{x}+{y}")
         carpeta_img = Path(kori.STATIC) / "img"
-        normal = self._preparar_sprite(carpeta_img / "kori.webp", (160, 160))
-        dormir = self._preparar_sprite(carpeta_img / "kori-dormido.webp", (160, 160))
+        normal = self._preparar_sprite(carpeta_img / "kori.webp", (200, 200))
+        dormir = self._preparar_sprite(carpeta_img / "kori-dormido.webp", (200, 200))
         self._imagen_pet = ImageTk.PhotoImage(normal)
         self._imagen_sueno = ImageTk.PhotoImage(dormir)
         self.pet_icono = tk.Label(self.pet, image=self._imagen_pet, bg=self._fondo_mascota(), cursor="hand2", bd=0)
         self.pet_icono.place(relx=0.5, rely=self._posicion_pet_base, anchor="center")
-        self.pet_nombre = tk.Label(self.pet, text="Kori", fg=self.PALETA["texto"], bg=self.PALETA["superficie"], padx=13, pady=3,
-                                   font=("Segoe UI", 9, "bold"), cursor="hand2")
-        self.pet_nombre.place(relx=0.5, rely=0.72, anchor="center")
-        p = self.PALETA
-        self.pet_toolbar = tk.Canvas(self.pet, width=160, height=44, bg=self._fondo_mascota(),
-                                     highlightthickness=0, bd=0)
-        pastilla = "#211d1a" if self.tema_oscuro else "#26221f"
-        borde = "#3d352f" if self.tema_oscuro else "#3c342f"
-        self.pet_toolbar.create_polygon(
-            14, 0, 146, 0, 160, 14, 160, 30, 146, 44, 14, 44, 0, 30, 0, 14,
-            smooth=True, splinesteps=24, fill=pastilla, outline=borde, width=1)
-        self.pet_toolbar.place(relx=0.5, rely=0.89, anchor="center")
-        botones_mascota = (
-            ("✎", self.abrir_chat),
-            ("▤", self.abrir_biblioteca),
-            ("⌄", lambda: self._menu_mascota(None)),
-        )
-        for centro, (icono, accion) in zip((32, 80, 128), botones_mascota):
-            boton = tk.Button(self.pet_toolbar, text=icono, command=accion, cursor="hand2", bd=0,
-                              relief="flat", bg=pastilla, fg=p["texto"],
-                              activebackground=("#342d28" if self.tema_oscuro else "#3a3430"),
-                              activeforeground=p["texto"], font=("Segoe UI Symbol", 14),
-                              width=2, height=1, takefocus=False)
-            boton.place(x=centro, y=22, anchor="center")
-            boton.bind("<Enter>", lambda _e, w=boton, color=("#342d28" if self.tema_oscuro else "#3a3430"): w.configure(bg=color))
-            boton.bind("<Leave>", lambda _e, w=boton, color=pastilla: w.configure(bg=color))
-            boton.bind("<Button-3>", self._menu_mascota)
-            boton.configure(takefocus=False)
+        # Burbuja de diálogo estilo cómic: solo aparece al pedir; nada fijo en pantalla.
+        self.pet_burbuja = tk.Label(self.pet, text="", fg="#fffdf8", bg="#26221f", padx=11, pady=4,
+                                    font=("Segoe UI", 9, "bold"), wraplength=190, justify="center")
+        self._temporizador_burbuja = None
+        self._arrastre = None
+        self._arrastre_movio = False
         self._actualizar_estado_mascota("lista")
-        for objeto in (self.pet_icono, self.pet_nombre):
+        for objeto in (self.pet_icono,):
             objeto.bind("<Button-1>", self._iniciar_arrastre)
             objeto.bind("<B1-Motion>", self._mover_arrastre)
             objeto.bind("<ButtonRelease-1>", self._guardar_posicion)
@@ -236,19 +214,47 @@ class MascotaKori:
     def _fondo_mascota(self):
         return self.FONDO if self._usa_clave_transparencia else self.PALETA["panel"]
 
+    def _mostrar_burbuja(self, texto, fija=False):
+        """Burbuja de diálogo temporal: aparece al pedir y se disuelve sola."""
+        if not self.pet.winfo_exists() or not self.pet_burbuja.winfo_exists():
+            return
+        if self._temporizador_burbuja is not None:
+            try:
+                self.pet.after_cancel(self._temporizador_burbuja)
+            except tk.TclError:
+                pass
+            self._temporizador_burbuja = None
+        self.pet_burbuja.configure(text=texto)
+        self.pet_burbuja.place(relx=0.5, rely=0.02, anchor="n")
+        self.pet_burbuja.lift()
+        if not fija:
+            self._temporizador_burbuja = self.pet.after(2600, self._ocultar_burbuja)
+
+    def _ocultar_burbuja(self):
+        self._temporizador_burbuja = None
+        if self.pet_burbuja.winfo_exists():
+            self.pet_burbuja.place_forget()
+
     def _iniciar_arrastre(self, evento):
         self._arrastre = (evento.x_root, evento.y_root, self.pet.winfo_x(), self.pet.winfo_y())
+        self._arrastre_movio = False
 
     def _mover_arrastre(self, evento):
         if not self._arrastre:
             return
         x0, y0, px, py = self._arrastre
-        x = max(0, min(px + evento.x_root - x0, max(0, self.pet.winfo_screenwidth() - 192)))
-        y = max(0, min(py + evento.y_root - y0, max(0, self.pet.winfo_screenheight() - 248)))
+        x = max(0, min(px + evento.x_root - x0, max(0, self.pet.winfo_screenwidth() - 224)))
+        y = max(0, min(py + evento.y_root - y0, max(0, self.pet.winfo_screenheight() - 224)))
+        if abs(evento.x_root - x0) + abs(evento.y_root - y0) > 4:
+            self._arrastre_movio = True
         self.pet.geometry(f"+{x}+{y}")
 
     def _guardar_posicion(self, _evento=None):
+        if getattr(self, "_arrastre", None) and not getattr(self, "_arrastre_movio", False):
+            # Clic sin arrastre: la mascota cuenta cómo está, como una mascota de verdad.
+            self._mostrar_burbuja(self.TEXTOS_MASCOTA.get(self.estado_mascota, ("Kori lista",))[0])
         self._arrastre = None
+
         try:
             kori.guardar_json("mascota_escritorio.json", {"x": self.pet.winfo_x(), "y": self.pet.winfo_y(),
                                                         "visible": self.mascota_visible})
@@ -307,24 +313,28 @@ class MascotaKori:
                 and self.estado_mascota == "lista"):
             self._temporizador_pet = self.pet.after(milisegundos, self._animar_pet)
 
+    TEXTOS_MASCOTA = {
+        "lista": ("Kori lista", None, None),
+        "pensando": ("Pensando…", "#3d2f1c", None),
+        "respondiendo": ("Respondiendo…", None, None),
+        "aprobacion": ("Esperando tu aprobación", None, None),
+        "error": ("Revisa la conexión", None, None),
+        "descanso": ("Descansando", None, None),
+    }
+
     def _actualizar_estado_mascota(self, estado):
         """Muestra en la mascota el estado real del chat sin robarle el foco."""
-        textos = {
-            "lista": ("Kori · Lista", "superficie", "texto"),
-            "pensando": ("Kori · Pensando", "cobre", "sobre_acento"),
-            "respondiendo": ("Kori · Responde", "petroleo", "sobre_acento"),
-            "aprobacion": ("Kori · Te espera", "ambar", "sobre_acento"),
-            "error": ("Kori · Revisa conexión", "peligro", "sobre_acento"),
-            "descanso": ("Kori · Descansa", "superficie", "muted"),
-        }
-        if estado not in textos:
+        if estado not in self.TEXTOS_MASCOTA:
             estado = "lista"
         self.estado_mascota = estado
         if not self.pet.winfo_exists():
             return
-        texto, fondo, color = textos[estado]
-        if self.pet_nombre and self.pet_nombre.winfo_exists():
-            self.pet_nombre.configure(text=texto, bg=self.PALETA[fondo], fg=self.PALETA[color])
+        texto = self.TEXTOS_MASCOTA[estado][0]
+        if self.pet_burbuja and self.pet_burbuja.winfo_exists():
+            if estado == "descanso":
+                self._mostrar_burbuja(texto, fija=True)
+            else:
+                self._mostrar_burbuja(texto)
         if estado != "lista" and self.pet_icono and self.pet_icono.winfo_exists():
             self.pet_icono.configure(image=self._imagen_sueno if estado == "descanso" else self._imagen_pet)
             self.pet_icono.place_configure(rely=self._posicion_pet_base)
@@ -365,8 +375,8 @@ class MascotaKori:
         menu.add_command(label="Ocultar mascota", command=self.alternar_visibilidad_mascota)
         menu.add_separator()
         menu.add_command(label="Salir de Kori", command=self.salir)
-        x = evento.x_root if evento else self.pet.winfo_rootx() + 170
-        y = evento.y_root if evento else self.pet.winfo_rooty() + 220
+        x = evento.x_root if evento else self.pet.winfo_rootx() + 200
+        y = evento.y_root if evento else self.pet.winfo_rooty() + 200
         menu.tk_popup(x, y)
 
     def _crear_estilos(self):
@@ -497,22 +507,10 @@ class MascotaKori:
                     widget.configure(bg=p["fondo"])
                 if widget is self.pet:
                     widget.configure(bg=self._fondo_mascota())
-                elif widget is self.pet_nombre:
-                    self._actualizar_estado_mascota(self.estado_mascota)
+                elif widget is self.pet_burbuja:
+                    widget.configure(bg="#26221f", fg="#fffdf8")
                 elif widget is self.pet_icono:
                     widget.configure(bg=self._fondo_mascota())
-                elif widget is self.pet_toolbar:
-                    pastilla = "#211d1a" if self.tema_oscuro else "#26221f"
-                    borde = "#3d352f" if self.tema_oscuro else "#3c342f"
-                    hover = "#342d28" if self.tema_oscuro else "#3a3430"
-                    widget.configure(bg=self._fondo_mascota())
-                    widget.itemconfigure(1, fill=pastilla, outline=borde)
-                    for boton in widget.winfo_children():
-                        boton.configure(bg=pastilla, fg=p["texto"],
-                                        activebackground=hover,
-                                        activeforeground=p["texto"])
-                        boton.bind("<Enter>", lambda _e, w=boton, color=hover: w.configure(bg=color))
-                        boton.bind("<Leave>", lambda _e, w=boton, color=pastilla: w.configure(bg=color))
                 elif widget is self.chat:
                     widget.configure(bg=p["fondo"], fg=p["texto"], insertbackground=p["texto"])
                 elif widget is self.entrada:
