@@ -139,7 +139,7 @@
               <span class="tablero-sobrelinea">EN MARCHA</span>
               <h3 id="tituloTablero">Tu espacio, de un vistazo</h3>
             </div>
-            <span class="tablero-local"><span aria-hidden="true">⌂</span> PERSONAL</span>
+            <span class="tablero-local"><span aria-hidden="true">⌂</span> <span id="inicioChipLocal">PERSONAL</span></span>
           </header>
           <div class="tablero-contenido">
             <article class="tablero-foco">
@@ -153,7 +153,7 @@
             </article>
             <div class="tablero-lateral">
               <button class="tablero-dato" id="btnInicioTareas" type="button" aria-label="Abrir tareas pendientes">
-                <span class="tablero-numero" id="inicioPendientes">0</span>
+                <span class="tablero-numero" id="inicioPendientes" aria-live="polite">0</span>
                 <span class="tablero-dato-texto"><strong>Pendientes</strong><small id="inicioTareasDetalle">Sin tareas anotadas</small></span>
                 <span class="tablero-flecha" aria-hidden="true">↗</span>
               </button>
@@ -163,6 +163,9 @@
                 <span class="tablero-flecha" aria-hidden="true">↗</span>
               </button>
               <div class="tablero-modo"><span class="tablero-modo-led" aria-hidden="true"></span><span id="inicioModoDetalle">Modo local</span></div>
+              <div class="tablero-modo" id="inicioJaula" hidden><span class="tablero-modo-led" aria-hidden="true" style="background:var(--frost)"></span><span id="inicioJaulaDetalle">Jaula de comandos</span></div>
+              <div class="tablero-modo" id="inicioMcpResumen" hidden><span class="tablero-modo-led" aria-hidden="true" style="background:var(--amber)"></span><span id="inicioMcpDetalle">Herramientas MCP</span></div>
+              <button class="tablero-autocuidado" id="inicioAutocuidado" type="button" hidden title="Abrir diagnóstico"></button>
             </div>
           </div>
         </section>
