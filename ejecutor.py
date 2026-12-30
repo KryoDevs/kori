@@ -43,6 +43,17 @@ _L_IOCTL = 0x8000       # abi v4
 L_LECTURA = L_EJECUTAR | L_LEER_FICHERO | L_LEER_CARPETA
 L_ESCRITURA = (L_ESCRIBIR_FICHERO | _L_QUITAR_CARPETA | _L_QUITAR_FICHERO | _L_CREAR)
 
+_LANDLOCK_REAL = None  # se comprueba una sola vez por proceso
+
+
+def landlock_aplica_de_verdad():
+    """Decisión cacheada: True solo si este kernel APLICA la restricción (no la finge)."""
+    global _LANDLOCK_REAL
+    if _LANDLOCK_REAL is None:
+        _LANDLOCK_REAL = kernel_aplica_landlock()
+    return _LANDLOCK_REAL
+
+
 _NIVELES = ("recursos", "solo_lectura", "workspace", "sin_aislamiento")
 
 
@@ -79,6 +90,31 @@ def _mascara_landlock(abi):
     if abi >= 4:
         mascara |= _L_IOCTL
     return mascara
+
+
+def _verificar_landlock_post(nivel, escritura):
+    """Tras restrict_self: intenta escribir en una ruta PROHIBIDA. Si se puede,
+    el kernel está fingiendo (contenedores, gVisor) y la garantía no existe:
+    se lanza RuntimeError para que el ejecutor degrade o niegue con honestidad."""
+    import tempfile
+    from pathlib import Path
+    if nivel == "solo_lectura":
+        prohibida = Path(tempfile.gettempdir())
+    else:
+        prohibida = Path(escritura).resolve().parent
+    sonda = prohibida / f".kori-sonda-{os.getpid()}"
+    try:
+        fd = os.open(str(sonda), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(fd)
+    except OSError:
+        return  # bloqueado: la restricción es real
+    # se pudo crear: la garantía no existe
+    try:
+        os.unlink(str(sonda))
+    except OSError:
+        pass
+    raise RuntimeError("el kernel aceptó Landlock pero NO lo aplica en este entorno "
+                       "(contenedor o hipervisor): la garantía de escritura no existe aquí")
 
 
 def _preexec_posix(nivel, escritura, memoria_mb, cpu_s, timeout):
@@ -138,6 +174,7 @@ def _preexec_posix(nivel, escritura, memoria_mb, cpu_s, timeout):
                 os.close(pfd)
         if lib.syscall(ctypes.c_long(446), ctypes.c_int(fd), ctypes.c_uint(0)) < 0:
             raise RuntimeError("No se pudo activar Landlock (restrict_self).")
+        _verificar_landlock_post(nivel, escritura)
     finally:
         os.close(fd)
 
@@ -356,8 +393,23 @@ def nivel_maximo():
     return "recursos"
 
 
+def kernel_aplica_landlock():
+    """True si este kernel aplica Landlock de verdad (probado escribiendo y fallando)."""
+    if ES_WINDOWS or not _ES_LINUX:
+        return False
+    try:
+        subprocess.Popen(
+            ["/bin/sh", "-c", "true"], stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, preexec_fn=lambda: _preexec_posix(
+                "solo_lectura", None, 512, None, 10)).wait(timeout=10)
+        return True
+    except (RuntimeError, OSError, subprocess.SubprocessError):
+        return False
+
+
 def estado():
     return {"plataforma": sys.platform, "landlock_abi": (_landlock_abi() if _ES_LINUX else 0),
+            "landlock_aplica": (landlock_aplica_de_verdad() if _ES_LINUX else False),
             "nivel_maximo": nivel_maximo(),
             "nota": "Landlock bloquea escritura por kernel (Linux 5.13+); en Windows el Job Object "
                     "contiene recursos y árbol pero no garantiza solo lectura."}
@@ -376,10 +428,10 @@ def ejecutar(args, cwd=None, timeout=120, nivel="recursos", escritura=None,
     avisos = resultado["avisos"]
 
     if nivel in ("solo_lectura", "workspace"):
-        if ES_WINDOWS or not _ES_LINUX or _landlock_abi() < 1:
+        if ES_WINDOWS or not _ES_LINUX or _landlock_abi() < 1 or not landlock_aplica_de_verdad():
             falta = ("solo lectura garantizada por kernel no está disponible en " +
                      ("Windows (el Job Object no filtra el sistema de archivos)." if ES_WINDOWS
-                      else "esta plataforma (se necesita Linux 5.13+ con Landlock)."))
+                      else "este entorno (el kernel acepta Landlock pero no lo aplica, o es anterior a 5.13)."))
             if estricto:
                 resultado["fallo"] = ("No se ejecutó: se pidió " + nivel + " pero " + falta
                                       + " Puedes repetir con nivel 'recursos'.")
@@ -437,6 +489,11 @@ def ejecutar(args, cwd=None, timeout=120, nivel="recursos", escritura=None,
                 resultado["codigo"] = popen.returncode
             resultado["salida"] = (salida or b"").decode("utf-8", errors="replace")
             resultado["error"] = (error or b"").decode("utf-8", errors="replace")
+    except subprocess.SubprocessError as e:
+        resultado["fallo"] = ("No se ejecutó: el sandbox no se pudo aplicar en este kernel "
+                              f"({type(e).__name__}).")
+        resultado["nivel_aplicado"] = "sin_aislamiento"
+        return resultado
     except RuntimeError as e:
         resultado["fallo"] = f"No se ejecutó: {e}"
         resultado["nivel_aplicado"] = "sin_aislamiento"

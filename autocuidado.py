@@ -43,10 +43,20 @@ def _vigilar_json(carpeta: Path, relativo: str, vacio, informe):
     fichero = carpeta / relativo
     if not fichero.exists():
         return
+    crudo = fichero.read_bytes()
     try:
-        json.loads(fichero.read_text(encoding="utf-8"))
+        json.loads(crudo.decode("utf-8"))
         return  # sano: no se toca
-    except (OSError, ValueError):
+    except (UnicodeDecodeError, ValueError):
+        pass
+    try:
+        json.loads(crudo.decode("utf-8-sig"))  # un editor de Windows puede añadir BOM
+        fichero.write_bytes(crudo.decode("utf-8-sig").encode("utf-8"))
+        informe["reparaciones"].append(
+            f"{relativo} tenia marca de orden de bytes (BOM) de un editor de Windows: "
+            "se reescribio en UTF-8 limpio sin perder contenido")
+        return
+    except (UnicodeDecodeError, ValueError):
         pass
     aislado = _aislar(fichero)
     if not aislado:

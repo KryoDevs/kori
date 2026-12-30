@@ -75,8 +75,9 @@ class TestRecursos(unittest.TestCase):
         self.assertLess(time.time() - inicio, 20, "debió morir por CPU, no por timeout de pared")
 
 
-@unittest.skipUnless(ES_LINUX and ejecutor._landlock_abi() >= 1,
-                     "requiere Linux con Landlock")
+@unittest.skipUnless(ES_LINUX and ejecutor._landlock_abi() >= 1
+                     and ejecutor.landlock_aplica_de_verdad(),
+                     "requiere Linux cuyo kernel APLICA Landlock de verdad (no lo finge)")
 class TestSoloLecturaLinux(unittest.TestCase):
     def test_escritura_bloqueada_por_kernel(self):
         objetivo = Path(tempfile.gettempdir()) / "kori_sandbox_violacion"
@@ -110,6 +111,19 @@ class TestSoloLecturaLinux(unittest.TestCase):
                                    timeout=20, nivel="workspace", escritura=carpeta)
             self.assertNotEqual(r2["codigo"], 0)
             self.assertFalse(fuera.exists())
+
+    def test_kernel_que_finge_landlock_se_detecta_y_se_declara(self):
+        """En kernels que aceptan las syscalls pero no aplican la restricción
+        (contenedores/hipervisores), el ejecutor debe negarse o degradar CON aviso:
+        la garantía jamás se declara si no existe."""
+        nivel_max = ejecutor.estado()["nivel_maximo"]
+        if nivel_max == "solo_lectura":  # kernel honesto: la sonda no cambia nada
+            self.skipTest("este kernel aplica Landlock; el escenario de farsa no aplica")
+        r = ejecutor.ejecutar([sys.executable, "-c", "print('x')"],
+                              timeout=10, nivel="solo_lectura", estricto=False)
+        self.assertEqual(r["nivel_aplicado"], "recursos")
+        self.assertTrue(any("no aplica" in a for a in r["avisos"]),
+                        "la farsa del kernel se declara en los avisos")
 
     def test_estricto_niega_si_landlock_no_esta(self):
         with patch.object(ejecutor, "_landlock_abi", return_value=0):
