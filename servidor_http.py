@@ -30,6 +30,7 @@ import actualizaciones
 import adaptadores_ia
 import bitacora
 import claude_code
+import confianza
 import control_mouse
 import cowork
 import diagnostico_sistema
@@ -327,6 +328,8 @@ class Manejador(BaseHTTPRequestHandler):
             self._json(200, kori.autocuidado_informe())
         elif ruta == "/api/bitacora/resumen":
             self._json(200, bitacora.resumen(kori.ruta_bitacora()))
+        elif ruta == "/api/confianza":
+            self._json(200, confianza.informe(kori.ruta_bitacora(), kori.DATA))
         elif ruta == "/api/mcp":
             self._json(200, kori.mcp_estado())
         elif ruta == "/api/spotify":

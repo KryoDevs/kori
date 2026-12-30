@@ -2812,6 +2812,7 @@ $('btnSpotifyCanjear').addEventListener('click', async () => {
 setInterval(cargarSpotify, 10000);
 cargarSpotify();
 Zonas.registrar({ id: 'tarea', pintar: pintaZonaTarea });
+Zonas.registrar({ id: 'verdad', pintar: pintarZonaVerdad });
 Zonas.registrar({ id: 'spotify', pintar: () => { cargarSpotify().catch(() => {}); } });
 
 /* ------------------------------------------------------------ Actualizaciones */
@@ -3863,8 +3864,117 @@ $('inicioAutocuidado').addEventListener('click', () => {
   $('dlgDiagnostico').showModal();
 });
 
+/* ---------------------- La prueba de Kori: confianza + diario ---------------- */
+let confianzaDatos = null;
+let confianzaMomento = 0;
+
+async function cargarConfianza(fuerza = false) {
+  /* Un GET local: verificación de la cadena, agregados, jaula y diario.
+     Cacheado 60 s para no verificar la cadena en cada sondeo; el botón
+     «Comprobar ahora» fuerza el refresco. Si el endpoint falla, la zona
+     se oculta: la confianza nunca se declara a medias. */
+  if (!fuerza && Date.now() - confianzaMomento < 60000) { pintarZonaVerdad(); return; }
+  try {
+    const r = await api('/api/confianza');
+    confianzaDatos = (r && r.verificacion) ? r : null;
+    confianzaMomento = Date.now();
+  } catch { confianzaDatos = null; }
+  pintarZonaVerdad();
+  if ($('dlgConfianza')?.open) pintarConfianza();
+}
+
+function pintarZonaVerdad() {
+  const zona = $('zonaVerdad');
+  if (!zona) return;
+  const v = confianzaDatos?.verificacion;
+  if (!v) { zona.hidden = true; pintarDiario(null); return; }
+  const dias = confianzaDatos.diario?.dias?.length || 0;
+  const rota = !v.valida;
+  zona.hidden = false;
+  zona.classList.toggle('rota', rota);
+  $('zonaVerdadTitulo').textContent = rota ? 'Cadena rota' : 'Bitácora íntegra';
+  $('zonaVerdadDetalle').textContent = rota
+    ? `Evento ${v.eventos}: la secuencia SHA-256 no cierra. Toca para revisar.`
+    : `${v.eventos} evento(s) verificado(s)${dias ? ` · ${dias} día(s) en el diario` : ''}`;
+  pintarDiario(confianzaDatos);   // la tarjeta del diario del tablero vive con la zona
+}
+
+function pintarConfianza() {
+  const d = confianzaDatos;
+  const estado = $('confianzaVerificacion');
+  if (!d) {
+    estado.className = 'confianza-estado error';
+    estado.textContent = 'La prueba no está disponible ahora mismo. Usa «Comprobar ahora» para reintentar.';
+    $('confianzaHash').textContent = '';
+    $('confianzaResumen').replaceChildren();
+    pintarDiario(null);
+    return;
+  }
+  const v = d.verificacion, r = d.resumen || {}, s = d.sandbox || {};
+  estado.className = `confianza-estado ${v.valida ? 'ok' : 'error'}`;
+  estado.textContent = v.valida
+    ? (v.eventos ? `Cadena íntegra: ${v.eventos} evento(s) enlazados con SHA-256.` : 'Cadena íntegra: aún no hay eventos registrados.')
+    : `Cadena rota tras ${v.eventos} evento(s): ${v.error || 'la secuencia no cierra'}.`;
+  $('confianzaHash').textContent = v.valida && v.ultimo_hash ? `Huella más reciente: ${v.ultimo_hash}` : '';
+  const filas = [];
+  const poner = (tipo, titulo, detalle) => filas.push(el('li', { class: `diagnostico-item ${tipo}` },
+    el('span', { class: 'diag-icono', 'aria-hidden': 'true', text: tipo === 'ok' ? '✓' : tipo === 'error' ? '!' : '·' }),
+    el('div', {}, el('strong', { text: titulo }), el('span', { text: detalle }))));
+  poner(v.valida ? 'ok' : 'error', 'Bitácora', v.valida
+    ? `${r.total ?? v.eventos} evento(s)${(r.archivos || []).length > 1 ? ` en ${r.archivos.length} fichero(s)` : ''}`
+    : `${(r.danados || []).length} fichero(s) dañado(s): la secuencia no cierra.`);
+  if (r.rechazos) poner('aviso', 'Permisos rechazados', `${r.rechazos} decisión(es) «no»: Kori no actuó sin permiso.`);
+  if (r.errores) poner('aviso', 'Errores registrados', `${r.errores} evento(s) de error, auditados con huella.`);
+  if (r.auto_aprobadas) poner('aviso', 'Auto-aprobaciones', `${r.auto_aprobadas} acción(es) aprobada(s) por regla tuya.`);
+  if (s.plataforma) poner(s.landlock_aplica ? 'ok' : 'aviso', 'Jaula de comandos',
+    s.landlock_aplica ? 'Landlock verificado con sonda activa en este equipo.' : s.nota || 'Contención declarada por ejecutor.');
+  (d.avisos || []).forEach((a) => poner('aviso', 'Aviso', a));
+  $('confianzaResumen').replaceChildren(...filas);
+  pintarDiario(d);
+}
+
+function pintarDiario(d) {
+  const dias = d?.diario?.dias || [];
+  const sel = $('selDiarioDia');
+  const pre = $('diarioContenido');
+  $('inicioDiasEscritos').textContent = String(dias.length);
+  $('inicioDiarioDetalle').textContent = dias.length ? `Último día escrito: ${fechaCorta(dias[0].fecha)}` : 'Se escribe al apagar';
+  sel.replaceChildren(...dias.map((dia, i) => el('option', {
+    value: String(i), text: `${fechaCorta(dia.fecha)}${dia.eventos != null ? ` · ${dia.eventos} evento(s)` : ''}`,
+  })));
+  if (!dias.length) {
+    pre.textContent = 'Aún no hay días escritos. Kori cierra y firma su día al apagar: el resumen aparece aquí.';
+    return;
+  }
+  sel.value = '0';
+  pre.textContent = dias[0].contenido;
+}
+
+$('selDiarioDia').addEventListener('change', () => {
+  const dia = (confianzaDatos?.diario?.dias || [])[$('selDiarioDia').value];
+  if (dia) $('diarioContenido').textContent = dia.contenido;
+});
+
+function abrirConfianza() {
+  pintarConfianza();
+  $('dlgConfianza').showModal();
+  if (!confianzaDatos) cargarConfianza();
+}
+$('zonaVerdad').addEventListener('click', abrirConfianza);
+$('btnInicioDiario').addEventListener('click', abrirConfianza);
+$('btnCerrarConfianza').addEventListener('click', () => $('dlgConfianza').close());
+$('btnComprobarCadena').addEventListener('click', async () => {
+  const boton = $('btnComprobarCadena');
+  boton.disabled = true;
+  $('confianzaVerificacion').textContent = 'Comprobando la cadena local…';
+  $('confianzaVerificacion').className = 'confianza-estado';
+  await cargarConfianza(true);
+  boton.disabled = false;
+});
+
 function pintarResumenInicio() {
   cargarSaludTablero();
+  cargarConfianza();
   Zonas.pintar();   // zonas activas junto al sondeo de estado
   const info = estado.info;
   const estadoInicio = $('inicioEstadoConexion');

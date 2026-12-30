@@ -189,6 +189,7 @@ select,input[type=date]{font-size:13px;padding:6px 8px}
 .tablero-lateral{display:grid;align-content:start;min-width:0}
 .tablero-dato{display:grid;grid-template-columns:42px minmax(0,1fr) 18px;gap:10px;align-items:center;width:100%;min-height:60px;padding:7px 9px;border:0;border-top:1px solid var(--line);background:none;text-align:left;cursor:pointer}
 .tablero-dato:nth-child(2){border-bottom:1px solid var(--line)}
+.tablero-dato:nth-child(3){border-bottom:1px solid var(--line)}
 .tablero-dato:hover .tablero-flecha{color:var(--copper);transform:translate(2px,-2px)}
 .tablero-numero{font:700 27px/1 var(--display);font-variant-numeric:tabular-nums;color:var(--fg)}
 .tablero-numero.error-carga{color:var(--danger)}
@@ -692,6 +693,33 @@ dialog.experto{width:min(760px,calc(100vw - 24px))}
 .pantalla-acciones{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 #pantallaVista{display:block;max-width:100%;max-height:340px;width:auto;height:auto;margin:12px auto;border:1px solid var(--line);border-radius:var(--r-chico)}
 #pantallaVista[hidden]{display:none}
+
+/* ==== Zona confianza: la prueba de Kori (bitácora + diario) ==== */
+.zona-verdad{display:flex;gap:11px;align-items:center;padding:11px 14px;border:1px solid var(--line);
+  border-radius:14px;background:var(--surface);box-shadow:0 8px 24px rgba(0,0,0,.22);
+  cursor:pointer;text-align:left;font-family:inherit;transition:opacity .3s ease,transform .3s ease,border-color .18s ease}
+.zona-verdad[hidden]{display:none}
+.zona-verdad:hover{transform:translateY(-2px)}
+.zona-verdad:focus-visible{outline:2px solid var(--moss);outline-offset:2px}
+.zona-verdad-escudo{width:26px;height:26px;flex:none;fill:color-mix(in srgb,var(--moss) 12%,transparent);stroke:var(--moss);stroke-width:1.6}
+.zona-verdad-escudo .zona-verdad-check{fill:none;stroke:var(--moss);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.zona-verdad-texto{display:grid;gap:1px;min-width:0}
+.zona-verdad-cabeza{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.zona-verdad-texto strong{font-size:13px;color:var(--fg)}
+.zona-verdad-detalle{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zona-verdad.rota{border-color:color-mix(in srgb,var(--danger) 55%,var(--line))}
+.zona-verdad.rota .zona-verdad-escudo,.zona-verdad.rota .zona-verdad-check{stroke:var(--danger)}
+.zona-verdad.rota .zona-verdad-escudo{fill:color-mix(in srgb,var(--danger) 12%,transparent)}
+.zona-verdad.rota strong{color:var(--danger)}
+.confianza-cabeza{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.confianza-estado{font-weight:600;padding:10px 12px;border-radius:10px;margin:8px 0}
+.confianza-estado.ok{background:color-mix(in srgb,var(--moss) 14%,transparent);color:var(--moss)}
+.confianza-estado.error{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
+.confianza-hash{font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted);word-break:break-all;margin:0 0 8px}
+.diario-contenido{max-height:300px;overflow:auto;padding:12px;border:1px solid var(--line);border-radius:10px;
+  background:var(--bg);color:var(--fg);white-space:pre-wrap;
+  font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media(prefers-reduced-motion:reduce){.zona-verdad:hover{transform:none}}
 
 /* ==== Zona Spotify: pista en reproducción ==== */
 .zona-zonas{position:fixed;right:14px;bottom:14px;z-index:60;display:flex;flex-direction:column;gap:10px;align-items:flex-end;max-width:340px}
