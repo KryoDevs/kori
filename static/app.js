@@ -3788,7 +3788,53 @@ $('selModelo').addEventListener('change', async () => {
 });
 
 /* ------------------------------------------------------------ Bienvenida, pestañas, tema */
+async function cargarSaludTablero() {
+  /* Salud del tablero (jaula, MCP, autocuidado): 3 GETs locales ligeros,
+     refrescados junto al sondeo de estado (15 s). Sin revienta: si un
+     endpoint falla, la fila correspondiente simplemente se oculta. */
+  const [auto, caps, mcp] = await Promise.all([
+    api('/api/autocuidado').catch(() => null),
+    api('/api/capacidades').catch(() => null),
+    api('/api/mcp').catch(() => null),
+  ]);
+  pintarSaludTablero({ auto, caps, mcp });
+}
+
+function pintarSaludTablero(s) {
+  const chip = $('inicioChipLocal');
+  if (chip) chip.textContent = estado.info?.sin_internet ? 'SIN INTERNET' : 'PERSONAL';
+  const jaula = $('inicioJaula');
+  const nivel = s.caps?.sandbox?.nivel_maximo;
+  if (nivel) {
+    jaula.hidden = false;
+    $('inicioJaulaDetalle').textContent = nivel === 'solo_lectura'
+      ? 'Jaula: solo lectura por kernel' : 'Jaula: recursos y árbol contenido';
+  } else jaula.hidden = true;
+  const mcp = $('inicioMcpResumen');
+  const herramientas = s.mcp?.herramientas || 0;
+  const servidores = (s.mcp?.servidores || []).filter((x) => x.conectado).length;
+  if (herramientas) {
+    mcp.hidden = false;
+    $('inicioMcpDetalle').textContent = `${servidores} servidor(es) MCP · ${herramientas} herramienta(s)`;
+  } else mcp.hidden = true;
+  const aviso = $('inicioAutocuidado');
+  const reparaciones = (s.auto?.reparaciones || []).length;
+  const avisos = (s.auto?.avisos || []).length;
+  if (reparaciones || avisos) {
+    aviso.hidden = false;
+    aviso.textContent = reparaciones
+      ? `El autocuidado reparó ${reparaciones} cosa(s) al arrancar${avisos ? ` · ${avisos} aviso(s)` : ''}`
+      : `El autocuidado tiene ${avisos} aviso(s)`;
+  } else aviso.hidden = true;
+}
+
+$('inicioAutocuidado').addEventListener('click', () => {
+  pintarDiagnostico();
+  $('dlgDiagnostico').showModal();
+});
+
 function pintarResumenInicio() {
+  cargarSaludTablero();   // jaula, MCP y autocuidado: caché de 60 s evita el sondeo
   const info = estado.info;
   const estadoInicio = $('inicioEstadoConexion');
   const disponible = !!info && $('estado').classList.contains('ok');

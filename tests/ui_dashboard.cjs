@@ -17,6 +17,9 @@ w.TextEncoder = TextEncoder;
 w.confirm = () => true;
 
 let fallarTareas = true, fallarProyectos = true, fallarConversaciones = true;
+let autocuidado = { reparaciones: [], avisos: [], sano: true };
+let sandbox = { plataforma: 'linux', landlock_abi: 2, landlock_aplica: true, nivel_maximo: 'solo_lectura', nota: 'x' };
+let mcp = { servidores: [], avisos: [], herramientas: 0 };
 const hoy = new Date();
 hoy.setMinutes(hoy.getMinutes() - hoy.getTimezoneOffset());
 const fechaHoy = hoy.toISOString().slice(0, 10);
@@ -47,6 +50,9 @@ const response = (data, status = 200) => ({ ok: status < 400, status, json: asyn
 w.fetch = async (url, opts = {}) => {
   const body = JSON.parse(opts.body || '{}');
   if (url === '/api/estado') return response(estadoServidor());
+  if (url === '/api/autocuidado') return response(autocuidado);
+  if (url === '/api/capacidades') return response({ perfil: 'desarrollo', sandbox });
+  if (url === '/api/mcp') return response(mcp);
   if (url === '/api/tareas') return fallarTareas ? response({ error: 'fallo simulado' }, 503) : response(tareas);
   if (url === '/api/proyectos') return fallarProyectos ? response({ error: 'fallo simulado' }, 503) : response([proyecto]);
   if (url.startsWith('/api/conversaciones') && !opts.body) {
@@ -105,6 +111,24 @@ const tick = (n = 3) => new Promise((resolve) => setTimeout(resolve, n * 25));
   reciente.click();
   await tick(6);
   assert($('mensajes').textContent.includes('Conversación reabierta correctamente.'));
+
+  // Salud del tablero: jaula, MCP y autocuidado con datos reales del stub.
+  assert.equal($('inicioJaula').hidden, false, 'la jaula se anuncia con su nivel real');
+  assert($('inicioJaulaDetalle').textContent.includes('solo lectura por kernel'));
+  assert.equal($('inicioMcpResumen').hidden, true, 'sin servidores MCP la fila no se muestra');
+  assert.equal($('inicioAutocuidado').hidden, true, 'sano: sin aviso de autocuidado');
+  assert.equal($('inicioChipLocal').textContent, 'PERSONAL');
+  mcp = { servidores: [{ nombre: 'prueba', conectado: true, herramientas: [] }], avisos: [], herramientas: 3 };
+  autocuidado = { reparaciones: ['config.json estaba daniado'], avisos: [], sano: false };
+  $('btnInicioReintentarTareas').click(); await tick(6);
+  assert($('inicioMcpDetalle').textContent.includes('1 servidor(es) MCP · 3 herramienta(s)'));
+  assert($('inicioAutocuidado').textContent.includes('reparó 1 cosa(s)'));
+  $('inicioAutocuidado').click();
+  assert($('dlgDiagnostico').hasAttribute('open'), 'el aviso de autocuidado abre Diagnóstico');
+  $('btnCerrarDiagnostico').click();
+  sandbox = { plataforma: 'win32', landlock_abi: 0, landlock_aplica: false, nivel_maximo: 'recursos', nota: 'x' };
+  $('btnInicioReintentarTareas').click(); await tick(6);
+  assert($('inicioJaulaDetalle').textContent.includes('recursos y arbol contenido'.replace('arbol', 'árbol')));
 
   $('menuHerramientas').querySelector('summary').click();
   assert.equal($('menuHerramientas').open, true);
