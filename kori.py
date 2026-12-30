@@ -35,6 +35,8 @@ import registro_runtime
 from registro_runtime import validar_argumentos  # noqa: F401 - reexporta
 import autocuidado
 import mcp_runtime
+import memoria
+import resumen_diario
 if __name__ == "__main__":
     # Ejecutar kori.py directo: registrar este módulo como "kori" para que
     # servidor_http (M3 paso 4) lo importe sin una segunda ejecución.
@@ -2319,28 +2321,63 @@ def h_taller_informes(a):
         raise ErrorHerramienta(str(e)) from e
 
 
-def h_buscar_memoria(a):
-    aguja = (a.get("consulta") or "").strip().lower()
-    bloques = []
+_MODELO_EMBEDDINGS = "nomic-embed-text"
+
+
+def _vector_de(texto):
+    """Embedding local del modelo de Ollama; None si no responde (la pata se omite)."""
+    try:
+        respuesta = _ollama("/api/embed", {"model": _MODELO_EMBEDDINGS, "input": texto}, timeout=8)
+        vector = ((respuesta.get("embeddings") or []) or [[]])[0]
+        return vector or None
+    except Exception:
+        return None
+
+
+_VECTORES_LIMITE = 2500
+
+
+def _vector_con_cache(texto):
+    """Embedding con caché en data/memoria_vectores.json (clave modelo:hash)."""
+    import hashlib
+    clave = f"{_MODELO_EMBEDDINGS}:{hashlib.sha256(texto.encode('utf-8', 'replace')).hexdigest()}"
+    with _lock_datos:
+        cache = leer_json("memoria_vectores.json", {})
+        if not isinstance(cache, dict):
+            cache = {}
+        if clave in cache:
+            return cache[clave]
+    vector = _vector_de(texto)
+    if vector:
+        with _lock_datos:
+            cache[clave] = vector
+            if len(cache) > _VECTORES_LIMITE:
+                cache = dict(list(cache.items())[-2000:])
+            guardar_json("memoria_vectores.json", cache)
+    return vector
+
+
+def _fuentes_de_memoria():
+    fuentes = []
     mem = DATA / "memoria.md"
-    if mem.exists():
-        lineas = [l.strip() for l in mem.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
-        if aguja:
-            lineas = [l for l in lineas if aguja in l.lower()]
-        if lineas:
-            bloques.append("Memoria permanente:\n" + "\n".join(lineas[-30:]))
+    lineas = [l.strip() for l in mem.read_text(encoding="utf-8", errors="replace").splitlines()
+              if l.strip()] if mem.exists() else []
+    fuentes.append(("Memoria permanente", mem,
+                    list(enumerate(lineas, 1))))
     for p in proyectos():
         f = _archivo_notas(p)
         if not f.exists():
             continue
         lineas = [l.strip() for l in f.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
-        if aguja:
-            lineas = [l for l in lineas if aguja in l.lower() or aguja in p["nombre"].lower()]
-        if lineas:
-            bloques.append(f"Notas de {p['nombre']}:\n" + "\n".join(lineas[-15:]))
-    if not bloques:
-        return "No hay recuerdos ni notas que coincidan." if aguja else "Aun no hay recuerdos ni notas guardadas."
-    return "\n\n".join(bloques)[:6000]
+        fuentes.append((f"Notas de {p['nombre']}", f, list(enumerate(lineas, 1))))
+    return fuentes
+
+
+def h_buscar_memoria(a):
+    """Búsqueda híbrida: FTS5 (palabras) + semántica (Ollama si responde), con RRF."""
+    aguja = (a.get("consulta") or "").strip()
+    semantico = _vector_con_cache if aguja else None
+    return memoria.buscar(aguja, _fuentes_de_memoria(), semantico=semantico)
 
 
 def h_estado_git(a):
@@ -5817,6 +5854,11 @@ SERVIDOR = None
 
 def apagar():
     time.sleep(0.3)
+    try:
+        resumen_diario.generar(DATA, ruta_bitacora())
+        auditar("resumen_diario", {})
+    except Exception:
+        pass  # el resumen del día nunca impide el apagado
     gestor_mcp.cerrar_todo()
     if config()["cerebro"] == "local":
         descargar_modelo_local()

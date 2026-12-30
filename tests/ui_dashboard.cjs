@@ -112,6 +112,12 @@ const tick = (n = 3) => new Promise((resolve) => setTimeout(resolve, n * 25));
   await tick(6);
   assert($('mensajes').textContent.includes('Conversación reabierta correctamente.'));
 
+  // Zonas plugables: siguiente tarea visible con datos reales.
+  assert.equal($('zonaTarea').hidden, false, 'la zona muestra la siguiente tarea pendiente');
+  assert.equal($('zonaTareaTexto').textContent, 'Revisar el panel principal');
+  assert.equal($('zonaTareaFecha').textContent, 'Hoy');
+  assert($('zonaZonas').contains($('zonaSpotify')), 'Spotify vive dentro del contenedor de zonas');
+
   // Salud del tablero: jaula, MCP y autocuidado con datos reales del stub.
   assert.equal($('inicioJaula').hidden, false, 'la jaula se anuncia con su nivel real');
   assert($('inicioJaulaDetalle').textContent.includes('solo lectura por kernel'));
@@ -126,6 +132,12 @@ const tick = (n = 3) => new Promise((resolve) => setTimeout(resolve, n * 25));
   $('inicioAutocuidado').click();
   assert($('dlgDiagnostico').hasAttribute('open'), 'el aviso de autocuidado abre Diagnóstico');
   $('btnCerrarDiagnostico').click();
+  tareas = [];
+  $('btnInicioReintentarTareas').click(); await tick(6);
+  assert.equal($('zonaTarea').hidden, true, 'sin pendientes la zona se oculta sola');
+  tareas = [{ id: 1, titulo: 'Revisar el panel principal', vence: fechaHoy, prioridad: 'alta', proyecto: 'Kori', hecha: false },
+    { id: 2, titulo: 'Preparar la siguiente mejora', vence: fechaManana, prioridad: 'media', proyecto: '', hecha: false }];
+  $('btnInicioReintentarTareas').click(); await tick(6);
   sandbox = { plataforma: 'win32', landlock_abi: 0, landlock_aplica: false, nivel_maximo: 'recursos', nota: 'x' };
   $('btnInicioReintentarTareas').click(); await tick(6);
   assert($('inicioJaulaDetalle').textContent.includes('recursos y arbol contenido'.replace('arbol', 'árbol')));
