@@ -177,6 +177,8 @@ class MascotaKori:
         self.pet_burbuja = tk.Label(self.pet, text="", fg="#fffdf8", bg="#26221f", padx=11, pady=4,
                                     font=("Segoe UI", 9, "bold"), wraplength=190, justify="center")
         self._temporizador_burbuja = None
+        self._arrastre = None
+        self._arrastre_movio = False
         self._actualizar_estado_mascota("lista")
         for objeto in (self.pet_icono,):
             objeto.bind("<Button-1>", self._iniciar_arrastre)
@@ -248,7 +250,7 @@ class MascotaKori:
         self.pet.geometry(f"+{x}+{y}")
 
     def _guardar_posicion(self, _evento=None):
-        if getattr(self, "_arrastre_movio", False) is False and self._arrastre:
+        if getattr(self, "_arrastre", None) and not getattr(self, "_arrastre_movio", False):
             # Clic sin arrastre: la mascota cuenta cómo está, como una mascota de verdad.
             self._mostrar_burbuja(self.TEXTOS_MASCOTA.get(self.estado_mascota, ("Kori lista",))[0])
         self._arrastre = None
