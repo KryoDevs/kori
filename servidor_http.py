@@ -36,6 +36,7 @@ import cowork
 import diagnostico_sistema
 import lectura_pantalla
 import politica_permisos
+import reglas
 import seguridad
 import taller
 import voz_local
@@ -330,6 +331,10 @@ class Manejador(BaseHTTPRequestHandler):
             self._json(200, bitacora.resumen(kori.ruta_bitacora()))
         elif ruta == "/api/confianza":
             self._json(200, confianza.informe(kori.ruta_bitacora(), kori.DATA))
+        elif ruta == "/api/reglas":
+            self._json(200, {"reglas": reglas.leer(kori.DATA), "cuandos": reglas.CUANDOS})
+        elif ruta == "/api/avisos":
+            self._json(200, kori.avisos_proactivos())
         elif ruta == "/api/mcp":
             self._json(200, kori.mcp_estado())
         elif ruta == "/api/spotify":
@@ -712,6 +717,17 @@ class Manejador(BaseHTTPRequestHandler):
                 self._guardar_obsidian(d)
             elif ruta == "/api/config":
                 self._guardar_config(d)
+            elif ruta == "/api/reglas":
+                accion = d.get("accion")
+                if accion == "agregar":
+                    nuevas, errores = reglas.agregar(kori.DATA, d.get("cuando"),
+                                                     d.get("patron"), d.get("texto"))
+                elif accion == "quitar":
+                    nuevas, errores = reglas.quitar(kori.DATA, d.get("id"))
+                else:
+                    raise ErrorHerramienta("Acción de reglas desconocida: usa agregar o quitar.")
+                kori.auditar("reglas_actualizadas", {"accion": accion, "total": len(nuevas)})
+                self._json(200, {"reglas": nuevas, "errores": errores})
             elif ruta == "/api/proyecto/memoria":
                 proyecto = kori.buscar_proyecto(d.get("proyecto_id"))
                 texto_memoria = d.get("texto")

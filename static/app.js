@@ -2603,6 +2603,7 @@ async function abrirAjustes(foco) {
   cargarObsidian();
   cargarActualizaciones();
   cargarMcp();
+  cargarReglas();
   cargarSpotify();
   await cargarModelos(true);
   if (foco) $(foco)?.focus();
@@ -2622,19 +2623,20 @@ async function cargarMcp() {
   };
   try {
     const r = await api('/api/mcp');
+    const transporte = (s) => s.url ? `URL remota: ${s.url}` : `Comando declarado: ${s.comando} ${s.argumentos.join(' ')}`;
     lista.replaceChildren(...r.servidores.map((s) => s.conectado
       ? fila('ok', `${s.nombre} · ${s.herramientas.length} herramienta(s)`,
-          `Comando declarado: ${s.comando} ${s.argumentos.join(' ')} → ${s.herramientas.map((h) => h.nombre).join(', ') || 'sin herramientas'}`,
+          `${transporte(s)} → ${s.herramientas.map((h) => h.nombre).join(', ') || 'sin herramientas'}`,
           { texto: 'Desconectar', etiqueta: `Desconectar el servidor MCP ${s.nombre}`,
             ejecutar: async () => { await mcpAccion('desconectar', s.nombre); } })
       : fila('error', `${s.nombre} · sin conexión`,
-          s.error ? `Comando declarado: ${s.comando} ${s.argumentos.join(' ')}. Último error: ${s.error}`
-            : `Comando declarado: ${s.comando} ${s.argumentos.join(' ')}. Sin conectar.`,
+          s.error ? `${transporte(s)}. Último error: ${s.error}`
+            : `${transporte(s)}. Sin conectar.`,
           { texto: 'Conectar', etiqueta: `Conectar el servidor MCP ${s.nombre}`,
             ejecutar: async () => { await mcpAccion('conectar', s.nombre); } })));
     aviso.textContent = (r.avisos || []).join(' ') || (r.herramientas
       ? `${r.herramientas} herramienta(s) MCP disponibles para el chat (perfil Desarrollo, siempre con confirmación).`
-      : 'Sin servidores MCP: añádelos a data/mcp_servidores.json y pulsa Recargar.');
+      : 'Sin servidores MCP: decláralos en data/mcp_servidores.json (proceso con "comando" o remoto con "url") y pulsa Recargar.');
   } catch (e) {
     lista.replaceChildren(fila('error', 'No se pudo consultar /api/mcp', e.message));
     aviso.textContent = '';
@@ -2659,6 +2661,59 @@ $('btnMcpRecargar').addEventListener('click', async () => {
   } catch (e) { /* el estado visible lo pinta cargarMcp */ }
   await cargarMcp();
   $('mcpEstado').textContent = '';
+});
+/* ------------------------------------------------------------ Reglas de Kori (cuando → qué) */
+function filaRegla(r, cuandos) {
+  return el('li', { class: 'diagnostico-item' },
+    el('span', { class: 'diag-icono', 'aria-hidden': 'true', text: r.cuando === 'antes_de_comando' ? '⛔' : '💡' }),
+    el('div', {},
+      el('strong', { text: r.cuando === 'antes_de_comando' ? 'Antes de un comando · bloquea' : 'Después de un comando · recuerda' }),
+      el('span', { text: `patrón: ${r.patron}${r.texto ? ` — «${r.texto}»` : ''}` })),
+    el('button', { class: 'btn linea', type: 'button', text: 'Quitar',
+      'aria-label': `Quitar la regla ${r.id}`, onclick: async () => {
+        $('reglasEstado').textContent = '';
+        try {
+          const r2 = await api('/api/reglas', { accion: 'quitar', id: r.id });
+          pintarReglas(r2.reglas, cuandos);
+          if ((r2.errores || []).length) $('reglasEstado').textContent = r2.errores.join(' ');
+        } catch (e) { $('reglasEstado').textContent = e.message; }
+      } }));
+}
+
+function pintarReglas(reglas, cuandos) {
+  const lista = $('listaReglas');
+  lista.replaceChildren(...(reglas || []).map((r) => filaRegla(r, cuandos)));
+  if (!(reglas || []).length) {
+    lista.replaceChildren(el('li', { class: 'diagnostico-item' },
+      el('span', { class: 'diag-icono', 'aria-hidden': 'true', text: '·' }),
+      el('div', {}, el('strong', { text: 'Sin reglas todavía' }),
+        el('span', { text: 'Ejemplo: antes de un comando, patrón «drop table», texto «Así se borra una base de datos».' }))));
+  }
+}
+
+async function cargarReglas() {
+  try {
+    const r = await api('/api/reglas');
+    pintarReglas(r.reglas, r.cuandos);
+  } catch (e) {
+    $('reglasEstado').textContent = `No se pudieron cargar las reglas: ${e.message}`;
+  }
+}
+
+$('btnReglaAgregar').addEventListener('click', async () => {
+  const estado2 = $('reglasEstado');
+  estado2.textContent = '';
+  const boton = $('btnReglaAgregar');
+  boton.disabled = true;
+  try {
+    const r = await api('/api/reglas', { accion: 'agregar', cuando: $('reglaCuando').value,
+      patron: $('reglaPatron').value, texto: $('reglaTexto').value });
+    pintarReglas(r.reglas, r.cuandos);
+    $('reglaPatron').value = '';
+    $('reglaTexto').value = '';
+    estado2.textContent = (r.errores || []).length ? r.errores.join(' ') : 'Regla guardada.';
+  } catch (e) { estado2.textContent = e.message; }
+  finally { boton.disabled = false; }
 });
 $('btnAjustes').addEventListener('click', () => abrirAjustes());
 $('btnCerrarAjustes').addEventListener('click', () => $('dlgAjustes').close());
@@ -3972,9 +4027,40 @@ $('btnComprobarCadena').addEventListener('click', async () => {
   boton.disabled = false;
 });
 
+/* ------------------------------------------------------------ Avisos proactivos */
+const avisosVistos = new Set();
+let avisosArranque = true;
+
+async function cargarAvisos() {
+  /* Un GET ligero (cacheado 120 s en el servidor). Al arrancar solo se
+     marcan como vistos: no ametrallar a quien abre Kori. Lo NUEVO que
+     aparece con la sesión abierta se anuncia: pie del chat + burbuja de
+     la mascota (PiP y ventana nativa). */
+  let lista;
+  try { lista = await api('/api/avisos'); } catch { return; }
+  for (const a of (Array.isArray(lista) ? lista : [])) {
+    if (!a?.id || avisosVistos.has(a.id)) continue;
+    avisosVistos.add(a.id);
+    if (avisosArranque) continue;
+    avisarProactivo(a);
+  }
+  avisosArranque = false;
+}
+
+function avisarProactivo(a) {
+  const texto = String(a.texto || '').slice(0, 160);
+  if (!texto) return;
+  const pie = $('notaPie');
+  if (pie) pie.textContent = texto;
+  window.dispatchEvent(new CustomEvent('kori:mascota-aviso', { detail: texto }));
+  try { Promise.resolve(window.pywebview?.api?.mascota_aviso?.(texto)).catch(() => {}); } catch { /* sin ventana nativa */ }
+  if (a.id === 'cadena_rota') cargarConfianza(true);
+}
+
 function pintarResumenInicio() {
   cargarSaludTablero();
   cargarConfianza();
+  cargarAvisos();
   Zonas.pintar();   // zonas activas junto al sondeo de estado
   const info = estado.info;
   const estadoInicio = $('inicioEstadoConexion');
