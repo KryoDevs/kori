@@ -162,6 +162,11 @@
                 <span class="tablero-dato-texto"><strong>Proyectos</strong><small id="inicioProyectosDetalle">Tu trabajo, ordenado</small></span>
                 <span class="tablero-flecha" aria-hidden="true">↗</span>
               </button>
+              <button class="tablero-dato" id="btnInicioDiario" type="button" aria-label="Abrir el diario de Kori">
+                <span class="tablero-numero" id="inicioDiasEscritos">0</span>
+                <span class="tablero-dato-texto"><strong>El diario de Kori</strong><small id="inicioDiarioDetalle">Se escribe al apagar</small></span>
+                <span class="tablero-flecha" aria-hidden="true">↗</span>
+              </button>
               <div class="tablero-modo"><span class="tablero-modo-led" aria-hidden="true"></span><span id="inicioModoDetalle">Modo local</span></div>
               <div class="tablero-modo" id="inicioJaula" hidden><span class="tablero-modo-led" aria-hidden="true" style="background:var(--frost)"></span><span id="inicioJaulaDetalle">Jaula de comandos</span></div>
               <div class="tablero-modo" id="inicioMcpResumen" hidden><span class="tablero-modo-led" aria-hidden="true" style="background:var(--amber)"></span><span id="inicioMcpDetalle">Herramientas MCP</span></div>
@@ -795,6 +800,26 @@
   </div>
 </dialog>
 
+<dialog id="dlgConfianza" class="ajustes" aria-labelledby="confianzaTitulo">
+  <div class="aj-cabeza"><div><h2 id="confianzaTitulo">La prueba de Kori</h2><p class="ayuda">Lo que Kori hizo, demostrado en tu equipo: la cadena SHA-256 de la bitácora, el estado real de la jaula de comandos y el diario que firma al apagar. Nada sale de tu PC.</p></div><button class="btn linea" type="button" id="btnCerrarConfianza">Cerrar</button></div>
+  <div class="aj-cuerpo">
+    <section aria-labelledby="confianzaCadenaTitulo">
+      <div class="confianza-cabeza"><h3 id="confianzaCadenaTitulo">Cadena verificable</h3><button class="btn linea" id="btnComprobarCadena" type="button">Comprobar ahora</button></div>
+      <p id="confianzaVerificacion" class="confianza-estado" role="status" aria-live="polite">Abriendo la prueba…</p>
+      <p id="confianzaHash" class="confianza-hash"></p>
+      <ul id="confianzaResumen" class="diagnostico-lista"></ul>
+      <p class="ayuda">Cada evento enlaza la huella SHA-256 del registro anterior. Si el archivo se edita o rompe la secuencia, la verificación falla. No es resistente a alguien que reescriba toda la cadena con acceso al PC.</p>
+    </section>
+    <section aria-labelledby="confianzaDiarioTitulo">
+      <h3 id="confianzaDiarioTitulo">El diario de Kori</h3>
+      <label for="selDiarioDia">Día escrito</label>
+      <select id="selDiarioDia"></select>
+      <pre id="diarioContenido" class="diario-contenido" tabindex="0"></pre>
+      <p class="ayuda">Al apagarse, Kori deja el día escrito desde su bitácora. El día en curso se cierra y firma cuando apagas Kori: ahí aparece aquí.</p>
+    </section>
+  </div>
+</dialog>
+
 <dialog id="dlgArchivos" class="ajustes dialog-archivos" aria-labelledby="archivosTitulo">
   <div class="aj-cabeza">
     <div><h2 id="archivosTitulo">Archivos de Kori</h2><p class="ayuda">Busca en documentos subidos o en una carpeta de proyecto segura.</p></div>
@@ -875,6 +900,14 @@
   <span class="zona-tarea-cabeza">Siguiente tarea</span>
   <strong id="zonaTareaTexto"></strong>
   <span id="zonaTareaFecha" class="zona-tarea-fecha"></span>
+</button>
+<button id="zonaVerdad" class="zona-verdad" hidden type="button" title="La prueba de Kori: cadena verificable, sandbox y diario">
+  <svg class="zona-verdad-escudo" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5.5v5.7c0 5 3.4 9.4 8 10.8 4.6-1.4 8-5.8 8-10.8V5.5L12 2Z"/><path class="zona-verdad-check" d="m8.6 12 2.3 2.3 4.6-4.6"/></svg>
+  <span class="zona-verdad-texto">
+    <span class="zona-verdad-cabeza">Prueba de Kori</span>
+    <strong id="zonaVerdadTitulo">Bitácora íntegra</strong>
+    <span id="zonaVerdadDetalle" class="zona-verdad-detalle"></span>
+  </span>
 </button>
 <div id="zonaSpotify" class="zona-spotify" hidden role="group" aria-label="Spotify: pista en reproducción">
   <img id="spotifyPortada" alt="" width="40" height="40" hidden>
