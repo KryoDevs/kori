@@ -2685,6 +2685,34 @@ function spotifyMmss(segundos) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+/* Registro de zonas plugables: módulos que se anclan a la esquina activa.
+   Cada zona expone pintar() con su propia lógica de visibilidad; el tablero
+   las refresca junto al sondeo de estado. */
+const Zonas = {
+  lista: [],
+  registrar(zona) { this.lista.push(zona); this.pintar(); },
+  pintar() { for (const z of this.lista) { try { z.pintar(); } catch (e) { /* una zona rota no apaga las demás */ } } },
+};
+
+function pintaZonaTarea() {
+  const zona = $('zonaTarea');
+  if (!zona) return;
+  const hoy = hoyISO();
+  const pendientes = (estado.tareas || []).filter((t) => !t.hecha)
+    .sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999')
+      || (PESO[a.prioridad] ?? 1) - (PESO[b.prioridad] ?? 1) || a.id - b.id);
+  const siguiente = pendientes[0];
+  if (!siguiente) { zona.hidden = true; return; }
+  zona.hidden = false;
+  $('zonaTareaTexto').textContent = siguiente.titulo || 'Tarea';
+  $('zonaTareaTexto').title = siguiente.titulo || '';
+  $('zonaTareaFecha').textContent = !siguiente.vence ? 'Sin fecha'
+    : siguiente.vence < hoy ? `Venció ${fechaCorta(siguiente.vence)}`
+    : siguiente.vence === hoy ? 'Hoy' : fechaCorta(siguiente.vence);
+}
+
+$('zonaTarea').addEventListener('click', () => abrirPanelDesdeInicio('tabTareas'));
+
 function pintaZonaSpotify(r) {
   const zona = $('zonaSpotify');
   if (!r.conectado || !r.activo) { ocultarZonaSpotify(); return; }
@@ -2783,6 +2811,8 @@ $('btnSpotifyCanjear').addEventListener('click', async () => {
 
 setInterval(cargarSpotify, 10000);
 cargarSpotify();
+Zonas.registrar({ id: 'tarea', pintar: pintaZonaTarea });
+Zonas.registrar({ id: 'spotify', pintar: () => { cargarSpotify().catch(() => {}); } });
 
 /* ------------------------------------------------------------ Actualizaciones */
 let sondeoAct = null;
@@ -3834,7 +3864,8 @@ $('inicioAutocuidado').addEventListener('click', () => {
 });
 
 function pintarResumenInicio() {
-  cargarSaludTablero();   // jaula, MCP y autocuidado: caché de 60 s evita el sondeo
+  cargarSaludTablero();
+  Zonas.pintar();   // zonas activas junto al sondeo de estado
   const info = estado.info;
   const estadoInicio = $('inicioEstadoConexion');
   const disponible = !!info && $('estado').classList.contains('ok');
@@ -3958,6 +3989,7 @@ function pintarResumenInicio() {
 }
 
 function pintarBienvenida() {
+  Zonas.pintar();   // una mutación de datos repinta las zonas activas
   if ($('bienvenida').hidden) return;
   const hora = new Date().getHours();
   const saludo = hora < 6 ? 'Buenas noches' : hora < 12 ? 'Buenos días' : hora < 20 ? 'Buenas tardes' : 'Buenas noches';

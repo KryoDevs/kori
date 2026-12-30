@@ -870,6 +870,12 @@
     </details>
   </div>
 </dialog>
+<div id="zonaZonas" class="zona-zonas" aria-label="Zonas activas de Kori">
+<button id="zonaTarea" class="zona-tarea" hidden type="button" title="Abrir tareas pendientes">
+  <span class="zona-tarea-cabeza">Siguiente tarea</span>
+  <strong id="zonaTareaTexto"></strong>
+  <span id="zonaTareaFecha" class="zona-tarea-fecha"></span>
+</button>
 <div id="zonaSpotify" class="zona-spotify" hidden role="group" aria-label="Spotify: pista en reproducción">
   <img id="spotifyPortada" alt="" width="40" height="40" hidden>
   <div class="spotify-info">
@@ -883,6 +889,7 @@
     <button id="btnSpotifyPlay" class="btn primario" type="button" aria-label="Pausar" title="Reproducir o pausar">⏸</button>
     <button id="btnSpotifySiguiente" class="btn linea" type="button" aria-label="Pista siguiente" title="Pista siguiente">⏭</button>
   </div>
+</div>
 </div>
 <script src="voz.js"></script>
 <script src="cowork-ui.js"></script>
