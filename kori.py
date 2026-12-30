@@ -33,6 +33,7 @@ from configuracion import (CONFIG_BASE, DETALLES_RESPUESTA, IDIOMAS_RESPUESTA,  
 import promptr
 import registro_runtime
 import reglas
+import rutinas
 from registro_runtime import validar_argumentos  # noqa: F401 - reexporta
 import autocuidado
 import mcp_runtime
@@ -3572,6 +3573,16 @@ def avisos_proactivos(fuerza=False):
                                     "cosa(s) sin que tuvieras que hacer nada."})
     except Exception:
         pass
+    try:
+        local = time.localtime()
+        fecha_hoy = time.strftime("%Y-%m-%d", local)
+        for rutina in rutinas.debido(DATA, fecha_hoy, f"{local.tm_hour:02d}:{local.tm_min:02d}",
+                                     rutinas.letra_de(local.tm_wday)):
+            avisos.append({"id": f"rutina_{rutina['id']}_{fecha_hoy}", "nivel": "aviso",
+                           "texto": f"Rutina {rutina['nombre']} · {rutina['hora']}: {rutina['texto']}"})
+            rutinas.marcar(DATA, rutina["id"], fecha_hoy)
+    except Exception:
+        pass  # las rutinas jamás deben tumbar el sondeo de avisos
     with _AVISOS_CACHE["lock"]:
         _AVISOS_CACHE["momento"] = time.monotonic()
         _AVISOS_CACHE["lista"] = avisos
