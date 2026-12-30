@@ -32,6 +32,7 @@ from configuracion import (CONFIG_BASE, DETALLES_RESPUESTA, IDIOMAS_RESPUESTA,  
                            mezclar, preferencias_respuesta)
 import promptr
 import registro_runtime
+import reglas
 from registro_runtime import validar_argumentos  # noqa: F401 - reexporta
 import autocuidado
 import mcp_runtime
@@ -2862,6 +2863,14 @@ def h_ejecutar_comando(a):
                 "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + comando]
     else:
         args = ["bash", "-lc", comando]
+    bloqueado, razones = reglas.antes_de_comando(DATA, comando)
+    if bloqueado:
+        try:
+            auditar("regla_bloqueo", {"razon": razones[0][:200]})
+        except Exception:
+            pass  # la bitácora nunca debe impedir la decisión del usuario
+        raise ErrorHerramienta("Bloqueado por una regla tuya (antes de ejecutar): "
+                               + razones[0][:200] + ". Puedes cambiarla en Ajustes → Reglas de Kori.")
     riesgos = riesgos_de(comando)
     nivel = nivel_sugerido(comando, proyecto=carpeta)
     r = ejecutor.ejecutar(args, cwd=carpeta, timeout=120, nivel=nivel, escritura=carpeta,
@@ -2882,6 +2891,8 @@ def h_ejecutar_comando(a):
               + (f" [se pidió {r['nivel_solicitado']}: no garantizable aquí]" if degradado else "")]
     for aviso in r["avisos"][:4]:
         partes.append("Aviso del sandbox: " + aviso)
+    for recordatorio in reglas.despues_de_comando(DATA, comando):
+        partes.append("Recordatorio (regla tuya): " + recordatorio)
     if salida:
         partes.append("Salida:\n" + salida[-6000:])
     if error:
@@ -3124,8 +3135,8 @@ def h_auditar_config_cisco(a):
         if not any(d["nat_out"] for d in ifaces.values()):
             hallazgos.append(("Crítica", "Hay regla NAT configurada pero ninguna interfaz tiene `ip nat outside`", "Agregar `ip nat outside` en la interfaz WAN"))
 
-    for nom_acl, reglas in acls.items():
-        if reglas and "permit" not in reglas:
+    for nom_acl, reglas_acl in acls.items():
+        if reglas_acl and "permit" not in reglas_acl:
             hallazgos.append(("Crítica", f"La ACL `{nom_acl}` solo tiene `deny` y ningún `permit` (bloquea TODO por deny implícito)", f"Agregar `permit ip any any` (o el tráfico permitido) al final de `{nom_acl}`"))
     for if_ag, nom_acl in acl_usadas:
         if acls and nom_acl not in acls:
@@ -3389,7 +3400,8 @@ def registrar_herramientas_mcp(servidor, cfg, herramientas):
                 "esquema": esquema if isinstance(esquema, dict) else {"type": "object"},
                 "lecturas": frozenset(), "titulos": {}, "verbos": {}}
         _HERRAMIENTAS_MCP[nombre] = (_llamada_mcp(servidor, t["name"]), meta)
-        _MCP_INFO[nombre] = {"servidor": servidor, "herramienta": t["name"], "comando": cfg["comando"]}
+        _MCP_INFO[nombre] = {"servidor": servidor, "herramienta": t["name"],
+                              "comando": cfg.get("comando") or cfg.get("url", "")}
         REQUIEREN_CONFIRMACION.add(nombre)
 
 
@@ -3511,6 +3523,59 @@ def autocuidado_inicial():
 
 def autocuidado_informe():
     return _AUTOCUIDADO
+
+
+_AVISOS_CACHE = {"momento": 0.0, "lista": [], "lock": threading.Lock()}
+_AVISOS_TTL_S = 120.0
+
+
+def avisos_proactivos(fuerza=False):
+    """Lo que Kori notó y cuenta sin que preguntes. Cacheado 120 s; jamás lanza.
+
+    Los ids permiten al frontend anunciar solo lo NUEVO (sin ametrallar al
+    arrancar). Gravedad: 'grave' (cadena rota), 'aviso' (MCP con error),
+    'info' (diario firmado, reparaciones del autocuidado).
+    """
+    with _AVISOS_CACHE["lock"]:
+        if (not fuerza and _AVISOS_CACHE["lista"]
+                and time.monotonic() - _AVISOS_CACHE["momento"] < _AVISOS_TTL_S):
+            return list(_AVISOS_CACHE["lista"])
+    avisos = []
+    try:
+        verificacion = bitacora.verificar(ruta_bitacora())
+        if not verificacion.get("valida"):
+            avisos.append({"id": "cadena_rota", "nivel": "grave",
+                           "texto": f"Cadena de la bitácora rota tras {verificacion.get('eventos', 0)} "
+                                    f"evento(s): {str(verificacion.get('error') or '')[:120]}"})
+    except Exception:
+        pass  # un aviso jamás debe tumbar el sondeo
+    try:
+        ayer = time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))
+        if (DATA / "dias" / f"{ayer}.md").is_file():
+            avisos.append({"id": f"diario_firmado_{ayer}", "nivel": "info",
+                           "texto": "El diario de ayer ya está firmado y guardado en la prueba de Kori."})
+    except Exception:
+        pass
+    try:
+        estado_mcp = gestor_mcp.estado()
+        con_error = [s["nombre"] for s in estado_mcp.get("servidores", []) if s.get("error")]
+        if con_error:
+            avisos.append({"id": "mcp_error", "nivel": "aviso",
+                           "texto": "Servidor(es) MCP con error: " + ", ".join(con_error[:3]) + "."})
+    except Exception:
+        pass
+    try:
+        informe = autocuidado_informe()
+        if (informe or {}).get("reparaciones"):
+            avisos.append({"id": "autocuidado", "nivel": "info",
+                           "texto": f"Al arrancar, el autocuidado reparó {len(informe['reparaciones'])} "
+                                    "cosa(s) sin que tuvieras que hacer nada."})
+    except Exception:
+        pass
+    with _AVISOS_CACHE["lock"]:
+        _AVISOS_CACHE["momento"] = time.monotonic()
+        _AVISOS_CACHE["lista"] = avisos
+        return list(avisos)
 
 
 def conectar_mcp_al_arrancar():

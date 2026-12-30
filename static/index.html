@@ -507,6 +507,29 @@
         <div class="acciones"><button class="btn primario" type="button" id="btnSpotifyCanjear">Terminar conexión</button></div>
       </div>
     </section>
+    <section aria-labelledby="ajReglasTitulo">
+      <h3 id="ajReglasTitulo">Reglas de Kori</h3>
+      <p class="ayuda">Tus reglas deterministas: si un comando coincide con el patrón (regex, sin distinguir mayúsculas), Kori lo <strong>bloquea antes de ejecutarlo</strong> o <strong>te lo recuerda en el resultado</strong>. Se aplican siempre, sin que el modelo decida. No sustituyen al sandbox ni a la aprobación: son una capa más. Máximo 20 reglas.</p>
+      <ul id="listaReglas" class="diagnostico-lista"></ul>
+      <div class="aj-grid">
+        <div>
+          <label for="reglaCuando">Cuándo</label>
+          <select id="reglaCuando">
+            <option value="antes_de_comando">Antes de un comando → bloquear</option>
+            <option value="despues_de_comando">Después de un comando → recordarme</option>
+          </select>
+        </div>
+        <div>
+          <label for="reglaPatron">Patrón (regex)</label>
+          <input id="reglaPatron" maxlength="200" placeholder="\.env|drop table">
+        </div>
+        <div>
+          <label for="reglaTexto">Texto del aviso</label>
+          <input id="reglaTexto" maxlength="200" placeholder="Nunca toques un archivo .env">
+        </div>
+      </div>
+      <div class="acciones"><p class="aj-carga" id="reglasEstado" role="status" aria-live="polite"></p><span class="espacio"></span><button class="btn linea" type="button" id="btnReglaAgregar">Agregar regla</button></div>
+    </section>
   </div>
 </dialog>
 

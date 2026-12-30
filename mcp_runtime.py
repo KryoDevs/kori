@@ -2,17 +2,19 @@
 
 No importa a kori: la integración al catálogo (registrar/quitar herramientas)
 y la auditoría llegan como callbacks inyectados. Un servidor declarado en
-data/mcp_servidores.json es un proceso hijo que se lanza con lista de
-argumentos sin shell (ClienteMCP), se enumera con tools/list y se llama con
-tools/call; si el JSON está dañado no bloquea el arranque: solo se anota.
+data/mcp_servidores.json es un proceso hijo por stdio (ClienteMCP) o una
+URL http(s) remota (ClienteMCPHTTP, Streamable HTTP); se enumera con
+tools/list y se llama con tools/call; si el JSON está dañado no bloquea
+el arranque: solo se anota.
 """
 
 import json
 import re
 import threading
+import urllib.parse
 from pathlib import Path
 
-from mcp_cliente import ClienteMCP, ErrorMCP
+from mcp_cliente import ClienteMCP, ClienteMCPHTTP, ErrorMCP, validar_url_remota
 
 _LIMITE_TEXTO = 20_000
 
@@ -34,9 +36,18 @@ def validar_config(datos):
         if not nombre or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", nombre):
             errores.append(f"Servidor con nombre inválido omitido: {nombre!r}.")
             continue
-        if not isinstance(entrada, dict) or not isinstance(entrada.get("comando"), str) \
-                or not entrada["comando"].strip():
-            errores.append(f"Servidor '{nombre}' sin 'comando' (cadena no vacía): omitido.")
+        if not isinstance(entrada, dict):
+            errores.append(f"Servidor '{nombre}' omitido: la entrada debe ser un objeto.")
+            continue
+        url_cruda = str(entrada.get("url") or "").strip()
+        if url_cruda:
+            config[nombre], fallo = _validar_remoto(nombre, entrada, url_cruda)
+            if fallo:
+                errores.append(fallo)
+                config.pop(nombre, None)
+            continue
+        if not isinstance(entrada.get("comando"), str) or not entrada["comando"].strip():
+            errores.append(f"Servidor '{nombre}' sin 'comando' (stdio) ni 'url' (remoto): omitido.")
             continue
         argumentos = entrada.get("argumentos") or []
         entorno = entrada.get("entorno") or {}
@@ -56,6 +67,32 @@ def validar_config(datos):
                           "entorno": {str(k): str(v) for k, v in entorno.items()},
                           "timeout": min(max(timeout, 2.0), 300.0)}
     return config, errores
+
+
+def _validar_remoto(nombre, entrada, url):
+    """Valida un servidor remoto Streamable HTTP. Devuelve (config, error)."""
+    partes = urllib.parse.urlparse(url)
+    if partes.scheme not in ("http", "https") or not partes.hostname:
+        return {}, f"Servidor '{nombre}': 'url' debe ser http(s) con host."
+    if partes.username or partes.password:
+        return {}, f"Servidor '{nombre}': la 'url' no puede incluir usuario ni contraseña."
+    encabezados_crudos = entrada.get("encabezados") or {}
+    if not isinstance(encabezados_crudos, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) for k, v in encabezados_crudos.items()):
+        return {}, f"Servidor '{nombre}': 'encabezados' debe ser un objeto de cadenas."
+    try:
+        validar_url_remota(url, encabezados_crudos)
+    except ErrorMCP as e:
+        return {}, f"Servidor '{nombre}': {e}"
+    except Exception:
+        return {}, f"Servidor '{nombre}': encabezados inválidos."
+    try:
+        timeout = float(entrada.get("timeout") or 30.0)
+    except (TypeError, ValueError):
+        timeout = 30.0
+    return {"comando": "", "argumentos": [], "entorno": {}, "url": url,
+            "encabezados": {str(k): str(v) for k, v in encabezados_crudos.items()},
+            "timeout": min(max(timeout, 2.0), 300.0)}, ""
 
 
 def leer_servidores(carpeta):
@@ -107,7 +144,7 @@ class GestorMCP:
             for nombre, cfg in self._config.items():
                 sesion = self._sesiones.get(nombre)
                 lista.append({
-                    "nombre": nombre, "comando": cfg["comando"],
+                    "nombre": nombre, "comando": cfg["comando"], "url": cfg.get("url", ""),
                     "argumentos": cfg["argumentos"],
                     "conectado": bool(sesion and sesion.vivo()),
                     "error": self._errores.get(nombre, ""),
@@ -127,8 +164,12 @@ class GestorMCP:
                 raise ErrorMCP(f"Servidor MCP '{nombre}' no está declarado en mcp_servidores.json.")
             self.desconectar(nombre)
             try:
-                cliente = ClienteMCP(cfg["comando"], cfg["argumentos"], entorno=cfg["entorno"] or None,
-                                     timeout=cfg["timeout"])
+                if cfg.get("url"):
+                    cliente = ClienteMCPHTTP(cfg["url"], encabezados=cfg["encabezados"],
+                                             timeout=cfg["timeout"])
+                else:
+                    cliente = ClienteMCP(cfg["comando"], cfg["argumentos"], entorno=cfg["entorno"] or None,
+                                         timeout=cfg["timeout"])
                 herramientas = cliente.listar_herramientas()
             except ErrorMCP as e:
                 self._errores[nombre] = str(e)

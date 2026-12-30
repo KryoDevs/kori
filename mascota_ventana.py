@@ -70,6 +70,17 @@ class ControlMascota:
         except Exception:
             return False  # La mascota puede no haber terminado de cargar o estar cerrándose.
 
+    def aviso(self, texto):
+        """Aviso proactivo en la burbuja de la mascota; sin foco ni filas nuevas."""
+        if self.mascota is None:
+            return False
+        try:
+            self.mascota.evaluate_js('window.koriMascotaAviso && window.koriMascotaAviso('
+                                     + json.dumps(str(texto or "")[:160]) + ')')
+            return True
+        except Exception:
+            return False  # la mascota puede estar cerrándose
+
     def cerrar(self):
         with self._lock:
             mascota, self.mascota = self.mascota, None
@@ -100,3 +111,6 @@ class ApiMascota:
 
     def mascota_actualizar_estado(self, estado):
         return self._control.actualizar_estado(estado)
+
+    def mascota_aviso(self, texto):
+        return self._control.aviso(texto)

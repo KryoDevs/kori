@@ -53,6 +53,12 @@ window.koriActualizarEstado = (estado) => {
   if (estadoValido !== 'lista') mostrarBurbuja(estadoValido === 'descanso');
 };
 
+// window.koriMascotaAviso(texto) — avisos proactivos desde la ventana principal.
+window.koriMascotaAviso = (texto) => {
+  burbuja.textContent = String(texto || '').slice(0, 160) || 'Aviso de Kori';
+  mostrarBurbuja();
+};
+
 itemChat.addEventListener('click', enfocarChat);
 itemDescanso.addEventListener('click', alternarDescanso);
 itemOcultar.addEventListener('click', ocultar);

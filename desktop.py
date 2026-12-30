@@ -137,6 +137,8 @@ class MascotaKori:
             self.pet.withdraw()
             self._programar_animacion(0)
             self.abrir_chat()
+        self._avisos_vistos = set()
+        self._revisar_avisos()
         self._procesar_cola()
         self.root.protocol("WM_DELETE_WINDOW", self.salir)
 
@@ -342,6 +344,28 @@ class MascotaKori:
             self._programar_animacion(80)
         else:
             self._programar_animacion(0)
+
+    def _revisar_avisos(self):
+        """Proactividad: cada 5 minutos Kori cuenta lo que notó sin que preguntes.
+
+        Usa el mismo informe cacheado que el servidor (120 s), así que el
+        costo real es una verificación de bitácora cada 5 minutos. Un
+        aviso jamás estorba al escritorio: si algo falla, se calla.
+        """
+        try:
+            for aviso in kori.avisos_proactivos():
+                ident = aviso.get("id")
+                if not ident or ident in self._avisos_vistos:
+                    continue
+                self._avisos_vistos.add(ident)
+                if self.mascota_visible and self.pet.winfo_exists():
+                    self._mostrar_burbuja(str(aviso.get("texto") or "")[:160])
+        except Exception:
+            pass  # sin avisos visibles no hay mascota: primero la estabilidad
+        try:
+            self.root.after(300_000, self._revisar_avisos)
+        except (tk.TclError, RuntimeError, AttributeError):
+            pass  # la ventana se está cerrando
 
     def alternar_descanso(self):
         self.descanso_manual = not self.descanso_manual

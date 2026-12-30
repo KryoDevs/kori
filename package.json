@@ -2,7 +2,7 @@
   "name": "kori-dev-tests",
   "private": true,
   "scripts": {
-    "test": "node tests/ui_taller.cjs && node tests/ui_voz.cjs && node tests/ui_claude_code.cjs && node tests/ui_features.cjs && node tests/ui_obsidian.cjs && node tests/ui_archivos.cjs && node tests/ui_cowork.cjs && node tests/ui_experiencia.cjs && node tests/ui_dashboard.cjs && node tests/ui_confianza.cjs && node tests/ui_races.cjs && node tests/ui_mascota.cjs && node tests/ui_pantalla.cjs && node tests/ui_dictado.cjs && node tests/ui_puntero.cjs && node tests/ui_git.cjs && node tests/ui_descarga.cjs && node tests/ui_actualizaciones.cjs",
+    "test": "node tests/ui_taller.cjs && node tests/ui_voz.cjs && node tests/ui_claude_code.cjs && node tests/ui_features.cjs && node tests/ui_obsidian.cjs && node tests/ui_archivos.cjs && node tests/ui_cowork.cjs && node tests/ui_experiencia.cjs && node tests/ui_dashboard.cjs && node tests/ui_confianza.cjs && node tests/ui_reglas.cjs && node tests/ui_races.cjs && node tests/ui_mascota.cjs && node tests/ui_pantalla.cjs && node tests/ui_dictado.cjs && node tests/ui_puntero.cjs && node tests/ui_git.cjs && node tests/ui_descarga.cjs && node tests/ui_actualizaciones.cjs",
     "test:browser": "playwright test"
   },
   "devDependencies": {

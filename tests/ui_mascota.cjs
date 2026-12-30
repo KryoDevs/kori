@@ -79,6 +79,14 @@ test('PiP: ventana con solo el personaje, burbuja de estado y menú de clic dere
   await new Promise((r) => setTimeout(r, 10));
   assert.match(imagen.src, /kori-dormido\.webp$/, 'kori:dormir cambia el sprite');
   assert.equal(burbuja.textContent, 'Descansando');
+
+  // Aviso proactivo: la burbuja de la PiP muestra lo que Kori notó.
+  window.document.dispatchEvent(new window.CustomEvent('kori:mascota-aviso', {
+    detail: 'Cadena de la bitácora rota tras 3 evento(s)', bubbles: true,
+  }));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.match(burbuja.textContent, /Cadena de la bitácora rota/, 'la mascota anuncia el aviso');
+  assert.equal(burbuja.classList.contains('visible'), true, 'la burbuja del aviso está visible');
 });
 
 test('PiP + nativa: sin api pywebview no rompe; el botón del pie cambia de texto', async () => {
@@ -168,4 +176,11 @@ test('Pet de escritorio: koriActualizarEstado pinta burbuja, sprites y acciones'
   window.koriActualizarEstado('inventado');
   assert.equal(marco.dataset.estado, 'lista');
   assert.match(burbuja.textContent, /Kori lista/);
+
+  // Aviso proactivo desde la ventana principal (koriMascotaAviso).
+  window.koriMascotaAviso('El diario de ayer ya está firmado');
+  assert.match(burbuja.textContent, /El diario de ayer/, 'la burbuja nativa muestra el aviso');
+  assert.equal(burbuja.classList.contains('visible'), true);
+  window.koriMascotaAviso('');
+  assert.match(burbuja.textContent, /Aviso de Kori/, 'aviso vacío no deja la burbuja en blanco');
 });

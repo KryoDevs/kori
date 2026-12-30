@@ -233,6 +233,14 @@
     if (nuevo !== 'lista') dormida = false;
     imagenes();
   });
+  window.addEventListener('kori:mascota-aviso', (evento) => {
+    const texto = String(evento.detail || '').slice(0, 160);
+    if (!texto || !ventanaMascota || ventanaMascota.closed) return;
+    const burbuja = ventanaMascota.document.getElementById('koriPipEstado');
+    if (!burbuja) return;
+    burbuja.textContent = texto;
+    mostrarBurbujaPip();
+  });
   window.addEventListener('kori:dormir', () => {
     if (mascotaNativa.disponible && apiNativa()?.mascota_actualizar_estado) {
       apiNativa().mascota_actualizar_estado('descanso').catch(() => {});
