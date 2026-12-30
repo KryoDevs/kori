@@ -39,6 +39,15 @@ class TestAutocuidado(unittest.TestCase):
         self.assertTrue(informe["sano"])
         self.assertEqual(fichero.read_text(encoding="utf-8"), '{"srv": {"comando": "x"}}')
 
+    def test_bom_de_windows_se_reescribe_sin_perder_contenido(self):
+        import json as _json
+        fichero = self.carpeta / "config.json"
+        fichero.write_bytes(b"\xef\xbb\xbf" + _json.dumps({"usuario": "Kryo"}).encode())
+        informe = autocuidado.pase_rapido(self.carpeta)
+        self.assertFalse(list(self.carpeta.glob("*.corrupto-*")), "un BOM no es corrupción")
+        self.assertEqual(_json.loads(fichero.read_text(encoding="utf-8")), {"usuario": "Kryo"})
+        self.assertTrue(any("BOM" in r for r in informe["reparaciones"]))
+
     def test_conector_danado_se_aisla_sin_recrear_credenciales(self):
         fichero = self.carpeta / "conectores" / "spotify.json"
         fichero.parent.mkdir()
