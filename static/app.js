@@ -228,6 +228,25 @@ cajaMensajes.addEventListener('scroll', () => {
 
 function ocultarBienvenida() { $('bienvenida').hidden = true; }
 
+/* Comandos locales del chat (/ayuda /estado /prueba /diario …): sin modelo,
+   sin historial. Como las barras de Codex/Claude, pero leyendo lo local de Kori. */
+async function enviarComando(texto, preservarBorrador = false) {
+  ocultarBienvenida();
+  cajaMensajes.append(el('div', { class: 'msj yo' }, el('div', { class: 'burbuja' }, el('span', { text: texto }))));
+  if (!preservarBorrador) entrada.value = '';
+  const cuerpo = turnoKori('local');
+  const t = el('div', { class: 'texto' });
+  cuerpo.append(t);
+  alFinal();
+  try {
+    const r = await api('/api/comando', { texto: String(texto || '').slice(0, 60) });
+    t.textContent = r.respuesta;
+    if (r.error) t.className = 'texto error';
+    cuerpo.append(el('p', { class: 'ayuda', text: 'Comando local: no usa el modelo y no queda en el historial.' }));
+  } catch (e) { t.textContent = `No se pudo ejecutar el comando: ${e.message}`; }
+  alFinal();
+}
+
 function burbujaUsuario(texto, archivos = [], mensajeId = '') {
   ocultarBienvenida();
   const burbuja = el('div', { class: 'burbuja' }, el('span', { text: texto }));
@@ -1023,6 +1042,7 @@ async function enviar(texto) {
   if (estado.hidratando) { $('notaPie').textContent = 'Espera a que se restaure el borrador y sus adjuntos.'; return; }
   if (estado.subidasAdjuntos) { $('notaPie').textContent = 'Espera a que termine de procesar los adjuntos antes de enviar.'; return; }
   if ((!texto && !archivosTurno.length) || estado.ocupado) return;
+  if (texto.startsWith('/') && !estado.edicion) { enviarComando(texto, textoIndependiente); return; }
   if (!estado.conversacionId) { $('notaPie').textContent = 'No se pudo identificar la conversación actual; vuelve a cargar el historial.'; return; }
   const edicionTurno = estado.edicion?.conversacionId === estado.conversacionId ? estado.edicion : null;
   if (edicionTurno && preservarBorrador) {
@@ -2604,6 +2624,7 @@ async function abrirAjustes(foco) {
   cargarActualizaciones();
   cargarMcp();
   cargarReglas();
+  cargarRutinas();
   cargarSpotify();
   await cargarModelos(true);
   if (foco) $(foco)?.focus();
@@ -2700,6 +2721,57 @@ async function cargarReglas() {
   }
 }
 
+function filaRutina(r) {
+  return el('li', { class: 'diagnostico-item' },
+    el('span', { class: 'diag-icono', 'aria-hidden': 'true', text: '⏰' }),
+    el('div', {},
+      el('strong', { text: `${r.hora} · ${r.nombre}` }),
+      el('span', { text: `${r.texto}${(r.dias || []).length ? ` · días ${r.dias.join(' ')}` : ' · todos los días'}` })),
+    el('button', { class: 'btn linea', type: 'button', text: 'Quitar',
+      'aria-label': `Quitar la rutina ${r.id}`, onclick: async () => {
+        $('rutinasEstado').textContent = '';
+        try {
+          const r2 = await api('/api/rutinas', { accion: 'quitar', id: r.id });
+          pintarRutinas(r2.rutinas);
+        } catch (e) { $('rutinasEstado').textContent = e.message; }
+      } }));
+}
+
+function pintarRutinas(rutinas) {
+  const lista = $('listaRutinas');
+  lista.replaceChildren(...(rutinas || []).map(filaRutina));
+  if (!(rutinas || []).length) {
+    lista.replaceChildren(el('li', { class: 'diagnostico-item' },
+      el('span', { class: 'diag-icono', 'aria-hidden': 'true', text: '·' }),
+      el('div', {}, el('strong', { text: 'Sin rutinas todavía' }),
+        el('span', { text: 'Ejemplo: «Pausa de ojos» a las 11:00 — «Llevas 2 horas mirando la pantalla».' }))));
+  }
+}
+
+async function cargarRutinas() {
+  try {
+    const r = await api('/api/rutinas');
+    pintarRutinas(r.rutinas);
+  } catch (e) {
+    $('rutinasEstado').textContent = `No se pudieron cargar las rutinas: ${e.message}`;
+  }
+}
+
+$('btnRutinaAgregar').addEventListener('click', async () => {
+  const estado2 = $('rutinasEstado');
+  estado2.textContent = '';
+  const boton = $('btnRutinaAgregar');
+  boton.disabled = true;
+  try {
+    const r = await api('/api/rutinas', { accion: 'agregar', nombre: $('rutinaNombre').value,
+      hora: $('rutinaHora').value, texto: $('rutinaTexto').value });
+    pintarRutinas(r.rutinas);
+    $('rutinaNombre').value = '';
+    $('rutinaTexto').value = '';
+    estado2.textContent = (r.errores || []).length ? r.errores.join(' ') : 'Rutina guardada.';
+  } catch (e) { estado2.textContent = e.message; }
+  finally { boton.disabled = false; }
+});
 $('btnReglaAgregar').addEventListener('click', async () => {
   const estado2 = $('reglasEstado');
   estado2.textContent = '';

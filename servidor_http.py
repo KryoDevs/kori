@@ -37,6 +37,8 @@ import diagnostico_sistema
 import lectura_pantalla
 import politica_permisos
 import reglas
+import rutinas
+import comandos
 import seguridad
 import taller
 import voz_local
@@ -335,6 +337,10 @@ class Manejador(BaseHTTPRequestHandler):
             self._json(200, {"reglas": reglas.leer(kori.DATA), "cuandos": reglas.CUANDOS})
         elif ruta == "/api/avisos":
             self._json(200, kori.avisos_proactivos())
+        elif ruta == "/api/rutinas":
+            self._json(200, {"rutinas": rutinas.leer(kori.DATA)})
+        elif ruta == "/api/comando":
+            self._comando_chat()
         elif ruta == "/api/mcp":
             self._json(200, kori.mcp_estado())
         elif ruta == "/api/spotify":
@@ -1042,6 +1048,46 @@ class Manejador(BaseHTTPRequestHandler):
                                            "nombre": nombre[:80], "ruta": ruta})
             kori.guardar_json("proyectos.json", lista)
         self._json(200, {"ok": True})
+
+    def _comando_chat(self):
+        """Comandos locales del chat: sin modelo, sin historial, sin turnos."""
+        d = self._cuerpo()
+        texto = str(d.get("texto") or "").strip()[:comandos.MAXIMO_TEXTO_ENVIADO]
+        if not texto.startswith("/"):
+            raise ErrorHerramienta("Ese mensaje no es un comando local (empiezan con /).")
+        cfg = kori.config()
+        fijo = kori.proyecto_fijado(cfg)
+        try:
+            estado_mcp = kori.gestor_mcp.estado()
+        except Exception:
+            estado_mcp = {}
+        fuentes = {
+            "ayuda": lambda _arg: comandos.AYUDA,
+            "estado": lambda _arg: comandos.formato_estado({
+                "version": VERSION, "cerebro": cfg.get("cerebro", "?"),
+                "sin_internet": bool(cfg.get("sin_internet")), "permisos": cfg.get("permisos", "?"),
+                "modelo_local": (cfg.get("local") or {}).get("modelo", ""),
+                "proyecto": fijo.get("nombre") if fijo else "",
+                "herramientas": len(kori.HERRAMIENTAS),
+                "mcp_herramientas": estado_mcp.get("herramientas", 0),
+                "ocupado": kori.CONV.lock.locked()}),
+            "prueba": lambda _arg: comandos.formato_prueba(
+                confianza.informe(kori.ruta_bitacora(), kori.DATA)),
+            "diario": lambda arg: comandos.formato_diario(
+                (confianza.diario(kori.DATA)).get("dias") or [], arg),
+            "reglas": lambda _arg: comandos.formato_reglas(reglas.leer(kori.DATA)),
+            "rutinas": lambda _arg: comandos.formato_rutinas(rutinas.leer(kori.DATA)),
+            "avisos": lambda _arg: comandos.formato_avisos(kori.avisos_proactivos()),
+            "skills": lambda _arg: comandos.formato_skills(
+                [{"nombre": k["nombre"], "descripcion": k["descripcion"],
+                  "activa": k["nombre"] not in set(cfg.get("skills_off") or [])}
+                 for k in kori.skills()]),
+        }
+        nombre, respuesta = comandos.procesar(texto, fuentes)
+        if nombre:
+            kori.auditar("comando_chat", {"comando": nombre})
+        self._json(200, {"comando": nombre, "respuesta": respuesta,
+                         "error": not nombre})
 
     def _chat(self, d):
         # Compatibilidad con clientes anteriores: si no envían ID, se usa el chat activo.
